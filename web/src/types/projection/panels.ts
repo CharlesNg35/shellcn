@@ -166,12 +166,23 @@ export interface TableControl {
   options?: { value: string; label?: string }[];
 }
 
+// Rows shown as a hierarchy: the source's rows are the roots; a row's children
+// come from the same source with `parentParam` (default "parent") set to its
+// `idKey` value. `whenParam` limits the tree to while that control is on.
+export interface TableTree {
+  idKey: string;
+  hasChildrenKey?: string;
+  parentParam?: string;
+  whenParam?: string;
+}
+
 export interface TablePanelConfig {
   columns?: Column[];
   columnsSource?: DataSource;
   watch?: DataSource;
   refreshIntervalMs?: number;
   controls?: TableControl[];
+  tree?: TableTree;
   defaultSort?: SortKey;
   actionIds?: string[];
   rowActionIds?: string[];

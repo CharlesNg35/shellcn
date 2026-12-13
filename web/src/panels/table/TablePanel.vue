@@ -144,6 +144,8 @@ import GridBody from "./grid/GridBody.vue";
 import GridHead from "./grid/GridHead.vue";
 import { provideGrid } from "./grid/gridContext";
 import { useCellEditor } from "./grid/useCellEditor";
+import { parentIndex } from "./tree/flattenTree";
+import { useTreeRows } from "./tree/useTreeRows";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{
@@ -176,6 +178,9 @@ function rowIdentity(row: Row): string | undefined {
   const cols = tableConfig.value?.rowKey;
   if (cols?.length && cols.every((c) => row[c] != null))
     return stableStringify(Object.fromEntries(cols.map((c) => [c, row[c]])));
+  const treeId = tableConfig.value?.tree?.idKey;
+  if (treeId && row[treeId] != null)
+    return stableStringify({ [treeId]: row[treeId] });
   return undefined;
 }
 
@@ -239,6 +244,62 @@ const resolveContext = (): ResolveContext => ({
   resource: props.resource,
   record: props.record,
 });
+
+// --- tree rows ---------------------------------------------------------------
+
+// A declared tree applies while its toggle (if any) is on; a search or column
+// filter lists the matches flat, as the route returns them.
+const activeTree = computed(() => {
+  const tree = tableConfig.value?.tree;
+  if (!tree || filterText.value || where.value.length) return null;
+  if (tree.whenParam && !liveSource.value?.params?.[tree.whenParam])
+    return null;
+  return tree;
+});
+const moreRows = new Map<string, Row>();
+function moreRow(parentId: string): Row {
+  let row = moreRows.get(parentId);
+  if (!row) {
+    row = { [RID]: `more:${parentId}` } as Row;
+    moreRows.set(parentId, row);
+  }
+  return row;
+}
+const tree = useTreeRows({
+  tree: () => activeTree.value,
+  source: () => liveSource.value,
+  roots: rows,
+  sort: () => (sort.value.length ? sort.value : undefined),
+  fetch: (source, page) =>
+    fetchPage<Row>(props.connectionId, source, resolveContext(), page),
+  prepare: assignRid,
+  moreRow,
+  onError: (message) =>
+    toast.add({
+      severity: "error",
+      summary: "Could not load child rows",
+      detail: message,
+      life: 6000,
+    }),
+});
+const treeItems = computed(() => (tree.active.value ? tree.items.value : null));
+// The rows the grid shows: the page itself, or the page as an expanded tree.
+const displayRows = computed(() =>
+  treeItems.value ? treeItems.value.map((i) => i.row) : rows.value,
+);
+function isMoreRow(row: Row): boolean {
+  return rid(row).startsWith("more:");
+}
+function toggleTreeRow(row: Row): void {
+  const wasOpen = tree.isExpanded(row);
+  tree.toggle(row);
+  if (wasOpen) announcer.announce("Collapsed");
+  else if (tree.isExpanded(row)) announcer.announce("Expanded");
+}
+vueWatch(
+  () => activeTree.value,
+  () => tree.reset(),
+);
 
 const stateKey = computed(() =>
   [
@@ -913,13 +974,15 @@ const colByKey = computed(
 // always replaced, never spliced, so tracking the ref is enough.
 const ridIndex = computed(() => {
   const index = new Map<string, number>();
-  toRaw(rows.value).forEach((r, i) => index.set(rid(r), i));
+  toRaw(displayRows.value).forEach((r, i) => {
+    if (!isMoreRow(r)) index.set(rid(r), i);
+  });
   return index;
 });
 const rowByRid = computed(() => ({
   get: (id: string): Row | undefined => {
     const i = ridIndex.value.get(id);
-    return i === undefined ? undefined : rows.value[i];
+    return i === undefined ? undefined : displayRows.value[i];
   },
 }));
 
@@ -991,13 +1054,18 @@ const cellEditor = useCellEditor({
 });
 
 const selectedIds = computed(() => new Set(selection.value.map(rid)));
+const selectableRows = computed(() =>
+  treeItems.value
+    ? displayRows.value.filter((r) => !isMoreRow(r))
+    : displayRows.value,
+);
 const allSelected = computed(
   () =>
-    rows.value.length > 0 &&
-    rows.value.every((r) => selectedIds.value.has(rid(r))),
+    selectableRows.value.length > 0 &&
+    selectableRows.value.every((r) => selectedIds.value.has(rid(r))),
 );
 function toggleAll(checked: boolean): void {
-  selection.value = checked ? [...rows.value] : [];
+  selection.value = checked ? [...selectableRows.value] : [];
 }
 
 provideGrid({
@@ -1029,6 +1097,8 @@ provideGrid({
   },
   onRowMenuButton,
   toggleInSelection,
+  toggleTree: toggleTreeRow,
+  loadMoreTree: (parentId) => tree.loadMore(parentId),
   editor: cellEditor,
 });
 
@@ -1051,7 +1121,7 @@ const gridStyle = computed(() => ({
 // Rows render as plain elements and only rows entering the window mount, so
 // any page past a screenful is windowed.
 const VIRTUAL_THRESHOLD = 100;
-const virtual = computed(() => rows.value.length > VIRTUAL_THRESHOLD);
+const virtual = computed(() => displayRows.value.length > VIRTUAL_THRESHOLD);
 const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
@@ -1277,6 +1347,7 @@ async function load(targetFirst = first.value): Promise<void> {
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total === undefined ? undefined : page.total - pruned;
     first.value = targetFirst;
+    void tree.refresh();
     announcer.announce(
       page.total === undefined
         ? `${countOf(page.items.length, "row")} shown`
@@ -1350,10 +1421,12 @@ const totalRecords = computed(
 );
 // The table is an interactive grid: one roving cell focus, cells selectable.
 // An unknown total reports -1, as WAI-ARIA asks.
+// A tree grid's row count depends on what is expanded, so it reports -1.
 const gridProps = computed(() => ({
-  role: "grid",
+  role: treeItems.value ? "treegrid" : "grid",
   "aria-multiselectable": true,
-  "aria-rowcount": total.value === undefined ? -1 : total.value + 1,
+  "aria-rowcount":
+    total.value === undefined || treeItems.value ? -1 : total.value + 1,
   "aria-colcount": bindings.colCount.value,
 }));
 
@@ -1608,17 +1681,32 @@ function rangeText(range: CellRange): string {
 
 const keyboard = useGridKeyboard({
   root: () => gridRoot.value,
-  rows,
+  rows: displayRows,
   columns: visibleColumns,
   rid,
+  tree: () => {
+    const items = treeItems.value;
+    if (!items) return null;
+    return {
+      item: (i) => items[i],
+      toggle: (i) => {
+        const row = items[i]?.row;
+        if (row) toggleTreeRow(row);
+      },
+      expandSiblings: (i) => tree.expandSiblings(i),
+      parentIndex: (i) => parentIndex(items, i),
+    };
+  },
   onActivate: (row, col) => {
-    if (canJsonEditCell(col)) openJsonEdit(row, col);
+    const more = treeItems.value?.find((i) => i.row === row)?.moreOf;
+    if (more) tree.loadMore(more);
+    else if (canJsonEditCell(col)) openJsonEdit(row, col);
     else if (canInlineEditCell(col)) cellEditor.start(row, col);
     else if (rowClickable(row)) activateRow(row);
     else viewCell(row, col);
   },
   onToggleSelect: (row) => {
-    if (selectable.value) toggleInSelection(row);
+    if (selectable.value && !isMoreRow(row)) toggleInSelection(row);
   },
   onMenu: (cell, row, col) => {
     prepareMenu(row, col);
@@ -1954,7 +2042,8 @@ function canAutoRefresh(): boolean {
   // The edited cell can unmount without a complete/cancel event, so the flag is
   // only meaningful while its row is still on screen.
   const editing = cellEditor.editing.value;
-  if (editing && rows.value.some((r) => rid(r) === editing.rid)) return false;
+  if (editing && displayRows.value.some((r) => rid(r) === editing.rid))
+    return false;
   if (pendingCount.value > 0) return false;
   if (
     showInsert.value ||
@@ -2002,6 +2091,7 @@ async function refresh(): Promise<void> {
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total === undefined ? undefined : page.total - pruned;
     error.value = null;
+    await tree.refresh();
   } catch {
     return;
   } finally {
@@ -2061,6 +2151,7 @@ vueWatch(
     resetCursors();
     restoreTableState();
     layout.reload();
+    tree.reset();
     rows.value = [];
     total.value = undefined;
     hasMore.value = false;
@@ -2433,7 +2524,8 @@ onUnmounted(() => {
             </GridHead>
             <GridBody
               ref="gridBody"
-              :rows="rows"
+              :rows="displayRows"
+              :tree="treeItems"
               :columns="visibleColumns"
               :first="first"
               :selected-ids="selectedIds"

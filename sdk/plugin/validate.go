@@ -1155,6 +1155,9 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 		validateTableColumn(ctx, col, add)
 	}
 	validateTableControls(ctx, c.Controls, add)
+	if c.Tree != nil {
+		validateTableTree(ctx, *c.Tree, c.Controls, add)
+	}
 	if c.SQLCopy != nil {
 		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
 			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
@@ -1163,6 +1166,21 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 			add("%s sqlCopy must name a table", ctx)
 		}
 	}
+}
+
+func validateTableTree(ctx string, t TableTree, controls []TableControl, add func(string, ...any)) {
+	if strings.TrimSpace(t.IDKey) == "" {
+		add("%s tree must declare idKey", ctx)
+	}
+	if t.WhenParam == "" {
+		return
+	}
+	for _, ctrl := range controls {
+		if ctrl.Param == t.WhenParam {
+			return
+		}
+	}
+	add("%s tree whenParam %q must be one of the table's controls", ctx, t.WhenParam)
 }
 
 func validateTableControls(ctx string, controls []TableControl, add func(string, ...any)) {

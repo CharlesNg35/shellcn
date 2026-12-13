@@ -15,6 +15,8 @@ import ListChips from "../../shared/ListChips.vue";
 import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
+import TreeToggle from "../tree/TreeToggle.vue";
+import { treeCellPadding } from "../tree/treeIndent";
 import { useGrid } from "./gridContext";
 
 // Props are plain values on purpose: a row whose props are unchanged is not
@@ -32,6 +34,15 @@ const props = defineProps<{
   // Set while the list scrolls: a row mounting then skips its action buttons
   // and links until scrolling pauses. Rows already on screen keep theirs.
   lite?: boolean;
+  // Tree rows: the row's depth (1 for roots) and place among its siblings.
+  level?: number;
+  setSize?: number;
+  posInSet?: number;
+  expandable?: boolean;
+  expanded?: boolean;
+  treeLoading?: boolean;
+  // Set on the pseudo row that loads the next page of this parent's children.
+  moreOf?: string;
 }>();
 
 const bare = ref(Boolean(props.lite));
@@ -61,6 +72,11 @@ const CELL = gridClasses.bodyCell;
     role="row"
     :data-rid="rid"
     :aria-rowindex="position"
+    :aria-level="level"
+    :aria-setsize="level ? setSize : undefined"
+    :aria-posinset="level ? posInSet : undefined"
+    :aria-expanded="expandable ? Boolean(expanded) : undefined"
+    :data-tree-more="moreOf"
     :data-p-selected="selected || undefined"
     :data-menu-open="menuOpen || undefined"
     :class="[
@@ -79,14 +95,14 @@ const CELL = gridClasses.bodyCell;
     >
       <!-- A row mounting mid-scroll draws the box alone; the real checkbox,
            the costliest part of a row to mount, follows when scrolling pauses. -->
-      <span v-if="bare" aria-hidden="true" :class="checkbox.root">
+      <span v-if="bare && !moreOf" aria-hidden="true" :class="checkbox.root">
         <span
           :class="checkbox.box"
           :data-p="selected ? 'checked' : undefined"
         />
       </span>
       <Checkbox
-        v-else
+        v-else-if="!moreOf"
         binary
         :model-value="selected"
         aria-label="Select row"
@@ -94,16 +110,41 @@ const CELL = gridClasses.bodyCell;
       />
     </td>
     <td
-      v-for="col in columns"
+      v-for="(col, ci) in columns"
       :key="col.key"
       v-bind="g.columnBinding(col.key).cell"
-      :class="CELL"
-      :style="g.columnBinding(col.key).style"
+      :class="[CELL, level && ci === 0 && 'relative']"
+      :style="[
+        g.columnBinding(col.key).style,
+        level && ci === 0 ? { paddingLeft: treeCellPadding(level) } : {},
+      ]"
       :data-editing="editingKey === col.key || undefined"
       @keydown="editingKey === col.key && g.editor.onKeydown($event)"
     >
-      <GridCellEditor v-if="editingKey === col.key" :col="col" />
+      <template v-if="moreOf">
+        <Button
+          v-if="ci === 0"
+          type="button"
+          size="small"
+          link
+          tabindex="-1"
+          data-test="tree-load-more"
+          :label="treeLoading ? 'Loading…' : 'Load more…'"
+          :disabled="treeLoading"
+          :pt="LINK_PT"
+          @click.stop="g.loadMoreTree(moreOf)"
+        />
+      </template>
+      <GridCellEditor v-else-if="editingKey === col.key" :col="col" />
       <span v-else data-test="table-cell-value" :class="g.cellClass(row, col)">
+        <TreeToggle
+          v-if="level && ci === 0"
+          :level="level"
+          :expandable="Boolean(expandable)"
+          :expanded="Boolean(expanded)"
+          :loading="Boolean(treeLoading)"
+          @toggle="g.toggleTree(row)"
+        />
         <Button
           v-if="!bare && g.linkRef(row, col)"
           type="button"
@@ -169,7 +210,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.deleteBinding.value.style"
     >
       <Button
-        v-if="!bare && g.canDelete(row)"
+        v-if="!bare && !moreOf && g.canDelete(row)"
         type="button"
         size="small"
         text
@@ -202,7 +243,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.detailBinding.value.style"
     >
       <Button
-        v-if="!bare"
+        v-if="!bare && !moreOf"
         type="button"
         size="small"
         text
@@ -226,7 +267,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.menuBinding.value.style"
     >
       <Button
-        v-if="!bare"
+        v-if="!bare && !moreOf"
         type="button"
         size="small"
         text

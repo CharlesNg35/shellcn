@@ -2050,6 +2050,26 @@
         "stagedEdits": {
           "type": "boolean"
         },
+        "tree": {
+          "type": "object",
+          "properties": {
+            "hasChildrenKey": {
+              "type": "string"
+            },
+            "idKey": {
+              "type": "string"
+            },
+            "parentParam": {
+              "type": "string"
+            },
+            "whenParam": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "idKey"
+          ]
+        },
         "update": {
           "type": "object",
           "properties": {
