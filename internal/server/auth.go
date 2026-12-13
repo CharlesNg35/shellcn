@@ -238,6 +238,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := s.deps.SessionMgr.Create(updated.ID, updated.SessionVersion)
 	auth.SetSessionCookie(w, sess, s.secureRequest(r))
+	s.recheckUser(ctx, updated.ID)
 	s.auditAccountEvent(ctx, user, "account.password.change", models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, sessionDTO{User: toUserDTO(updated), CSRFToken: sess.CSRFToken})
 }

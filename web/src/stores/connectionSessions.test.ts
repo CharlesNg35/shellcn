@@ -9,6 +9,7 @@ import {
 } from "./sessionLimits";
 import { closeScope, useCloseGuardsStore } from "./closeGuards";
 import { useWorkspaceStore } from "./workspace";
+import { useStreamChannelsStore } from "./streamChannels";
 
 let requests: Array<{ url: string; init?: RequestInit }>;
 
@@ -152,4 +153,62 @@ describe("connection sessions store", () => {
     ]);
     expect(deletes.every((request) => request.init?.keepalive)).toBe(true);
   });
+
+  it("shows a connection as disconnected once a stream ends for lost access", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    const streams = useStreamChannelsStore();
+    store.start();
+    await store.connect("c1");
+    installFetch((url, init) => {
+      requests.push({ url, init });
+      return { body: { state: "idle", channels: 0, streams: 0 } };
+    });
+    const socket = new AccessSocket();
+    streams.ensure("c1:shell", () => socket);
+    socket.emit("open");
+    socket.emit("close", {
+      code: 4403,
+      reason: "Your access to this connection has ended.",
+    });
+    await vi.waitFor(() => expect(ws.isConnected("c1")).toBe(false));
+    expect(
+      requests.some(
+        (r) =>
+          r.url === "/api/connections/c1/session" &&
+          (r.init?.method ?? "GET") === "GET",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves the connection alone when a stream ends for another reason", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    const streams = useStreamChannelsStore();
+    store.start();
+    await store.connect("c1");
+    const before = requests.length;
+    const socket = new AccessSocket();
+    streams.ensure("c1:shell", () => socket);
+    socket.emit("open");
+    socket.emit("close", { code: 4404, reason: "no such route" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(requests.length).toBe(before);
+    expect(ws.isConnected("c1")).toBe(true);
+  });
 });
+
+class AccessSocket {
+  readyState = 1;
+  private handlers: Record<string, ((ev: unknown) => void)[]> = {};
+  send(): void {}
+  close(): void {
+    this.readyState = 3;
+  }
+  addEventListener(type: string, listener: (ev: unknown) => void): void {
+    (this.handlers[type] ??= []).push(listener);
+  }
+  emit(type: string, ev?: unknown): void {
+    for (const fn of this.handlers[type] ?? []) fn(ev);
+  }
+}

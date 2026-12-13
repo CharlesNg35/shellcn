@@ -37,6 +37,14 @@ export interface ConnectionSession {
   blockedRoutes?: Record<string, string>;
 }
 
+export function connectionSessionStatus(
+  connectionId: string,
+): Promise<ConnectionSession> {
+  return api.get<ConnectionSession>(
+    `/connections/${encodeURIComponent(connectionId)}/session`,
+  );
+}
+
 export function keepaliveConnectionSession(
   connectionId: string,
 ): Promise<ConnectionSession> {

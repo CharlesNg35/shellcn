@@ -1,3 +1,4 @@
+import { isFinalCloseCode } from "@/composables/streamFailure";
 import type { ChannelStatus } from "@/stores/streamChannels";
 import type { ReconnectPhase } from "./useAutoReconnect";
 
@@ -10,6 +11,8 @@ export interface ConnectionState {
   tone: ConnectionTone;
   // A blocking state shows the overlay with Reconnect over the terminal.
   blocking: boolean;
+  // The server refused the stream for good, so there is nothing to reconnect.
+  final?: boolean;
 }
 
 export interface ConnectionInput {
@@ -55,11 +58,14 @@ export function connectionState(input: ConnectionInput): ConnectionState {
     return state("Couldn't connect", "down", true);
   if (phase === "exhausted") return state("Connection lost", "down", true);
   if (status === "closed") {
-    return state(
-      input.closeCode === 1000 ? "Session ended" : "Disconnected",
-      "down",
-      true,
-    );
+    return {
+      ...state(
+        input.closeCode === 1000 ? "Session ended" : "Disconnected",
+        "down",
+        true,
+      ),
+      final: isFinalCloseCode(input.closeCode),
+    };
   }
   return state("Connection lost", "down", true);
 }

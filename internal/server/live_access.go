@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/policy"
 	"github.com/charlesng35/shellcn/internal/session"
 	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -20,37 +23,77 @@ import (
 // that no trigger on this instance saw (another instance, a policy edit).
 const defaultLiveRecheck = time.Minute
 
+// maxLookupFailures is how many periodic checks in a row may fail to read the
+// store before a stream is ended anyway: one blip (a database failover) must not
+// cut every terminal, but an outage must not keep streams unchecked for ever.
+const maxLookupFailures = 5
+
 const accessEndedReason = "Your access to this connection has ended."
 
 // accessEndedStatus is 4000 + 403, which viewers treat as final: retrying a
 // stream its user may no longer open cannot succeed.
 const accessEndedStatus = websocket.StatusCode(4000 + http.StatusForbidden)
 
+// checkMode says what a recheck does when the store cannot answer. A periodic
+// check fails open up to maxLookupFailures; a check an admin action triggered
+// fails closed, since that action has just changed who may use what.
+type checkMode int
+
+const (
+	periodicCheck checkMode = iota
+	triggeredCheck
+)
+
 // liveStream is an open stream the core re-authorises when access changes:
 // authorisation is otherwise checked only when a stream opens.
 type liveStream struct {
-	res         resolved
-	authSession string
-	end         func()
+	res            resolved
+	authSession    string
+	sessionVersion int
+	close          func()
+	ended          sync.Once
+	lookupFailures atomic.Int32
+}
+
+// finish ends the stream once, with one denied audit row however many checks
+// reach the same verdict.
+func (s *Server) finish(ctx context.Context, ls *liveStream, err error) {
+	ls.ended.Do(func() {
+		s.auditEvent(ctx, ls.res, models.AuditDenied, err)
+		ls.close()
+	})
 }
 
 type liveStreams struct {
 	mu      sync.Mutex
 	streams map[*liveStream]struct{}
+	// idle is closed when the last stream leaves, which stops the sweeper; it
+	// is nil while no sweeper runs.
+	idle chan struct{}
 }
 
-func (l *liveStreams) add(ls *liveStream) func() {
+// add registers a stream. A non-nil idle means the caller must start a sweeper
+// that runs until idle closes.
+func (l *liveStreams) add(ls *liveStream) (untrack func(), idle chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.streams == nil {
 		l.streams = map[*liveStream]struct{}{}
 	}
 	l.streams[ls] = struct{}{}
+	if l.idle == nil {
+		l.idle = make(chan struct{})
+		idle = l.idle
+	}
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		delete(l.streams, ls)
-	}
+		if len(l.streams) == 0 && l.idle != nil {
+			close(l.idle)
+			l.idle = nil
+		}
+	}, idle
 }
 
 func (l *liveStreams) matching(match func(*liveStream) bool) []*liveStream {
@@ -65,106 +108,205 @@ func (l *liveStreams) matching(match func(*liveStream) bool) []*liveStream {
 	return out
 }
 
-// trackLiveStream registers an open stream and re-checks it every
-// LiveRecheckInterval until ctx ends. end must close the stream.
-func (s *Server) trackLiveStream(ctx context.Context, res resolved, end func()) func() {
-	ls := &liveStream{res: res, end: end}
+func (l *liveStreams) all() []*liveStream {
+	return l.matching(func(*liveStream) bool { return true })
+}
+
+// trackLiveStream registers an open stream and checks it once at once, since
+// access may have changed between authorisation and the stream going live.
+// closeStream must close the stream.
+func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream func()) func() {
+	ls := &liveStream{res: res, close: closeStream}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
+		ls.sessionVersion = sess.SessionVersion
 	}
-	untrack := s.live.add(ls)
-	go func() {
-		every := s.deps.LiveRecheckInterval
-		if every <= 0 {
-			every = defaultLiveRecheck
-		}
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				s.recheckStream(context.WithoutCancel(ctx), ls)
-			}
-		}
-	}()
+	untrack, idle := s.live.add(ls)
+	if idle != nil {
+		go s.sweepLiveStreams(idle)
+	}
+	go s.recheckStreams(context.WithoutCancel(ctx), []*liveStream{ls}, periodicCheck)
 	return untrack
 }
 
-// stillAllowed repeats the open-time authorisation with the user, connection
-// and grants as they are now. It returns the denial, or a lookup error when the
-// answer is unknown and the stream is left alone until the next check.
-func (s *Server) stillAllowed(ctx context.Context, res resolved) (denied, lookup error) {
-	user, err := s.deps.Store.Users.GetByID(ctx, res.user.ID)
+func (s *Server) liveRecheckInterval() time.Duration {
+	if s.deps.LiveRecheckInterval > 0 {
+		return s.deps.LiveRecheckInterval
+	}
+	return defaultLiveRecheck
+}
+
+// sweepLiveStreams re-checks every open stream about once per interval, with
+// jitter so instances started together do not query in step. It stops once no
+// stream is left and the next registration starts another.
+func (s *Server) sweepLiveStreams(idle <-chan struct{}) {
+	for {
+		every := s.liveRecheckInterval()
+		tick := time.NewTimer(every - every/10 + time.Duration(rand.Int64N(int64(every/5)+1)))
+		select {
+		case <-idle:
+			tick.Stop()
+			return
+		case <-tick.C:
+			s.recheckStreams(context.Background(), s.live.all(), periodicCheck)
+		}
+	}
+}
+
+// accessLookup caches the store reads of one recheck, so a batch costs one
+// user, connection and grant read per distinct key rather than per stream.
+type accessLookup struct {
+	s      *Server
+	users  map[string]lookupResult[models.User]
+	conns  map[string]lookupResult[models.Connection]
+	grants map[[2]string]lookupResult[*models.Grant]
+}
+
+type lookupResult[T any] struct {
+	value T
+	err   error
+}
+
+func newAccessLookup(s *Server) *accessLookup {
+	return &accessLookup{
+		s:      s,
+		users:  map[string]lookupResult[models.User]{},
+		conns:  map[string]lookupResult[models.Connection]{},
+		grants: map[[2]string]lookupResult[*models.Grant]{},
+	}
+}
+
+func cached[K comparable, T any](m map[K]lookupResult[T], key K, load func() (T, error)) (T, error) {
+	if r, ok := m[key]; ok {
+		return r.value, r.err
+	}
+	v, err := load()
+	m[key] = lookupResult[T]{v, err}
+	return v, err
+}
+
+func (a *accessLookup) user(ctx context.Context, id string) (models.User, error) {
+	return cached(a.users, id, func() (models.User, error) { return a.s.deps.Store.Users.GetByID(ctx, id) })
+}
+
+func (a *accessLookup) conn(ctx context.Context, id string) (models.Connection, error) {
+	return cached(a.conns, id, func() (models.Connection, error) { return a.s.deps.Store.Connections.Get(ctx, id) })
+}
+
+// grant is nil when the user holds none; an error means the store did not answer.
+func (a *accessLookup) grant(ctx context.Context, connID, userID string) (*models.Grant, error) {
+	return cached(a.grants, [2]string{connID, userID}, func() (*models.Grant, error) {
+		g, err := a.s.deps.Store.Grants.Get(ctx, connID, userID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &g, nil
+	})
+}
+
+// verdict repeats the open-time authorisation for a stream with the user,
+// connection, grant and session version as they are now. It returns the
+// denial, or a lookup error when the store could not answer.
+func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, lookup error) {
+	user, err := a.user(ctx, ls.res.user.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("%w: user gone", plugin.ErrForbidden), nil
 	} else if err != nil {
 		return nil, err
 	}
-	conn, err := s.deps.Store.Connections.Get(ctx, res.conn.ID)
+	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
+		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil
+	}
+	conn, err := a.conn(ctx, ls.res.conn.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("%w: connection gone", plugin.ErrForbidden), nil
 	} else if err != nil {
 		return nil, err
 	}
-	return s.authorize(ctx, user, conn, res.route), nil
+	in := policy.AccessInput{
+		User: user, Permission: ls.res.route.Permission, Risk: ls.res.route.Risk,
+		ConnectionID: conn.ID, OwnerID: conn.OwnerID,
+	}
+	if conn.OwnerID != user.ID {
+		g, err := a.grant(ctx, conn.ID, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if g != nil {
+			in.HasGrant, in.GrantAccess = true, g.Access
+		}
+	}
+	return a.s.deps.Policy.Authorize(in), nil
 }
 
-func (s *Server) recheckStream(ctx context.Context, ls *liveStream) {
-	denied, err := s.stillAllowed(ctx, ls.res)
-	if err != nil {
-		s.deps.Logger.Warn("live stream access recheck failed", "route", ls.res.route.ID, "err", err)
-		return
+func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode checkMode) {
+	lookup := newAccessLookup(s)
+	for _, ls := range streams {
+		denied, err := lookup.verdict(ctx, ls)
+		switch {
+		case denied != nil:
+			s.finish(ctx, ls, denied)
+		case err == nil:
+			ls.lookupFailures.Store(0)
+		case mode == triggeredCheck || ls.lookupFailures.Add(1) >= maxLookupFailures:
+			s.finish(ctx, ls, fmt.Errorf("%w: access could not be verified: %w", plugin.ErrForbidden, err))
+		default:
+			s.deps.Logger.Warn("live stream access recheck failed", "route", ls.res.route.ID, "err", err)
+		}
 	}
-	if denied != nil {
-		s.endLiveStream(ctx, ls, denied)
-	}
-}
-
-func (s *Server) endLiveStream(ctx context.Context, ls *liveStream, err error) {
-	s.auditEvent(ctx, ls.res, models.AuditDenied, err)
-	ls.end()
 }
 
 // recheckLiveAccess re-authorises the matching open streams, ends those whose
-// user lost access, and closes the plugin sessions they can no longer use.
+// user lost access, and closes the plugin sessions they can no longer use. An
+// admin action triggers it, so it fails closed when the store cannot answer.
 func (s *Server) recheckLiveAccess(ctx context.Context, match func(userID, connectionID string) bool) {
-	for _, ls := range s.live.matching(func(ls *liveStream) bool { return match(ls.res.user.ID, ls.res.conn.ID) }) {
-		s.recheckStream(ctx, ls)
-	}
+	s.recheckStreams(ctx, s.live.matching(func(ls *liveStream) bool { return match(ls.res.user.ID, ls.res.conn.ID) }), triggeredCheck)
 	if s.deps.Sessions == nil {
 		return
 	}
+	lookup := newAccessLookup(s)
 	for _, key := range s.deps.Sessions.Keys() {
-		if match(key.ActorScope, key.ConnectionID) && !s.mayUseConnection(ctx, key) {
+		if match(key.ActorScope, key.ConnectionID) && !lookup.mayUseConnection(ctx, key) {
 			s.deps.Sessions.Close(key)
 		}
 	}
 }
 
 // mayUseConnection is the connection-level part of authorisation: an enabled
-// user who owns the connection or holds a grant on it.
-func (s *Server) mayUseConnection(ctx context.Context, key session.Key) bool {
-	user, err := s.deps.Store.Users.GetByID(ctx, key.ActorScope)
+// user who owns the connection or holds a grant on it. Any store error counts
+// as no.
+func (a *accessLookup) mayUseConnection(ctx context.Context, key session.Key) bool {
+	user, err := a.user(ctx, key.ActorScope)
 	if err != nil || user.Disabled || len(user.Roles) == 0 {
 		return false
 	}
-	conn, err := s.deps.Store.Connections.Get(ctx, key.ConnectionID)
+	conn, err := a.conn(ctx, key.ConnectionID)
 	if err != nil {
 		return false
 	}
 	if conn.OwnerID == user.ID {
 		return true
 	}
-	_, err = s.deps.Store.Grants.Get(ctx, conn.ID, user.ID)
-	return err == nil
+	g, err := a.grant(ctx, conn.ID, user.ID)
+	return err == nil && g != nil
 }
+
+// The triggers below run after the change is saved and off the request, so a
+// change touching many streams does not hold up the response.
 
 func (s *Server) recheckUser(ctx context.Context, userID string) {
-	s.recheckLiveAccess(ctx, func(u, _ string) bool { return u == userID })
+	go s.recheckLiveAccess(context.WithoutCancel(ctx), func(u, _ string) bool { return u == userID })
 }
 
+func (s *Server) recheckGrantee(ctx context.Context, connectionID, userID string) {
+	go s.recheckLiveAccess(context.WithoutCancel(ctx), func(u, c string) bool { return u == userID && c == connectionID })
+}
+
+// recheckConnection runs in the request: callers close the connection's
+// sessions next, and its streams must end with the access verdict first.
 func (s *Server) recheckConnection(ctx context.Context, connectionID string) {
 	s.recheckLiveAccess(ctx, func(_, c string) bool { return c == connectionID })
 }
@@ -176,6 +318,6 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 		return
 	}
 	for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.authSession == authSession }) {
-		s.endLiveStream(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
+		s.finish(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
 	}
 }

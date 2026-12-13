@@ -26,7 +26,13 @@ const sentence = computed(() => {
     :title="state.label"
     :detail="sentence"
     :tone="state.tone === 'down' ? 'down' : 'pending'"
-    :action-label="phase === 'waiting' ? 'Reconnect now' : 'Reconnect'"
+    :action-label="
+      state.final
+        ? undefined
+        : phase === 'waiting'
+          ? 'Reconnect now'
+          : 'Reconnect'
+    "
     :retrying="phase === 'waiting'"
     :disabled="busy"
     :compact="compact"
