@@ -103,7 +103,8 @@ test("a slow entry chunk says it is still loading, then the app comes up", async
     await new Promise((done) => setTimeout(done, 11_000));
     await route.continue();
   });
-  await page.goto("/");
+  // The load event waits for the entry chunk, so do not wait for it here.
+  await page.goto("/", { waitUntil: "commit" });
   const splash = page.locator("#boot-splash");
   await expect(splash.getByText(/Still loading/)).toBeVisible({
     timeout: 15_000,
