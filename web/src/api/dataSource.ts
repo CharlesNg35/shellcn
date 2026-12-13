@@ -50,6 +50,9 @@ export interface ResolveContext {
   panel?: ResourceIdentity | null;
   // input carries an action's form values (${input.selector}).
   input?: Record<string, unknown> | null;
+  // option holds the label of the option each input value matches; an input
+  // with no matching option names its own value (${option.vmid}).
+  option?: Record<string, string> | null;
   // connection names the connection (${connection.name}).
   connection?: ConnectionFacts | null;
 }
@@ -110,6 +113,10 @@ export function lookupRaw(expr: string, ctx: ResolveContext): unknown {
   }
   if (expr.startsWith("input.")) {
     return lookupPath(ctx.input, expr.slice("input.".length));
+  }
+  if (expr.startsWith("option.")) {
+    const key = expr.slice("option.".length);
+    return ctx.option?.[key] ?? lookupPath(ctx.input, key);
   }
   if (expr.startsWith("connection.")) {
     const key = expr.slice("connection.".length) as keyof ConnectionFacts;

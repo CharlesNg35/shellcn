@@ -73,6 +73,15 @@ describe("dataSource resolver", () => {
     expect(params).toEqual({ vmid: "101", node: "pve1", view: "summary" });
   });
 
+  it("names an input by the option it matches, else by its value", () => {
+    const input = { vmid: "100", other: "300" };
+    const option = { vmid: "VM 100 (web)" };
+    expect(interpolate("${option.vmid}", { input, option })).toBe(
+      "VM 100 (web)",
+    );
+    expect(interpolate("${option.other}", { input, option })).toBe("300");
+  });
+
   it("interpolates typed and nested ${record.*} values", () => {
     const params = resolveParams(
       {

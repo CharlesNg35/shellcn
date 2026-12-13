@@ -18,7 +18,8 @@ var connectionKeys = map[string]bool{"id": true, "name": true, "protocol": true}
 // ${record.*} the row, ${resource.*} the object the action targets (the row's
 // ref on a row action, the shown resource otherwise), ${panel.*} the resource
 // the hosting panel shows, ${input.*} the values typed into the action's
-// input form, and ${connection.*} the connection.
+// input form, ${option.*} the label of the option an input value matches (the
+// value itself when none does), and ${connection.*} the connection.
 func validateConfirmTemplates(a Action, routes map[string]Route, add func(string, ...any)) {
 	var input *Schema
 	if rt, ok := routes[a.RouteID]; ok {
@@ -52,20 +53,33 @@ func confirmTokenProblem(expr string, input *Schema) string {
 		}
 	case "input":
 		key, _, _ := strings.Cut(rest, ".")
-		if input == nil {
-			return "${input.*} needs a route with an Input schema"
+		_, msg := inputField(root, key, input)
+		return msg
+	case "option":
+		f, msg := inputField(root, rest, input)
+		if msg == "" && len(f.Options) == 0 && f.OptionsSource == nil {
+			return "${option." + rest + "} names a field with Options or an OptionsSource"
 		}
-		f, ok := input.field(key)
-		if !ok {
-			return "${input." + key + "} is not a field of the route's Input"
-		}
-		if f.Secret || f.Type == FieldPassword || f.Type == FieldCredentialRef {
-			return "${input." + key + "} is a secret; the dialog title and result toast would show it"
-		}
+		return msg
 	default:
-		return "tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*} or ${connection.*}"
+		return "tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*}, ${option.*} or ${connection.*}"
 	}
 	return ""
+}
+
+func inputField(root, key string, input *Schema) (Field, string) {
+	token := "${" + root + "." + key + "}"
+	if input == nil {
+		return Field{}, "${" + root + ".*} needs a route with an Input schema"
+	}
+	f, ok := input.field(key)
+	if !ok {
+		return Field{}, token + " is not a field of the route's Input"
+	}
+	if f.Secret || f.Type == FieldPassword || f.Type == FieldCredentialRef {
+		return Field{}, token + " is a secret; the dialog title and result toast would show it"
+	}
+	return f, ""
 }
 
 // validateCriticalWhen checks a conditional criticality: only on a

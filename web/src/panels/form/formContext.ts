@@ -2,14 +2,16 @@ import { inject, provide, type InjectionKey, type Ref } from "vue";
 import type { FieldError } from "./collect";
 
 // FormContext is shared by every field of one SchemaForm instance: unique
-// control ids, errors located by field path, and extra row-level checks that
-// composite fields contribute at submit time.
+// control ids, errors located by field path, extra row-level checks that
+// composite fields contribute at submit time, and the label of the option each
+// field's value matches, which a confirm names as ${option.key}.
 export interface FormContext {
   id: string;
   submitted: Ref<boolean>;
   errorFor: (path: string) => string | undefined;
   clearError: (path: string) => void;
   registerCheck: (key: symbol, check: () => FieldError[]) => () => void;
+  setOptionLabel: (path: string, label: string | undefined) => void;
 }
 
 // ProbeContext is what a field probe needs from its form: the non-secret

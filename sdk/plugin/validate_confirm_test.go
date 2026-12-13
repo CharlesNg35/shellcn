@@ -11,13 +11,14 @@ func TestConfirmTemplatesAndCriticalWhenValidate(t *testing.T) {
 	input := &plugin.Schema{Groups: []plugin.Group{{Name: "Filter", Fields: []plugin.Field{
 		{Key: "selector", Label: "Selector", Type: plugin.FieldText},
 		{Key: "all", Label: "Everything", Type: plugin.FieldToggle},
+		{Key: "pool", Label: "Pool", Type: plugin.FieldAutocomplete, OptionsSource: &plugin.DataSource{RouteID: "x.purge"}},
 	}}}}
 	m := plugin.Manifest{
 		APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
 		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Actions: []plugin.Action{
 			{ID: "purge", Label: "Purge", RouteID: "x.purge", Confirm: true, Target: "${panel.name}", ConfirmPhrase: "${input.selector}", ConfirmText: "Purge ${input.selector} from ${connection.name}?"},
-			{ID: "flush", Label: "Flush", RouteID: "x.purge", Confirm: true, ConfirmPhrase: "flush_all"},
+			{ID: "flush", Label: "Flush", RouteID: "x.purge", Confirm: true, Target: "${option.pool}", ConfirmPhrase: "flush_all"},
 		},
 	}
 	routes := []plugin.Route{{

@@ -221,6 +221,59 @@ describe("SchemaForm", () => {
     expect(num.props("min")).toBe(1);
   });
 
+  it("commits a number while it is typed, before the field blurs", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [{ key: "vmid", label: "VMID", type: "number" }],
+            },
+          ],
+        },
+        modelValue: {},
+      },
+    });
+    await flushPromises();
+    const input = w.find("input");
+    for (const key of ["1", "0", "1"]) {
+      await input.trigger("keypress", { key, code: `Digit${key}` });
+    }
+    const emitted = w.emitted("update:modelValue") ?? [];
+    expect(emitted.at(-1)?.[0]).toMatchObject({ vmid: 101 });
+  });
+
+  it("reports the label of the option each value matches", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [
+                {
+                  key: "vmid",
+                  label: "VMID",
+                  type: "autocomplete",
+                  options: [{ label: "VM 100 (web)", value: "100" }],
+                },
+              ],
+            },
+          ],
+        },
+        modelValue: { vmid: "100" },
+      },
+    });
+    await flushPromises();
+    expect(w.emitted("update:optionLabels")?.at(-1)?.[0]).toEqual({
+      vmid: "VM 100 (web)",
+    });
+    await w.setProps({ modelValue: { vmid: "300" } });
+    await flushPromises();
+    expect(w.emitted("update:optionLabels")?.at(-1)?.[0]).toEqual({});
+  });
+
   it("renders a stepper field as bounded +/- buttons", async () => {
     const w = mount(SchemaForm, {
       props: {
