@@ -16,6 +16,7 @@ describe("DesktopToolbar", () => {
         scaleMode: "fit",
         quality: "balanced",
         viewOnly: false,
+        status: { label: "Connected", tone: "ok" },
       },
     });
     const toolbar = wrapper.get('[aria-label="Remote desktop controls"]');
@@ -37,6 +38,7 @@ describe("DesktopToolbar", () => {
         scaleMode: "fit",
         quality: "balanced",
         viewOnly: false,
+        status: { label: "Connected", tone: "ok" },
       },
     });
     await wrapper.get('[aria-label="Display settings"]').trigger("click");
