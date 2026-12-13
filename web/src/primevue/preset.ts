@@ -454,6 +454,31 @@ const paginator = {
   },
 };
 
+// Table classes shared by PrimeVue DataTable and the grid TablePanel renders
+// itself, so both look the same.
+export const gridClasses = {
+  root: "relative flex h-full flex-col overflow-hidden rounded-md border border-surface-200 bg-surface-0 text-sm dark:border-surface-800 dark:bg-surface-950",
+  mask: "absolute inset-0 z-20 flex items-center justify-center bg-surface-0/70 backdrop-blur-[1px] dark:bg-surface-950/70",
+  tableContainer:
+    "thin-scrollbar min-h-0 flex-1 overflow-auto focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset",
+  table: "w-max min-w-full border-collapse",
+  thead:
+    "sticky top-0 z-10 bg-surface-50/95 backdrop-blur dark:bg-surface-900/95",
+  // The inset rule belongs to the sticky cell; a collapsed `border-b` is owned
+  // by the table and scrolls away from under a sticky thead. Padding reads
+  // grid variables so a grid can switch density; pinned cells (data-sticky)
+  // are sticky and opaque.
+  headerCell:
+    "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:text-surface-400 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
+  bodyCell:
+    "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
+  columnHeaderContent: "flex items-center gap-1",
+  sortIcon: "h-3.5 w-3.5 text-surface-400",
+  bodyRow:
+    "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
+  emptyMessageCell: "px-4 py-6 text-center text-muted-color",
+} as const;
+
 export const primeVuePassthrough = {
   inputtext: {
     // Search inputs keep only the app's own clear button, never the native one.
@@ -980,30 +1005,21 @@ export const primeVuePassthrough = {
   tabpanel: { root: "h-full focus-visible:outline-none" },
 
   datatable: {
-    root: "relative flex h-full flex-col overflow-hidden rounded-md border border-surface-200 bg-surface-0 text-sm dark:border-surface-800 dark:bg-surface-950",
-    mask: "absolute inset-0 z-20 flex items-center justify-center bg-surface-0/70 backdrop-blur-[1px] dark:bg-surface-950/70",
+    root: gridClasses.root,
+    mask: gridClasses.mask,
     loadingIcon: "h-5 w-5 animate-spin text-primary-500",
     pcPaginator: paginator,
-    tableContainer:
-      "thin-scrollbar min-h-0 flex-1 overflow-auto focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset",
-    table: "w-max min-w-full border-collapse",
-    thead:
-      "sticky top-0 z-10 bg-surface-50/95 backdrop-blur dark:bg-surface-900/95",
+    tableContainer: gridClasses.tableContainer,
+    table: gridClasses.table,
+    thead: gridClasses.thead,
     column: {
-      // The inset rule belongs to the sticky cell; a collapsed `border-b` is
-      // owned by the table and scrolls away from under a sticky thead.
-      // Padding reads grid variables so a grid can switch density without
-      // fighting these classes; pinned cells (data-sticky) are sticky and opaque.
-      headerCell:
-        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:text-surface-400 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
-      bodyCell:
-        "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
-      columnHeaderContent: "flex items-center gap-1",
-      sortIcon: "h-3.5 w-3.5 text-muted-color",
+      headerCell: gridClasses.headerCell,
+      bodyCell: gridClasses.bodyCell,
+      columnHeaderContent: gridClasses.columnHeaderContent,
+      sortIcon: gridClasses.sortIcon,
     },
-    bodyRow:
-      "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
-    emptyMessageCell: "px-4 py-6 text-center text-muted-color",
+    bodyRow: gridClasses.bodyRow,
+    emptyMessageCell: gridClasses.emptyMessageCell,
     pcRowCheckbox: checkbox,
     pcHeaderCheckbox: checkbox,
   },

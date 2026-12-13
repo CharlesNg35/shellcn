@@ -18,23 +18,11 @@ import {
   useIntervalFn,
   useResizeObserver,
 } from "@vueuse/core";
-import DataTable, {
-  type DataTableCellEditCompleteEvent,
-  type DataTableCellEditInitEvent,
-  type DataTablePageEvent,
-  type DataTableRowClickEvent,
-  type DataTableRowContextMenuEvent,
-  type DataTableSortEvent,
-  type DataTableSortMeta,
-} from "primevue/datatable";
-import Column from "primevue/column";
+import Paginator, { type PageState } from "primevue/paginator";
 import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
-import Textarea from "primevue/textarea";
-import Select from "primevue/select";
 import Menu from "primevue/menu";
-import ToggleSwitch from "primevue/toggleswitch";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import ExportMenu from "./export/ExportMenu.vue";
@@ -71,7 +59,7 @@ import {
   RowClickAction,
 } from "@/types/projection";
 import type { PanelProps } from "../core/types";
-import { dialogRoot, inputClass } from "@/primevue/preset";
+import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
 import { insertMutation, updateMutation, type RowMutation } from "./mutation";
 import { deleteMutation } from "./mutation";
@@ -97,8 +85,6 @@ import {
   stableStringify,
   writableColumns,
 } from "./cellEditing";
-import BoolValue from "../shared/BoolValue.vue";
-import { boolValue } from "../specialized/objectDetailFormat";
 import { isSqlNull } from "./cellDisplay";
 import {
   cellCopyText,
@@ -130,7 +116,6 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useDockStore } from "@/stores/dock";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
-import StatusBadge from "../shared/StatusBadge.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
 import { badgeClassFor } from "../shared/severity";
@@ -141,6 +126,10 @@ import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useAnnouncer } from "./selection/useAnnouncer";
+import GridBody from "./grid/GridBody.vue";
+import GridHead from "./grid/GridHead.vue";
+import { provideGrid } from "./grid/gridContext";
+import { useCellEditor } from "./grid/useCellEditor";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{
@@ -191,7 +180,6 @@ const total = ref<number | undefined>();
 const hasMore = ref(false);
 const loading = ref(false);
 const refreshing = ref(false);
-const editingRid = ref<string | null>(null);
 let loadSeq = 0;
 const error = ref<string | null>(null);
 const filterText = ref("");
@@ -238,8 +226,6 @@ function defaultSort(): SortKey[] {
   return ds ? [{ field: ds.field, desc: ds.desc }] : [];
 }
 
-// Larger pages scroll virtually and stutter on wide rows; "Export all" covers
-// reading more than a page at once.
 
 function restoreTableState(): void {
   const state = workspace.tableState(stateKey.value, {
@@ -517,32 +503,6 @@ function mutationLabel(body: RowMutation): string {
   if ("values" in body && !("key" in body)) return "Add";
   if (!("values" in body)) return "Delete";
   return "Save";
-}
-
-async function onCellEditComplete(
-  e: DataTableCellEditCompleteEvent,
-): Promise<void> {
-  try {
-    const src = updateSource.value;
-    if (!src) return;
-    const data = e.data as Row;
-    const col = columns.value.find((c) => c.key === e.field);
-    if (!col || !canInlineEditCell(col)) return;
-    const value = coerceCellValue(col, e.value, e.newValue);
-    await commitCellValue(data, col, e.value, value);
-  } finally {
-    editingRid.value = null;
-    refocusCell();
-  }
-}
-
-function onCellEditCancel(): void {
-  editingRid.value = null;
-  refocusCell();
-}
-
-function onCellEditInit(e: DataTableCellEditInitEvent): void {
-  editingRid.value = rid(e.data as Row) || null;
 }
 
 async function commitCellValue(
@@ -874,10 +834,6 @@ function onCellHover(e: MouseEvent): void {
 
 // --- layout & density --------------------------------------------------------
 
-// Row buttons stay within the compact row height so virtual scrolling can
-// rely on a fixed row size.
-const ROW_ICON_BUTTON =
-  "inline-flex h-5 w-5 items-center justify-center rounded text-surface-500 outline-none transition-colors hover:bg-surface-200 hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/50 dark:text-surface-400 dark:hover:bg-surface-700 dark:hover:text-surface-50";
 const showMenuColumn = computed(() => rows.value.length > 0);
 const showDeleteColumn = computed(
   () => editable.value && Boolean(deleteSource.value || staged.value),
@@ -905,8 +861,69 @@ const {
   menuBinding,
   columnBindings,
 } = bindings;
+const cellEditor = useCellEditor({
+  root: () => gridRoot.value,
+  rowByRid: (id) => rowByRid.value.get(id),
+  colByKey: (key) => colByKey.value.get(key),
+  rid,
+  coerce: coerceCellValue,
+  commit: commitCellValue,
+  nextEditable: (col, step) => {
+    const cols = visibleColumns.value;
+    for (
+      let i = cols.findIndex((c) => c.key === col.key) + step;
+      i >= 0 && i < cols.length;
+      i += step
+    )
+      if (canInlineEditCell(cols[i])) return cols[i];
+    return undefined;
+  },
+  onEnd: () => refocusCell(),
+});
+
+const selectedIds = computed(() => new Set(selection.value.map(rid)));
+const allSelected = computed(
+  () =>
+    rows.value.length > 0 &&
+    rows.value.every((r) => selectedIds.value.has(rid(r))),
+);
+function toggleAll(checked: boolean): void {
+  selection.value = checked ? [...rows.value] : [];
+}
+
+provideGrid({
+  columnBinding: (key) => columnBindings.value.get(key)!,
+  selectBinding,
+  deleteBinding,
+  detailBinding,
+  menuBinding,
+  selectable,
+  showDelete: showDeleteColumn,
+  showDetail: showDetailColumn,
+  showMenu: showMenuColumn,
+  staged,
+  rid,
+  rowClass,
+  cellClass,
+  display,
+  iconCell,
+  linkRef,
+  openLink,
+  canJsonEditCell,
+  openJsonEdit,
+  canDelete,
+  isDeleted,
+  onDeleteClick,
+  openDetail: (row) => {
+    detailRow.value = row;
+  },
+  onRowMenuButton,
+  toggleInSelection,
+  editor: cellEditor,
+});
+
 const tableStyle = computed(() => ({
-  tableLayout: "fixed",
+  tableLayout: "fixed" as const,
   width: `calc(var(--grid-cols-w) + ${bindings.extraWidth.value}px)`,
   minWidth: "100%",
 }));
@@ -927,29 +944,20 @@ const gridStyle = computed(() => ({
   ...DENSITY_VARS[density.value],
 }));
 
-// Every visible cell re-renders when the virtual range moves, so pages up to
-// 250 rows render in full (smoother to scroll) and larger ones are virtual.
-const VIRTUAL_THRESHOLD = 250;
+// Rows render as plain elements and only rows entering the window mount, so
+// any page past a screenful is windowed.
+const VIRTUAL_THRESHOLD = 100;
 const virtual = computed(() => rows.value.length > VIRTUAL_THRESHOLD);
 const rowHeight = computed(() => ROW_HEIGHT[density.value]);
-const virtualOptions = computed(() =>
-  virtual.value
-    ? { itemSize: rowHeight.value, numToleratedItems: 30 }
-    : undefined,
-);
 
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
-const dataTable = useTemplateRef<InstanceType<typeof DataTable>>("dataTable");
+const scroller = useTemplateRef<HTMLElement>("scroller");
+const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
 
 function scrollElement(): HTMLElement | null {
-  const root = gridRoot.value;
-  return (
-    root?.querySelector<HTMLElement>('[data-pc-name="virtualscroller"]') ??
-    root?.querySelector<HTMLElement>('[data-pc-section="tablecontainer"]') ??
-    null
-  );
+  return scroller.value ?? null;
 }
 function measureScroll(): void {
   const el = scrollElement();
@@ -980,10 +988,6 @@ function scrollByPage(dir: 1 | -1): void {
 
 // --- sort & filters ----------------------------------------------------------
 
-const multiSortMeta = computed<DataTableSortMeta[]>(() =>
-  sort.value.map((s) => ({ field: s.field, order: s.desc ? -1 : 1 })),
-);
-
 function applyQueryChange(change: () => void): void {
   void confirmRowReplacement(async () => {
     change();
@@ -994,14 +998,25 @@ function applyQueryChange(change: () => void): void {
   });
 }
 
-function onSort(e: DataTableSortEvent): void {
-  const meta =
-    e.multiSortMeta ??
-    (e.sortField ? [{ field: e.sortField, order: e.sortOrder }] : []);
+// A header click cycles ascending → descending → unsorted. Ctrl/Cmd-click
+// adds the column to the current sort instead of replacing it.
+function cycleSort(field: string, multi: boolean): void {
+  const cur = sort.value.find((k) => k.field === field);
+  const next: SortKey | null = !cur
+    ? { field, desc: false }
+    : !cur.desc
+      ? { field, desc: true }
+      : null;
   applyQueryChange(() => {
-    sort.value = meta
-      .filter((m) => m.field && m.order)
-      .map((m) => ({ field: String(m.field), desc: m.order === -1 }));
+    if (!multi) {
+      sort.value = next ? [next] : [];
+      return;
+    }
+    sort.value = cur
+      ? sort.value.flatMap((k) =>
+          k.field === field ? (next ? [next] : []) : [k],
+        )
+      : [...sort.value, next!];
   });
 }
 
@@ -1153,7 +1168,7 @@ async function guardedLoad(targetFirst = first.value): Promise<void> {
   });
 }
 
-function onPage(e: DataTablePageEvent): void {
+function onPage(e: PageState): void {
   void confirmRowReplacement(async () => {
     if (e.rows !== pageSize.value) resetCursors();
     first.value = e.first;
@@ -1217,20 +1232,32 @@ function toggleInSelection(row: Row): void {
     : [...selection.value, row];
 }
 
-function onRowClick(e: DataTableRowClickEvent): void {
-  const row = e.data as Row;
-  const target = e.originalEvent?.target ?? null;
+function rowOfEvent(e: Event): Row | undefined {
+  const tr = (e.target as Element | null)?.closest?.<HTMLElement>(
+    "tbody tr[data-rid]",
+  );
+  return tr ? rowByRid.value.get(tr.dataset.rid ?? "") : undefined;
+}
+
+function onBodyClick(e: MouseEvent): void {
+  const row = rowOfEvent(e);
+  if (!row) return;
+  const target = e.target;
   if (isInteractiveTarget(target)) return;
   if (
     selectable.value &&
     target instanceof Element &&
-    target.closest('[data-p-selection-column="true"]')
+    target.closest("[data-selection-cell]")
   ) {
     toggleInSelection(row);
     return;
   }
-  if (editableCells.value) return; // body reserved for cell editing
-  if ((e.originalEvent as MouseEvent | undefined)?.shiftKey) return;
+  if (editableCells.value) {
+    // The body is reserved for cell editing: a click focuses the cell.
+    (target as Element | null)?.closest<HTMLElement>("td[data-col]")?.focus();
+    return;
+  }
+  if (e.shiftKey) return;
   activateRow(row);
 }
 
@@ -1274,28 +1301,6 @@ function rowClass(row: Row): string {
     ? `${cursor} bg-amber-50 dark:bg-amber-500/10`
     : `${cursor} motion-safe:transition-colors motion-safe:duration-1000`;
 }
-
-// aria-rowindex is the row's place in the whole result (the header row is 1),
-// so a virtual or paged window still reports "row 512 of 100000".
-const rowPT = new WeakMap<Row, Record<string, unknown>>();
-function bodyRowPT(options: {
-  context?: { index?: number };
-}): Record<string, unknown> {
-  const index = options?.context?.index ?? -1;
-  const row = rows.value[index];
-  if (!row) return {};
-  const rowIndex = first.value + index + 2;
-  const cached = rowPT.get(row);
-  if (cached?.["aria-rowindex"] === rowIndex) return cached;
-  const pt: Record<string, unknown> = {
-    "data-rid": rid(row),
-    "aria-rowindex": rowIndex,
-  };
-  rowPT.set(row, pt);
-  return pt;
-}
-const TABLE_PT = { bodyRow: bodyRowPT, headerRow: { "aria-rowindex": 1 } };
-const MERGE_PT = { mergeProps: true };
 
 function humanize(key: string): string {
   const spaced = key
@@ -1441,9 +1446,9 @@ const keyboard = useGridKeyboard({
   rows,
   columns: visibleColumns,
   rid,
-  onActivate: (row, col, cell) => {
+  onActivate: (row, col) => {
     if (canJsonEditCell(col)) openJsonEdit(row, col);
-    else if (canInlineEditCell(col)) startCellEdit(cell);
+    else if (canInlineEditCell(col)) cellEditor.start(row, col);
     else if (rowClickable(row)) activateRow(row);
     else viewCell(row, col);
   },
@@ -1468,14 +1473,7 @@ const keyboard = useGridKeyboard({
     announcer.announce(
       `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
     ),
-  scrollToRow: (index) => {
-    const dt = dataTable.value as unknown as {
-      getVirtualScrollerRef?: () => {
-        scrollToIndex?: (i: number, behavior?: ScrollBehavior) => void;
-      } | null;
-    } | null;
-    dt?.getVirtualScrollerRef?.()?.scrollToIndex?.(index, "smooth");
-  },
+  scrollToRow: (index) => gridBody.value?.scrollToIndex(index),
 });
 
 function refocusCell(): void {
@@ -1483,34 +1481,18 @@ function refocusCell(): void {
   if (f) void nextTick(() => keyboard.focusCell(f));
 }
 
-// As in every SQL client, a click selects a cell and a double-click, Enter or
-// F2 edits it. The DataTable opens its editor on any cell click, so plain
-// clicks stop here and only an explicit edit gets through.
-let editClick = false;
-function startCellEdit(cell: HTMLElement): void {
-  editClick = true;
-  cell.click();
-  editClick = false;
-}
-function onGridClickCapture(e: MouseEvent): void {
-  if (!editableCells.value || editClick) return;
-  const target = e.target as HTMLElement | null;
-  const cell = target?.closest<HTMLElement>("td[data-col]");
-  if (!cell || cell.getAttribute("data-p-cell-editing") === "true") return;
-  if (isInteractiveTarget(target)) return;
-  // An open editor completes on the document click, which must not be cut off.
-  if (gridRoot.value?.querySelector('td[data-p-cell-editing="true"]')) return;
-  e.stopPropagation();
-  cell.focus();
-}
+// As in every SQL client, a click focuses a cell and a double-click, Enter or
+// F2 edits it.
 function onGridDblClick(e: MouseEvent): void {
   const cell = (e.target as HTMLElement | null)?.closest<HTMLElement>(
     "td[data-col]",
   );
   const col = cell && colByKey.value.get(cell.dataset.col ?? "");
-  if (!cell || !col || !canInlineEditCell(col)) return;
-  if (cell.getAttribute("data-p-cell-editing") === "true") return;
-  startCellEdit(cell);
+  const row = rowOfEvent(e);
+  if (!cell || !col || !row || cell.dataset.editing === "true") return;
+  if (isInteractiveTarget(e.target)) return;
+  if (canInlineEditCell(col)) cellEditor.start(row, col);
+  else if (!canEditCell(col) && !rowClickable(row)) viewCell(row, col);
 }
 
 // --- row menu ----------------------------------------------------------------
@@ -1529,7 +1511,10 @@ const menuTarget = shallowRef<{
   col: ColumnSpec | null;
   rows: Row[];
 } | null>(null);
-const contextMenuSelection = ref<Row | null>(null);
+const contextMenuSelection = shallowRef<Row | null>(null);
+const menuRid = computed(() =>
+  contextMenuSelection.value ? rid(contextMenuSelection.value) : null,
+);
 
 // Acting on a row inside the checked selection acts on the whole selection,
 // as in every file manager; outside it, only on that row.
@@ -1544,12 +1529,15 @@ function prepareMenu(row: Row, col: ColumnSpec | null): void {
   contextMenuSelection.value = row;
 }
 
-function onRowContextMenu(e: DataTableRowContextMenuEvent): void {
-  const target = e.originalEvent.target as HTMLElement | null;
+function onBodyContextMenu(e: MouseEvent): void {
+  const row = rowOfEvent(e);
+  if (!row) return;
+  const target = e.target as HTMLElement | null;
   if (target?.closest("input,textarea,[contenteditable=true]")) return;
+  e.preventDefault();
   const key = target?.closest<HTMLElement>("td[data-col]")?.dataset.col;
-  prepareMenu(e.data as Row, (key && colByKey.value.get(key)) || null);
-  contextMenu.value?.showAt(e.originalEvent);
+  prepareMenu(row, (key && colByKey.value.get(key)) || null);
+  contextMenu.value?.showAt(e);
 }
 
 function onRowMenuButton(event: Event, row: Row): void {
@@ -1776,8 +1764,8 @@ function canAutoRefresh(): boolean {
   if (refreshing.value) return false;
   // The edited cell can unmount without a complete/cancel event, so the flag is
   // only meaningful while its row is still on screen.
-  if (editingRid.value && rows.value.some((r) => rid(r) === editingRid.value))
-    return false;
+  const editing = cellEditor.editing.value;
+  if (editing && rows.value.some((r) => rid(r) === editing.rid)) return false;
   if (pendingCount.value > 0) return false;
   if (
     showInsert.value ||
@@ -2178,7 +2166,6 @@ onUnmounted(() => {
       data-test="data-grid"
       :data-density="density"
       @scroll.capture="onGridScroll"
-      @click.capture="onGridClickCapture"
       @dblclick="onGridDblClick"
       @mouseover="onCellHover"
     >
@@ -2196,300 +2183,74 @@ onUnmounted(() => {
         retryable
         @retry="guardedLoad(first)"
       />
-      <DataTable
-        v-if="rows.length || (!loading && !error)"
-        ref="dataTable"
-        v-model:selection="selection"
-        v-model:context-menu-selection="contextMenuSelection"
-        :value="rows"
-        :data-key="RID"
-        :edit-mode="editableCells ? 'cell' : undefined"
-        lazy
-        paginator
-        :first="first"
-        :rows="pageSize"
-        :total-records="totalRecords"
-        :rows-per-page-options="pageSizeOptions"
-        paginator-template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
-        :current-page-report-template="pageReport"
-        sort-mode="multiple"
-        removable-sort
-        :multi-sort-meta="multiSortMeta"
-        scrollable
-        scroll-height="flex"
-        :virtual-scroller-options="virtualOptions"
-        :table-style="tableStyle"
-        :table-props="gridProps"
-        context-menu
-        :row-class="rowClass"
-        :pt="TABLE_PT"
-        :pt-options="MERGE_PT"
-        @sort="onSort"
-        @page="onPage"
-        @row-click="onRowClick"
-        @row-contextmenu="onRowContextMenu"
-        @cell-edit-init="onCellEditInit"
-        @cell-edit-cancel="onCellEditCancel"
-        @cell-edit-complete="onCellEditComplete"
-      >
-        <Column
-          v-if="selectable"
-          selection-mode="multiple"
-          :header-style="selectBinding.style"
-          :body-style="selectBinding.style"
-          :pt="selectBinding.pt"
+      <div v-if="rows.length || (!loading && !error)" :class="gridClasses.root">
+        <div
+          ref="scroller"
+          :class="gridClasses.tableContainer"
+          data-test="grid-scroller"
+          @click="onBodyClick"
+          @contextmenu="onBodyContextMenu"
+        >
+          <table
+            v-bind="gridProps"
+            :class="gridClasses.table"
+            :style="tableStyle"
+          >
+            <GridHead
+              :columns="visibleColumns"
+              :sort="sort"
+              :all-selected="allSelected"
+              :some-selected="selection.length > 0"
+              @sort="cycleSort"
+              @toggle-all="toggleAll"
+            >
+              <template #header="{ col }">
+                <ColumnHeader
+                  :col="col"
+                  :numeric="numericKeys.has(col.key)"
+                  :primary-key="primaryKeys.has(col.key)"
+                  :foreign-key="foreignKeys.get(col.key)"
+                  :filter="filterByField.get(col.key)"
+                  :filterable="Boolean(col.filterable)"
+                  :pinned="pinnedSet.has(col.key) && visibleColumns.length > 1"
+                  @filter="openFilter($event, col)"
+                  @menu="openHeaderMenu($event, col)"
+                  @reorder="(from) => layout.move(from, col.key)"
+                />
+                <ColumnResizeHandle
+                  :label="col.label"
+                  :width="layout.widthOf(col.key)"
+                  :min="MIN_COLUMN_PX"
+                  @resize="(px) => layout.setWidth(col.key, px)"
+                  @autofit="layout.autoFit(col.key)"
+                />
+              </template>
+            </GridHead>
+            <GridBody
+              ref="gridBody"
+              :rows="rows"
+              :columns="visibleColumns"
+              :first="first"
+              :selected-ids="selectedIds"
+              :menu-rid="menuRid"
+              :row-height="rowHeight"
+              :virtual="virtual"
+              :col-count="bindings.colCount.value"
+              :empty-text="emptyText"
+              :scroller="scrollElement"
+            />
+          </table>
+        </div>
+        <Paginator
+          :first="first"
+          :rows="pageSize"
+          :total-records="totalRecords"
+          :rows-per-page-options="pageSizeOptions"
+          template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
+          :current-page-report-template="pageReport"
+          @page="onPage"
         />
-        <Column
-          v-for="col in visibleColumns"
-          :key="col.key"
-          :field="col.key"
-          :sortable="col.sortable"
-          :header-style="columnBindings.get(col.key)!.style"
-          :body-style="columnBindings.get(col.key)!.style"
-          :pt="columnBindings.get(col.key)!.pt"
-        >
-          <template #header>
-            <ColumnHeader
-              :col="col"
-              :numeric="numericKeys.has(col.key)"
-              :primary-key="primaryKeys.has(col.key)"
-              :foreign-key="foreignKeys.get(col.key)"
-              :filter="filterByField.get(col.key)"
-              :filterable="Boolean(col.filterable)"
-              :pinned="pinnedSet.has(col.key) && visibleColumns.length > 1"
-              @filter="openFilter($event, col)"
-              @menu="openHeaderMenu($event, col)"
-              @reorder="(from) => layout.move(from, col.key)"
-            />
-            <ColumnResizeHandle
-              :label="col.label"
-              :width="layout.widthOf(col.key)"
-              :min="MIN_COLUMN_PX"
-              @resize="(px) => layout.setWidth(col.key, px)"
-              @autofit="layout.autoFit(col.key)"
-            />
-          </template>
-          <template #body="{ data }">
-            <span
-              data-test="table-cell-value"
-              :class="cellClass(data as Row, col)"
-              @dblclick="
-                !canEditCell(col) &&
-                !rowClickable(data as Row) &&
-                viewCell(data as Row, col)
-              "
-            >
-              <Button
-                v-if="linkRef(data as Row, col)"
-                type="button"
-                size="small"
-                text
-                severity="secondary"
-                tabindex="-1"
-                :pt="{
-                  root: 'inline-flex min-w-0 max-w-full items-center gap-1 p-0 text-primary-600 hover:underline dark:text-primary-400',
-                }"
-                @click.stop="openLink(linkRef(data as Row, col)!)"
-              >
-                <span class="truncate" data-cell-text>{{
-                  display(data as Row, col)
-                }}</span>
-                <AppIcon
-                  :icon="{ type: 'lucide', value: 'arrow-up-right' }"
-                  :size="12"
-                />
-              </Button>
-              <StatusBadge
-                v-else-if="col.type === 'badge'"
-                :value="(data as Row)[col.key]"
-                :text="display(data as Row, col)"
-                :severities="col.severities"
-              />
-              <BoolValue
-                v-else-if="boolValue((data as Row)[col.key], col.type) !== null"
-                :value="boolValue((data as Row)[col.key], col.type)!"
-                :words="['true', 'false']"
-                compact
-              />
-              <AppIcon
-                v-else-if="col.type === 'icon' && iconCell(data as Row, col)"
-                :icon="iconCell(data as Row, col)"
-                :size="16"
-              />
-              <span v-else class="min-w-0 truncate" data-cell-text>{{
-                display(data as Row, col)
-              }}</span>
-              <Button
-                v-if="canJsonEditCell(col) && !linkRef(data as Row, col)"
-                type="button"
-                size="small"
-                text
-                rounded
-                severity="secondary"
-                title="Edit JSON"
-                aria-label="Edit JSON"
-                tabindex="-1"
-                :pt="{
-                  root: 'absolute top-1/2 right-0 -translate-y-1/2 bg-surface-0 p-0.5 opacity-0 transition-opacity group-hover/cell:opacity-100 focus:opacity-100 dark:bg-surface-900',
-                }"
-                @click.stop="openJsonEdit(data as Row, col)"
-              >
-                <AppIcon
-                  :icon="{ type: 'lucide', value: 'pencil' }"
-                  :size="13"
-                />
-              </Button>
-            </span>
-          </template>
-          <template v-if="canInlineEditCell(col)" #editor="{ data, field }">
-            <div class="flex w-full items-center">
-              <Select
-                v-if="col.editor === ColumnEditor.Select"
-                v-model="data[field]"
-                :options="col.options ?? []"
-                option-label="label"
-                option-value="value"
-                class="w-full"
-              />
-              <div
-                v-else-if="col.editor === ColumnEditor.Toggle"
-                class="flex w-full items-center"
-              >
-                <ToggleSwitch v-model="data[field]" />
-              </div>
-              <InputText
-                v-else-if="col.editor === ColumnEditor.Number"
-                v-model="data[field]"
-                inputmode="decimal"
-                :class="inputClass"
-                :placeholder="data[field] === null ? 'NULL' : undefined"
-                autofocus
-              />
-              <Textarea
-                v-else-if="col.editor === ColumnEditor.Textarea"
-                v-model="data[field]"
-                rows="3"
-                class="w-full"
-                autofocus
-              />
-              <InputText
-                v-else
-                v-model="data[field]"
-                :class="inputClass"
-                :placeholder="data[field] === null ? 'NULL' : undefined"
-                autofocus
-              />
-              <Button
-                v-if="col.nullable && data[field] !== null"
-                type="button"
-                size="small"
-                text
-                severity="secondary"
-                label="NULL"
-                title="Set NULL"
-                aria-label="Set NULL"
-                data-test="cell-set-null"
-                class="ml-1 shrink-0"
-                @mousedown.prevent
-                @click="data[field] = null"
-              />
-            </div>
-          </template>
-        </Column>
-        <Column
-          v-if="showDeleteColumn"
-          :header-style="deleteBinding.style"
-          :body-style="deleteBinding.style"
-          :pt="deleteBinding.pt"
-        >
-          <template #body="{ data }">
-            <Button
-              v-if="canDelete(data as Row)"
-              type="button"
-              size="small"
-              text
-              rounded
-              :severity="
-                staged && isDeleted(data as Row) ? 'secondary' : 'danger'
-              "
-              :title="
-                staged && isDeleted(data as Row) ? 'Undo delete' : 'Delete row'
-              "
-              :aria-label="
-                staged && isDeleted(data as Row) ? 'Undo delete' : 'Delete row'
-              "
-              :pt="{ root: ROW_ICON_BUTTON }"
-              @click.stop="onDeleteClick(data as Row)"
-            >
-              <AppIcon
-                :icon="{
-                  type: 'lucide',
-                  value:
-                    staged && isDeleted(data as Row) ? 'rotate-ccw' : 'trash-2',
-                }"
-                :size="14"
-                :class="staged && isDeleted(data as Row) ? '' : 'text-red-500'"
-              />
-            </Button>
-          </template>
-        </Column>
-        <Column
-          v-if="showDetailColumn"
-          :header-style="detailBinding.style"
-          :body-style="detailBinding.style"
-          :pt="detailBinding.pt"
-        >
-          <template #body="{ data }">
-            <Button
-              type="button"
-              size="small"
-              text
-              rounded
-              severity="secondary"
-              title="View details"
-              :pt="{ root: ROW_ICON_BUTTON }"
-              aria-label="View details"
-              @click.stop="detailRow = data as Row"
-            >
-              <AppIcon
-                :icon="{ type: 'lucide', value: 'panel-right-open' }"
-                :size="15"
-              />
-            </Button>
-          </template>
-        </Column>
-        <Column
-          v-if="showMenuColumn"
-          :header-style="menuBinding.style"
-          :body-style="menuBinding.style"
-          :pt="menuBinding.pt"
-        >
-          <template #header>
-            <span class="sr-only">Row menu</span>
-          </template>
-          <template #body="{ data }">
-            <Button
-              type="button"
-              size="small"
-              text
-              rounded
-              severity="secondary"
-              aria-haspopup="menu"
-              aria-label="Row actions"
-              title="Row actions"
-              data-test="row-menu-button"
-              :pt="{ root: ROW_ICON_BUTTON }"
-              @click.stop="onRowMenuButton($event, data as Row)"
-            >
-              <AppIcon
-                :icon="{ type: 'lucide', value: 'ellipsis-vertical' }"
-                :size="15"
-              />
-            </Button>
-          </template>
-        </Column>
-        <template #empty>{{ emptyText }}</template>
-      </DataTable>
+      </div>
       <div
         v-if="scrollLeft"
         aria-hidden="true"

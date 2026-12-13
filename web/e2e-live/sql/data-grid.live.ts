@@ -272,7 +272,7 @@ test("data grid: keyboard only", async ({ page, connectLive }) => {
     .poll(() => page.evaluate(() => document.activeElement?.tagName))
     .toBe("TD");
   await page.keyboard.press("Enter");
-  const editor = grid(page).locator('td[data-p-cell-editing="true"] input');
+  const editor = grid(page).locator('td[data-editing="true"] input');
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue("user2@example.test");
   await page.keyboard.press("Escape");

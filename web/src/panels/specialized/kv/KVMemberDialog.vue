@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isNumericText } from "@/lib/exactNumber";
 import { computed, ref, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
@@ -42,7 +43,7 @@ function parseScore(text: string): KVScore | null {
   const t = text.trim().toLowerCase();
   if (t === "inf" || t === "+inf") return "inf";
   if (t === "-inf") return "-inf";
-  if (t === "") return null;
+  if (!isNumericText(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }

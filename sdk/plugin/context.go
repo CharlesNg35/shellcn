@@ -36,7 +36,7 @@ const (
 // Pagination defaults applied when a request omits or over-asks for a limit.
 const (
 	DefaultPageLimit = 50
-	MaxPageLimit     = 500
+	MaxPageLimit     = 1000
 )
 
 // SortKey is one ordering directive for a list route.

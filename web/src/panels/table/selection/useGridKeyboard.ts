@@ -219,26 +219,14 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     focusCell({ row: f.row + dRow, col: f.col + dCol }, e.shiftKey);
   }
 
-  // Runs in the capture phase on the focused cell itself, ahead of the
-  // DataTable's own cell handlers: those assume a cell in edit mode and throw
-  // on Tab/Enter for a cell that is merely focused.
+  // Runs in the capture phase on the focused cell itself; a cell being edited
+  // keeps its keys for the editor.
   function onKeyDown(e: KeyboardEvent): void {
     const target = e.target as HTMLElement | null;
-    if (!target?.matches?.(CELL)) {
-      // Tabbing past a row checkbox reaches the same DataTable handler.
-      const td = target?.closest?.("tbody td");
-      if (
-        e.key === "Tab" &&
-        td &&
-        td.getAttribute("data-p-cell-editing") !== "true"
-      )
-        e.stopPropagation();
-      return;
-    }
-    if (target.getAttribute("data-p-cell-editing") === "true") return;
+    if (!target?.matches?.(CELL)) return;
+    if (target.dataset.editing === "true") return;
     handleKey(e, target);
-    if (e.defaultPrevented || e.key === "Tab" || e.key === "Enter")
-      e.stopPropagation();
+    if (e.defaultPrevented) e.stopPropagation();
   }
 
   function handleKey(e: KeyboardEvent, cell: HTMLElement): void {

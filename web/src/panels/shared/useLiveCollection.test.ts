@@ -10,7 +10,7 @@ const row = (uid: string, label = uid): Row => ({
 });
 const ev = (type: ResourceEvent["type"], uid: string): ResourceEvent => ({
   type,
-  [ROW_REF]: { kind: "thing", name: uid, uid },
+  ref: { kind: "thing", name: uid, uid },
   resource: row(uid),
 });
 const keyOf = (r: Row) => rowRef(r)?.uid ?? "";
@@ -23,7 +23,7 @@ describe("useLiveCollection", () => {
     expect(rows.value.map(keyOf)).toEqual(["b", "a"]);
     apply({
       type: "updated",
-      [ROW_REF]: { kind: "thing", name: "a", uid: "a" },
+      ref: { kind: "thing", name: "a", uid: "a" },
       resource: row("a", "A2"),
     });
     expect(rows.value.find((r) => keyOf(r) === "a")?.label).toBe("A2");

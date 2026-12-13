@@ -161,7 +161,7 @@ func textCell(s string) sortCell {
 	if t == "" {
 		return sortCell{rank: rankEmpty}
 	}
-	if decimalText.MatchString(t) {
+	if IsDecimalText(t) {
 		f, _ := strconv.ParseFloat(t, 64)
 		c := sortCell{rank: rankNumber, num: f}
 		if r, ok := new(big.Rat).SetString(t); ok && !exactFloat(f, r) {

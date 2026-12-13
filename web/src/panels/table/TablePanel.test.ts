@@ -1,5 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
-import { ROW_KEY, ROW_REF, rowRef } from "@/types/projection";
+import { ROW_KEY, ROW_REF, rowRef, type Row } from "@/types/projection";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h, KeepAlive } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
@@ -103,7 +103,7 @@ describe("TablePanel", () => {
     ]);
     expect(w.findAll("tbody tr")).toHaveLength(2);
 
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 2,
       rows: 50,
     });
@@ -193,7 +193,7 @@ describe("TablePanel", () => {
     });
     await flushPromises();
 
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 1,
       rows: 50,
     });
@@ -451,14 +451,14 @@ describe("TablePanel", () => {
     await first.find('input[type="search"]').setValue("beta");
     await new Promise((r) => setTimeout(r, 300));
     await flushPromises();
-    first.findComponent({ name: "DataTable" }).vm.$emit("sort", {
-      multiSortMeta: [
-        { field: "name", order: -1 },
-        { field: "state", order: 1 },
-      ],
-    });
+    const head = first.findComponent({ name: "GridHead" });
+    head.vm.$emit("sort", "name", false);
     await flushPromises();
-    first.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    head.vm.$emit("sort", "name", false);
+    await flushPromises();
+    head.vm.$emit("sort", "state", true);
+    await flushPromises();
+    first.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 2,
       rows: 100,
     });
@@ -472,11 +472,11 @@ describe("TablePanel", () => {
       "value",
       "beta",
     );
-    const dt = second.findComponent({ name: "DataTable" });
-    expect(dt.props("multiSortMeta")).toEqual([
-      { field: "name", order: -1 },
-      { field: "state", order: 1 },
+    expect(second.findComponent({ name: "GridHead" }).props("sort")).toEqual([
+      { field: "name", desc: true },
+      { field: "state", desc: false },
     ]);
+    const dt = second.findComponent({ name: "Paginator" });
     expect(urls.at(-1)).toContain("sort=-name&sort=state");
     expect(dt.props("first")).toBe(2);
     expect(dt.props("rows")).toBe(100);
@@ -1017,14 +1017,23 @@ describe("TablePanel staged edits", () => {
     field: string,
     newValue: unknown,
   ) {
-    const dt = w.findComponent({ name: "DataTable" });
-    const data = (dt.props("value") as Record<string, unknown>[])[index];
-    dt.vm.$emit("cell-edit-complete", {
-      data,
-      field,
-      value: data[field],
-      newValue,
-    });
+    const body = w.findComponent({ name: "GridBody" });
+    const row = (body.props("rows") as Record<string, unknown>[])[index];
+    const col = (body.props("columns") as { key: string }[]).find(
+      (c) => c.key === field,
+    )!;
+    const g = body.findComponent({ name: "GridRow" }).vm as unknown as {
+      g: {
+        editor: {
+          start: (r: unknown, c: unknown) => void;
+          draft: { value: unknown };
+          complete: () => Promise<void>;
+        };
+      };
+    };
+    g.g.editor.start(row, col);
+    g.g.editor.draft.value = newValue;
+    void g.g.editor.complete();
   }
 
   afterEach(() => {
@@ -1142,7 +1151,7 @@ describe("TablePanel staged edits", () => {
 
     editCell(w, 0, "state", "stopped");
     await flushPromises();
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 50,
       rows: 50,
     });
@@ -1162,7 +1171,7 @@ describe("TablePanel staged edits", () => {
 
     editCell(w, 0, "state", "stopped");
     await flushPromises();
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 50,
       rows: 50,
     });
@@ -1803,15 +1812,12 @@ describe("TablePanel staged edits", () => {
       },
     });
     await flushPromises();
-    const cell = w.find('td[data-p-selection-column="true"]');
+    const cell = w.find("td[data-selection-cell]");
     expect(cell.exists()).toBe(true);
     await cell.trigger("click");
     // The cell padding toggles the row instead of navigating away.
     expect(w.emitted("select")).toBeFalsy();
-    expect(
-      (w.findComponent({ name: "DataTable" }).props("selection") as unknown[])
-        .length,
-    ).toBe(1);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
     w.unmount();
   });
 
@@ -1839,14 +1845,13 @@ describe("TablePanel staged edits", () => {
     });
     await flushPromises();
 
-    const dt = w.findComponent({ name: "DataTable" });
     await w.find("tbody td:nth-child(2)").trigger("click");
-    expect((dt.props("selection") as unknown[]).length).toBe(0);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(0);
 
-    const cell = w.find('td[data-p-selection-column="true"]');
+    const cell = w.find("td[data-selection-cell]");
     expect(cell.exists()).toBe(true);
     await cell.trigger("click");
-    expect((dt.props("selection") as unknown[]).length).toBe(1);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
     w.unmount();
   });
 

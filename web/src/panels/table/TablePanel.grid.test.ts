@@ -238,11 +238,11 @@ describe("TablePanel grid", () => {
     await flushPromises();
     const td = w.get('tr[data-rid="k:a"] td[data-col="state"]');
     await td.trigger("click");
-    expect(td.attributes("data-p-cell-editing")).toBe("false");
+    expect(td.attributes("data-editing")).toBeUndefined();
     expect(document.activeElement).toBe(td.element);
     await td.trigger("dblclick");
     await flushPromises();
-    expect(td.attributes("data-p-cell-editing")).toBe("true");
+    expect(td.attributes("data-editing")).toBe("true");
     w.unmount();
   });
 

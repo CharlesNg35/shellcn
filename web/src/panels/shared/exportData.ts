@@ -1,3 +1,5 @@
+import { isNumericText } from "@/lib/exactNumber";
+
 // Generic, client-side result export shared by every data panel (table grids,
 // query results) — plugin-agnostic, no backend involvement. Exports the rows
 // currently loaded in the panel.
@@ -11,14 +13,13 @@ function cell(value: unknown): string {
 }
 
 const FORMULA_START = /^[=+\-@\t\r]/;
-const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 // Spreadsheets execute a cell that starts like a formula, so exported data
 // (which may come from anyone) is prefixed with a quote to stay text. Plain
 // numbers such as -5 cannot be formulas and are left as numbers.
 function csvField(value: unknown): string {
   let s = cell(value);
-  if (FORMULA_START.test(s) && !PLAIN_NUMBER.test(s)) s = `'${s}`;
+  if (FORMULA_START.test(s) && !isNumericText(s)) s = `'${s}`;
   return /[",\n\r\t]/.test(s) || s.startsWith("'")
     ? `"${s.replace(/"/g, '""')}"`
     : s;
