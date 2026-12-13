@@ -87,7 +87,9 @@ function focusFirst(): void {
 </script>
 
 <template>
-  <div ref="root">
+  <!-- The bar is dark in both themes, so its controls use their dark styles;
+       popovers teleport out and keep following the app theme. -->
+  <div ref="root" class="dark">
     <Toolbar
       :pt="{
         root: 'flex min-h-9 flex-nowrap items-center justify-between gap-2 border-b border-white/5 bg-surface-950 px-2 py-0.5 text-xs text-surface-300',
