@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -130,6 +131,7 @@ func TestLogStreamKeepsTheRestOfAnIdleFlushedLineFromPosingAsANotice(t *testing.
 // ref, and the audit row of that failure carries the same ref.
 func TestStreamOpenFailureAuditsItsRef(t *testing.T) {
 	h := newHarness(t)
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{ID: "c-boom-raw", Name: "boom-raw", Protocol: "boom", OwnerID: "op", Transport: "direct"})
 	tok := h.mintTicket(t, "op", "c-boom-raw", "boom.watch", nil)
 	c, err := h.dialWS(t, "op", "/api/connections/c-boom-raw/x/boom.watch?ticket="+tok)
 	if err != nil {
