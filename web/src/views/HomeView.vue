@@ -1,30 +1,244 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import Button from "primevue/button";
+import ContextMenu from "primevue/contextmenu";
+import type { MenuItem } from "primevue/menuitem";
 import { useConnectionsStore } from "../stores/connections";
+import { useAuthStore } from "../stores/auth";
+import { useWorkspaceStore } from "../stores/workspace";
+import { useConnectionDialogsStore } from "../stores/connectionDialogs";
+import {
+  ConnLiveState,
+  useConnectionStatusStore,
+} from "../stores/connectionStatus";
+import { useRecentConnections } from "../composables/useRecentConnections";
+import { useConnectionCommands } from "../composables/useConnectionCommands";
+import { isMac } from "../composables/keymap";
+import { usePaletteState } from "../composables/usePaletteState";
+import AppIcon from "../components/AppIcon.vue";
 import AppLogo from "../components/AppLogo.vue";
+import SkeletonList from "../components/SkeletonList.vue";
+import HomeSection from "../components/home/HomeSection.vue";
+import ConnectionCard from "../components/home/ConnectionCard.vue";
+import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
 
 const conns = useConnectionsStore();
-const count = computed(() => conns.connections.length);
-const protocols = computed(() => conns.plugins.length);
+const auth = useAuthStore();
+const ws = useWorkspaceStore();
+const live = useConnectionStatusStore();
+const dialogs = useConnectionDialogsStore();
+const recents = useRecentConnections();
+const commands = useConnectionCommands();
+
+const MAX_CARDS = 8;
+
+function pick(ids: string[]): ConnectionSummary[] {
+  return ids
+    .map((id) => conns.byId(id))
+    .filter((c): c is ConnectionSummary => Boolean(c));
+}
+
+const favourites = computed(() =>
+  conns.connections.filter((c) => c.favorite).slice(0, MAX_CARDS * 2),
+);
+const recent = computed(() => pick(recents.ids.value).slice(0, MAX_CARDS));
+const liveSessions = computed(() => pick(ws.connectedOrder));
+const unhealthy = computed(() =>
+  conns.connections.filter(
+    (c) =>
+      c.status === ConnectionStatus.Offline ||
+      live.get(c.id)?.state === ConnLiveState.Error,
+  ),
+);
+
+const greeting = computed(() => {
+  const name = auth.user?.displayName || auth.user?.username || "";
+  return name ? `Welcome back, ${name}` : "Welcome back";
+});
+const paletteHint = isMac ? "⌘K" : "Ctrl K";
+
+const stats = computed(() => [
+  {
+    label: "Connections",
+    value: conns.connections.length,
+    icon: "server",
+  },
+  {
+    label: "Live sessions",
+    value: liveSessions.value.length,
+    icon: "activity",
+  },
+  { label: "Favourites", value: favourites.value.length, icon: "star" },
+  {
+    label: "Need attention",
+    value: unhealthy.value.length,
+    icon: "triangle-alert",
+    tone: unhealthy.value.length ? "text-rose-500" : "",
+  },
+]);
+
+const menu = ref<InstanceType<typeof ContextMenu> | null>(null);
+const menuItems = ref<MenuItem[]>([]);
+function openMenu(event: MouseEvent, c: ConnectionSummary): void {
+  menuItems.value = commands.menuItems(c);
+  menu.value?.show(event);
+}
+
+const { paletteOpen } = usePaletteState();
+function openPalette(): void {
+  paletteOpen.value = true;
+}
 </script>
 
 <template>
-  <div
-    class="flex h-full flex-col items-center justify-center gap-4 p-10 text-center"
-  >
-    <AppLogo :size="56" class="text-primary-600" />
+  <div class="h-full overflow-auto" data-test="home">
+    <div class="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-8">
+      <header class="flex flex-wrap items-center gap-4">
+        <AppLogo :size="40" class="shrink-0 text-primary-600" />
+        <div class="min-w-0 flex-1">
+          <h1
+            class="truncate text-xl font-semibold tracking-tight text-surface-900 sm:text-2xl dark:text-surface-0"
+          >
+            {{ greeting }}
+          </h1>
+          <p class="text-sm text-surface-500">
+            {{ conns.connections.length }} connection{{
+              conns.connections.length === 1 ? "" : "s"
+            }}
+            · {{ conns.plugins.length }} protocols available
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button severity="secondary" outlined @click="openPalette">
+            <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="15" />
+            Search
+            <kbd class="font-mono text-[10px] text-surface-400">{{
+              paletteHint
+            }}</kbd>
+          </Button>
+          <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
+            <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
+            New connection
+          </Button>
+        </div>
+      </header>
 
-    <h1
-      class="text-3xl font-semibold tracking-tight text-surface-900 dark:text-surface-0"
-    >
-      Infrastructure access gateway
-    </h1>
-    <p class="max-w-md text-muted-color">
-      Select a connection from the sidebar to open its workspace.
-    </p>
-    <p class="text-sm text-muted-color">
-      {{ count }} connection{{ count === 1 ? "" : "s" }} ·
-      {{ protocols }} protocol{{ protocols === 1 ? "" : "s" }} available
-    </p>
+      <SkeletonList v-if="!conns.loaded" :rows="6" />
+
+      <template v-else-if="conns.connections.length">
+        <dl class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div
+            v-for="s in stats"
+            :key="s.label"
+            class="flex items-center gap-3 rounded-lg border border-surface-200 px-4 py-3 dark:border-surface-800"
+          >
+            <AppIcon
+              :icon="{ type: 'lucide', value: s.icon }"
+              :size="18"
+              class="shrink-0 text-surface-400"
+              :class="s.tone"
+            />
+            <div class="min-w-0">
+              <dt class="truncate text-xs text-surface-500">{{ s.label }}</dt>
+              <dd
+                class="text-lg font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+              >
+                {{ s.value }}
+              </dd>
+            </div>
+          </div>
+        </dl>
+
+        <HomeSection
+          v-if="unhealthy.length"
+          title="Need attention"
+          icon="triangle-alert"
+          data-test="home-health"
+        >
+          <ConnectionCard
+            v-for="c in unhealthy.slice(0, MAX_CARDS)"
+            :key="c.id"
+            :connection="c"
+            @menu="openMenu"
+          />
+        </HomeSection>
+
+        <HomeSection
+          title="Live sessions"
+          icon="activity"
+          empty="No live sessions. Open a connection to start one."
+          :count="liveSessions.length"
+          data-test="home-live"
+        >
+          <ConnectionCard
+            v-for="c in liveSessions"
+            :key="c.id"
+            :connection="c"
+            @menu="openMenu"
+          />
+        </HomeSection>
+
+        <HomeSection
+          title="Favourites"
+          icon="star"
+          empty="Star a connection from its right-click menu or the command palette to pin it here."
+          :count="favourites.length"
+          data-test="home-favourites"
+        >
+          <ConnectionCard
+            v-for="c in favourites"
+            :key="c.id"
+            :connection="c"
+            @menu="openMenu"
+          />
+        </HomeSection>
+
+        <HomeSection
+          title="Recent"
+          icon="history"
+          empty="Connections you open show up here."
+          :count="recent.length"
+          data-test="home-recent"
+        >
+          <ConnectionCard
+            v-for="c in recent"
+            :key="c.id"
+            :connection="c"
+            @menu="openMenu"
+          />
+        </HomeSection>
+      </template>
+
+      <div
+        v-else
+        class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-surface-300 px-6 py-16 text-center dark:border-surface-700"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'server' }"
+          :size="28"
+          class="text-surface-400"
+        />
+        <h2 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
+          No connections yet
+        </h2>
+        <p class="max-w-md text-sm text-surface-500">
+          Add a server, database, cluster or desktop to get started.
+        </p>
+        <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
+          <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
+          Add your first connection
+        </Button>
+      </div>
+    </div>
+
+    <ContextMenu ref="menu" :model="menuItems">
+      <template #itemicon="{ item }">
+        <AppIcon
+          v-if="typeof item.icon === 'string'"
+          :icon="{ type: 'lucide', value: item.icon }"
+          :size="14"
+        />
+      </template>
+    </ContextMenu>
   </div>
 </template>

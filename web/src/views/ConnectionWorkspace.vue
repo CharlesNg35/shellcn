@@ -199,6 +199,7 @@ async function trustAndConnect(value: string): Promise<void> {
   }
 }
 
+const connectCause = computed(() => liveStatus.get(props.id)?.cause);
 const connectError = computed(() => {
   const status = liveStatus.get(props.id);
   return status?.state === "error"
@@ -453,8 +454,12 @@ const tabPanelId = `${useId()}-tabpanel`;
         :trust="connectTrust"
         :trusting="trusting"
         @trust="trustAndConnect"
+        :error-cause="connectCause"
+        :plugin-title="projection?.title"
+        :can-edit="canManage"
         @connect="connect"
         @enroll="showEnroll = true"
+        @edit="showEdit = true"
       />
 
       <div v-else-if="projection" class="flex h-full min-h-0 flex-col">
@@ -543,6 +548,7 @@ const tabPanelId = `${useId()}-tabpanel`;
             :tree="projection.tree ?? []"
             :resources="projection.resources ?? []"
             :actions="projection.actions ?? []"
+            :default-node="projection.defaultNode"
           />
         </div>
 

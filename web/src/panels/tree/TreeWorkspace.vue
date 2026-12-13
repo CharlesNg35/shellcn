@@ -1,13 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  ref,
-  watch as vueWatch,
-} from "vue";
-import Button from "primevue/button";
-import { VueDraggable } from "vue-draggable-plus";
+import { computed, onBeforeUnmount, ref, watch as vueWatch } from "vue";
 import { watch as watchResource } from "@/api/dataSource";
 import {
   MAX_TREE_SIDEBAR_WIDTH,
@@ -20,9 +12,13 @@ import ResourceTree from "./ResourceTree.vue";
 import DetailView from "../detail/DetailView.vue";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
-import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
+import Button from "primevue/button";
+import { useMediaQuery } from "@vueuse/core";
+import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
+import { refSubtitle, viewForGroup } from "./treeNavigation";
+import { useTabHost } from "@/composables/useTabHost";
 import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
@@ -37,16 +33,12 @@ import type {
   TreeGroup,
 } from "@/types/projection";
 
-function refSubtitle(ref: ResourceIdentity): string {
-  const location = [ref.scope, ref.namespace].filter(Boolean).join(" / ");
-  return [ref.kind, location].filter(Boolean).join(" · ");
-}
-
 const props = defineProps<{
   connectionId: string;
   tree: TreeGroup[];
   resources: ResourceType[];
   actions: Action[];
+  defaultNode?: string;
 }>();
 
 const ws = useWorkspaceStore();
@@ -54,7 +46,6 @@ const scope = useScopeStore();
 const view = computed(() => ws.view(props.connectionId));
 const activeView = computed(() => ws.activeView(props.connectionId));
 const layout = computed(() => ws.layout(props.connectionId));
-const tabStrip = ref<HTMLElement | null>(null);
 const workspaceRow = ref<HTMLElement | null>(null);
 const sidebarShell = ref<HTMLElement | null>(null);
 const scopeKey = computed(() => scope.key(props.connectionId));
@@ -207,10 +198,6 @@ vueWatch(
   { immediate: true },
 );
 
-function workbenchTabTitle(v: OpenView): string {
-  return v.subtitle ? `${v.title} - ${v.subtitle} ` : v.title;
-}
-
 function openDetail(
   row: Row,
   qualifier?: string,
@@ -251,30 +238,52 @@ function onSelectGroup(key: string): void {
   });
 }
 
-const tabs = computed<OpenView[]>({
-  get: () => view.value.views,
-  set: (next) => ws.setViews(props.connectionId, next),
-});
-
-async function scrollActiveTabIntoView(): Promise<void> {
-  await nextTick();
-  const activeTab = tabStrip.value?.querySelector<HTMLElement>(
-    "[data-active-tab='true']",
-  );
-  if (!activeTab || typeof activeTab.scrollIntoView !== "function") return;
-  activeTab.scrollIntoView({
-    block: "nearest",
-    inline: "nearest",
-    behavior: "smooth",
-  });
+// A fresh workspace opens the plugin's declared landing node (usually its
+// overview) instead of an empty page.
+function land(): void {
+  if (view.value.views.length || !props.defaultNode) return;
+  const group = props.tree.find((g) => g.key === props.defaultNode);
+  if (!group) return;
+  const target = viewForGroup(group, props.resources);
+  if (!target) return;
+  if (target.kind === "detail" && target.row) {
+    openDetail(target.row, group.label);
+  } else {
+    onSelectGroup(group.key);
+  }
 }
 
-vueWatch(
-  () => [view.value.activeViewId, view.value.views.length] as const,
-  ([activeId]) => {
-    if (activeId) void scrollActiveTabIntoView();
-  },
-);
+vueWatch(() => [props.tree, props.defaultNode] as const, land, {
+  immediate: true,
+});
+
+function liveView(v: OpenView): boolean {
+  if (v.kind === "detail") {
+    return Boolean(v.ref && resourceByKind.value.get(v.ref.kind)?.watch);
+  }
+  const res = v.resourceKind
+    ? resourceByKind.value.get(v.resourceKind)
+    : v.groupKey
+      ? resolveGroupResource(v.groupKey)
+      : undefined;
+  return Boolean(res?.watch);
+}
+
+function closeViewTabs(ids: string[]): void {
+  void confirmClose(
+    ids.map((id) => closeScope("view", props.connectionId, id)),
+    () => {
+      for (const id of ids) ws.closeView(props.connectionId, id);
+    },
+  );
+}
+
+useTabHost({
+  tabs: () => view.value.views.map((v) => v.id),
+  active: () => view.value.activeViewId,
+  activate: (id) => ws.activateView(props.connectionId, id),
+  close: (id) => closeViewTab(id),
+});
 
 function applyActiveDetailEvent(ev: ResourceEvent): void {
   const v = activeView.value;
@@ -388,6 +397,13 @@ function onSelectList(kind: string, params?: Record<string, string>): void {
   });
 }
 
+// Below 1024px the tree floats over the content and closes after a pick.
+const narrow = useMediaQuery("(max-width: 1023.98px)");
+const treeOverlay = ref(false);
+function closeOverlay(): void {
+  if (narrow.value) treeOverlay.value = false;
+}
+
 const SIDEBAR_MAX_RATIO = 0.6;
 
 let sidebarStartX = 0;
@@ -472,12 +488,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="workspaceRow" class="flex h-full min-h-0">
+  <div ref="workspaceRow" class="relative flex h-full min-h-0">
     <div
+      v-if="narrow && treeOverlay"
+      class="absolute inset-0 z-20 bg-surface-950/20"
+      aria-hidden="true"
+      @click="treeOverlay = false"
+    />
+    <div
+      v-show="!narrow || treeOverlay"
       ref="sidebarShell"
       data-test="resource-sidebar-shell"
-      class="relative h-full min-h-0 max-w-[60%] shrink-0"
-      :style="{ width: `${layout.treeSidebarWidth}px` }"
+      class="h-full min-h-0 shrink-0"
+      :class="
+        narrow
+          ? 'absolute inset-y-0 left-0 z-30 w-72 max-w-[85%] bg-surface-0 shadow-2xl dark:bg-surface-950'
+          : 'relative max-w-[60%]'
+      "
+      :style="narrow ? undefined : { width: `${layout.treeSidebarWidth}px` }"
     >
       <div
         data-test="resource-sidebar"
@@ -490,12 +518,13 @@ onBeforeUnmount(() => {
           :groups="tree"
           :selected-group="treeSelectedGroup"
           :selected-uid="treeSelectedUid"
-          @select-group="onSelectGroup"
-          @select-node="openDetail"
-          @select-list="onSelectList"
+          @select-group="(k) => (onSelectGroup(k), closeOverlay())"
+          @select-node="(r, q, p) => (openDetail(r, q, p), closeOverlay())"
+          @select-list="(k, p) => (onSelectList(k, p), closeOverlay())"
         />
       </div>
       <div
+        v-if="!narrow"
         data-test="resource-sidebar-resizer"
         role="separator"
         tabindex="0"
@@ -516,71 +545,35 @@ onBeforeUnmount(() => {
     </div>
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
       <div
-        v-if="view.views.length"
-        ref="tabStrip"
-        class="shrink-0 overflow-x-auto border-b border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900"
+        v-if="narrow"
+        class="flex shrink-0 items-center border-b border-surface-200 bg-surface-50 px-1 dark:border-surface-800 dark:bg-surface-900"
       >
-        <VueDraggable
-          v-model="tabs"
-          :animation="150"
-          ghost-class="opacity-40"
-          class="flex w-max min-w-full items-center gap-1 px-2 py-1"
+        <Button
+          text
+          size="small"
+          severity="secondary"
+          :aria-expanded="treeOverlay"
+          aria-label="Show resource tree"
+          data-test="resource-tree-toggle"
+          @click="treeOverlay = !treeOverlay"
         >
-          <div
-            v-for="v in tabs"
-            :key="v.id"
-            class="group flex shrink-0 cursor-pointer items-center overflow-hidden rounded text-xs transition-colors active:cursor-pointer"
-            :class="
-              v.id === view.activeViewId
-                ? 'bg-surface-0 text-surface-900 shadow-sm dark:bg-surface-800 dark:text-surface-0'
-                : 'text-muted-color hover:text-surface-800 dark:hover:text-surface-200'
-            "
-          >
-            <button
-              type="button"
-              :title="workbenchTabTitle(v)"
-              :data-active-tab="v.id === view.activeViewId ? 'true' : undefined"
-              :data-preview-tab="v.preview ? 'true' : undefined"
-              class="flex max-w-60 min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-2 py-1 text-left focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
-              @click="ws.activateView(connectionId, v.id)"
-              @dblclick="ws.pinView(connectionId, v.id)"
-            >
-              <AppIcon v-if="v.icon" :icon="v.icon" :size="13" />
-              <span class="flex min-w-0 flex-1 items-baseline gap-1">
-                <span
-                  class="truncate font-medium"
-                  :class="{ italic: v.preview }"
-                  >{{ v.title }}</span
-                >
-                <span
-                  v-if="v.subtitle"
-                  class="truncate text-[10px] text-muted-color"
-                >
-                  {{ v.subtitle }}
-                </span>
-              </span>
-            </button>
-            <TabPinButton
-              :pinned="Boolean(v.pinned)"
-              :title="v.title"
-              @toggle="ws.togglePinned(connectionId, v.id)"
-            />
-            <Button
-              type="button"
-              text
-              rounded
-              severity="secondary"
-              size="small"
-              :aria-label="`Close ${v.title}`"
-              :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
-              @click.stop="closeViewTab(v.id)"
-              @dblclick.stop
-            >
-              <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="12" />
-            </Button>
-          </div>
-        </VueDraggable>
+          <AppIcon :icon="{ type: 'lucide', value: 'list-tree' }" :size="15" />
+          <span class="text-xs">Browse</span>
+        </Button>
       </div>
+      <WorkbenchTabStrip
+        v-if="view.views.length"
+        :connection-id="connectionId"
+        :views="view.views"
+        :active-id="view.activeViewId"
+        :is-live="liveView"
+        @activate="ws.activateView(connectionId, $event)"
+        @pin="ws.pinView(connectionId, $event)"
+        @toggle-pinned="ws.togglePinned(connectionId, $event)"
+        @close="closeViewTab"
+        @close-many="closeViewTabs"
+        @reorder="ws.setViews(connectionId, $event)"
+      />
 
       <div class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive :active-key="activeViewKey" :keys="openViewKeys">
@@ -633,9 +626,21 @@ onBeforeUnmount(() => {
         </LiveKeepAlive>
         <div
           v-if="!activeView"
-          class="flex h-full items-center justify-center text-sm text-muted-color"
+          class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-color"
         >
-          Select an item from the tree.
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'mouse-pointer-click' }"
+            :size="22"
+          />
+          <p>Select an item from the tree.</p>
+          <p class="text-xs">
+            Press
+            <kbd
+              class="rounded border border-surface-300 px-1 font-mono text-[11px] dark:border-surface-700"
+              >Ctrl K</kbd
+            >
+            to search everything.
+          </p>
         </div>
       </div>
     </div>

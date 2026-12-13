@@ -40,12 +40,12 @@ describe("AppShell", () => {
     );
     await flushPromises();
 
-    const iconShell = wrapper.get('input[aria-label="Search connections"]')
+    const iconShell = wrapper.get('input[aria-label="Filter connections"]')
       .element.previousElementSibling as HTMLElement;
     expect(iconShell.className).toContain("inset-y-0");
     expect(iconShell.className).toContain("items-center");
     expect(
-      wrapper.get('input[aria-label="Search connections"]').classes(),
+      wrapper.get('input[aria-label="Filter connections"]').classes(),
     ).toContain("h-9");
   });
 
