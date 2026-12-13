@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -39,10 +39,6 @@ beforeEach(() => {
   localStorage.clear();
   installFetch(() => ({ body: { ok: true } }));
 });
-afterEach(() => {
-  document.body.innerHTML = "";
-});
-
 async function openPalette() {
   const r = router();
   await r.push("/");

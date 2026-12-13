@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import { useVirtualLayout } from "@/test/virtualLayout";
 import { nextAnimationFrame } from "@/test/animationFrame";
@@ -49,7 +49,6 @@ vi.mock("./logview/logDownload", async (importOriginal) => {
 const VIEW_HEIGHT = 180;
 useVirtualLayout("log-viewport", VIEW_HEIGHT);
 
-enableAutoUnmount(afterEach);
 beforeEach(() => {
   mocks.reconnect.mockReset();
   mocks.saved = [];

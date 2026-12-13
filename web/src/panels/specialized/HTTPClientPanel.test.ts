@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import HTTPClientPanel from "./HTTPClientPanel.vue";
 
 vi.mock("../../codemirror", () => ({
@@ -39,11 +39,9 @@ function button(w: ReturnType<typeof mountPanel>, text: string) {
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
   vi.unstubAllGlobals();
-  document.body.innerHTML = "";
 });
 // Registered last so it runs first: a mounted TabList keeps a timer that
 // would otherwise fire after the environment is torn down.
-enableAutoUnmount(afterEach);
 
 describe("HTTPClientPanel", () => {
   it("sends the composed request with params and enabled headers", async () => {

@@ -12,7 +12,6 @@ function tooltip(): Element | null {
 
 afterEach(() => {
   vi.useRealTimers();
-  document.body.innerHTML = "";
 });
 
 describe("KeyboardTooltip", () => {

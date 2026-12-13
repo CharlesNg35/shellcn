@@ -90,7 +90,6 @@ async function runProbe(
 describe("FieldProbe", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    document.body.innerHTML = "";
   });
 
   it("never sends secret, password or credential fields to the probe", async () => {

@@ -4,7 +4,6 @@ import { installFetch } from "@/test/fetchMock";
 import RecordingControls from "./RecordingControls.vue";
 
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

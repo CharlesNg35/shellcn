@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "@/test/fetchMock";
@@ -16,10 +16,6 @@ beforeEach(() => {
     return { body: { ok: true } };
   });
 });
-afterEach(() => {
-  document.body.innerHTML = "";
-});
-
 const action = (patch: Partial<Action>): Action => ({
   id: "refresh",
   label: "Refresh cache",

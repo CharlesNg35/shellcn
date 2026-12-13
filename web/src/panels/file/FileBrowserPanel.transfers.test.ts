@@ -54,7 +54,6 @@ beforeEach(() => {
   SlowXHR.reset();
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

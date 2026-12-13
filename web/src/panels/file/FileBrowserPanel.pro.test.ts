@@ -110,7 +110,6 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 
