@@ -1,7 +1,4 @@
-import {
-  formatBytes,
-  formatDurationSeconds,
-} from "../../specialized/objectDetailFormat";
+import { formatBytes, formatDurationSeconds, formatRate } from "@/lib/format";
 
 export type UnitKind = "bytes" | "rate" | "percent" | "seconds" | "plain";
 
@@ -53,7 +50,7 @@ export function formatMetric(
     case "bytes":
       return { value: formatBytes(Math.max(0, value)), unit: "" };
     case "rate":
-      return { value: `${formatBytes(Math.max(0, value))}/s`, unit: "" };
+      return { value: formatRate(Math.max(0, value)), unit: "" };
     case "seconds":
       return { value: formatDurationSeconds(value), unit: "" };
     case "percent":

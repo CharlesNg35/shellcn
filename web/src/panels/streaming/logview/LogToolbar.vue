@@ -27,6 +27,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   clear: [];
   download: [scope: "all" | "visible"];
+  copy: [];
 }>();
 
 const text = defineModel<string>("text", { required: true });
@@ -49,6 +50,11 @@ const levelOptions = LOG_LEVELS.map((level) => ({
 const menuId = useId();
 const downloadMenu = ref<InstanceType<typeof Menu> | null>(null);
 const downloadItems = computed(() => [
+  {
+    label: props.filtering ? "Copy filtered lines" : "Copy visible lines",
+    command: () => emit("copy"),
+  },
+  { separator: true },
   {
     label: "All buffered lines",
     command: () => emit("download", "all"),
@@ -214,8 +220,8 @@ const status = computed(() => {
         size="small"
         severity="secondary"
         text
-        aria-label="Download logs"
-        title="Download logs"
+        aria-label="Copy or download logs"
+        title="Copy or download logs"
         aria-haspopup="true"
         :aria-controls="menuId"
         data-test="log-download"

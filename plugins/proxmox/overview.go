@@ -36,7 +36,6 @@ func overviewMetricsConfig() plugin.MetricsConfig {
 			{Key: "mem", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
 			{Key: "storage", Label: "Storage", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)},
 		},
-		History: 60,
 	}
 }
 

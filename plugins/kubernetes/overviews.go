@@ -247,7 +247,6 @@ func clusterMetricsConfig() plugin.MetricsConfig {
 			{Key: "cpu", Label: "CPU cores"},
 			{Key: "mem", Label: "Memory", Unit: "bytes"},
 		},
-		History: 60,
 	}
 }
 
@@ -261,6 +260,5 @@ func nodeMetricsConfig() plugin.MetricsConfig {
 			{Key: "cpu", Label: "CPU cores"},
 			{Key: "mem", Label: "Memory", Unit: "bytes"},
 		},
-		History: 60,
 	}
 }

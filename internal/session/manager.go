@@ -125,6 +125,7 @@ type entry struct {
 	cause           connerr.Cause
 	closed          bool
 	lease           livelease.Lease
+	attachments     map[any]any
 }
 
 type failure struct {
@@ -408,6 +409,7 @@ func (e *entry) shutdown() {
 	lease := e.lease
 	e.sess = nil
 	e.lease = nil
+	e.attachments = nil
 	e.mu.Unlock()
 	if sess != nil {
 		_ = sess.Close()

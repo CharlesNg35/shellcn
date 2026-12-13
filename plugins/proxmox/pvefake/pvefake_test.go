@@ -40,6 +40,13 @@ func TestOverridesWinAndMutationsAreRecorded(t *testing.T) {
 	if body, ok := s.Body(http.MethodPost, "/nodes/pve/status"); !ok || string(body) != `{"command":"reboot"}` {
 		t.Fatalf("recorded body = %s, %v", body, ok)
 	}
+
+	s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api2/json/nodes/pve/qemu/100/snapshot/pre-upgrade/rollback", nil))
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, CallsPath, nil))
+	if got := rec.Body.String(); !strings.Contains(got, `"Path":"/api2/json/nodes/pve/qemu/100/snapshot/pre-upgrade/rollback"`) || !strings.Contains(got, `"Body":"{\"command\":\"reboot\"}"`) {
+		t.Fatalf("calls listing = %s", got)
+	}
 }
 
 func TestRRDEndsWithTheEmptyMinuteInProgress(t *testing.T) {

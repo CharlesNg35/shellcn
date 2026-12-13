@@ -61,6 +61,8 @@ func mapErr(err error) error {
 	case strings.HasPrefix(err.Error(), "bad request:"):
 		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
 	default:
+		// %v: a failed re-login carries ErrUnauthorized, which would answer
+		// 401 for an upstream credential the person cannot fix by signing in.
 		return fmt.Errorf("%w: proxmox api: %v", plugin.ErrUnavailable, err)
 	}
 }

@@ -1,19 +1,34 @@
 import type { Page } from "@playwright/test";
 import { createLiveConnection } from "../connections";
-import { expect, openConnection, test } from "../fixtures";
+import { live } from "../env";
+import { snap } from "../snap";
+import {
+  createConnection,
+  expect,
+  openConnection,
+  test,
+  uniqueName,
+} from "../fixtures";
 import {
   closeFind,
   pasteIntoTerminal,
+  pasteTextIntoTerminal,
   terminal,
   terminalOutputHold,
   waitConnected,
 } from "../terminal-helpers";
 
 let name = "";
+const writable = uniqueName("live-redis-writable");
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   ({ name } = await createLiveConnection(page, "redis"));
+  await createConnection(page, "Redis", writable, {
+    host: live.targets.redis.host,
+    port: live.targets.redis.port,
+    read_only: { toggle: false },
+  });
   await page.close();
 });
 
@@ -32,8 +47,8 @@ async function matchCount(page: Page, text: string): Promise<number> {
   return match ? Number(match[1]) : 0;
 }
 
-async function openConsole(page: Page): Promise<void> {
-  await openConnection(page, name);
+async function openConsole(page: Page, connection = name): Promise<void> {
+  await openConnection(page, connection);
   await page.getByRole("tab", { name: "Console" }).click();
   await waitConnected(page);
   await terminal(page).click();
@@ -143,4 +158,152 @@ test("stays responsive when typing and resizing while output is paused", async (
   await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
     "Connected",
   );
+});
+
+test("completes commands on Tab, explains them and prints replies like redis-cli", async ({
+  page,
+}) => {
+  await openConsole(page);
+  await page.keyboard.type("hgeta");
+  await page.keyboard.press("Tab");
+  // The unique completion prints the command's syntax from COMMAND DOCS.
+  await expect.poll(() => matchCount(page, "HGETALL key")).toBeGreaterThan(0);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.type("session:1");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, '"agent" => "live-seed"')).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("HELP set");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "SET key value")).toBeGreaterThan(0);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await snap(page, "redis-console-help-and-replies");
+  await terminal(page).click();
+  await page.keyboard.type("SET console:blocked 1");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "read-only mode blocks SET"))
+    .toBe(1);
+});
+
+test("read-only refuses a script that writes and runs the read-only script variant", async ({
+  page,
+}) => {
+  await openConsole(page);
+  await page.keyboard.type(
+    `EVAL "return redis.call('SET','console:eval','x')" 0`,
+  );
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "read-only mode blocks EVAL"))
+    .toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type(
+    `EVAL_RO "return redis.call('GET','user:1:name')" 0`,
+  );
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, '"User 1"')).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("EXISTS console:eval");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
+});
+
+test("a paste never answers the console's own confirmation", async ({
+  page,
+}) => {
+  await openConsole(page, writable);
+  await pasteTextIntoTerminal(page, "SET console:pasted 1\ny\n");
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(1);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await pasteTextIntoTerminal(
+    page,
+    "CONFIG SET maxmemory-samples 7\nCONFIG SET\n",
+  );
+  await expect
+    .poll(() => matchCount(page, "Type CONFIG SET to run it"))
+    .toBe(1);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(2);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("SET console:pasted 2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
+  await closeFind(page);
+  await terminal(page).click();
+  await pasteTextIntoTerminal(page, "y");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "A pasted answer does not confirm"))
+    .toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("EXISTS console:pasted");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("CONFIG GET maxmemory-samples");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
+  await expect.poll(() => matchCount(page, '"5"')).toBe(1);
+});
+
+test("asks before writes and makes dangerous commands typed-confirm by name", async ({
+  page,
+}) => {
+  await openConsole(page, writable);
+  await page.keyboard.type("SET console:confirmed yes-value");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(1);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.type("y");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("GET console:confirmed");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, '"yes-value"')).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("FLUSHDB");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Type FLUSHDB to run it")).toBe(1);
+  await closeFind(page);
+  // A click drops the search match selection, so the shot shows the prompt.
+  await terminal(page).click();
+  await snap(page, "redis-console-typed-confirmation");
+  await terminal(page).click();
+  await page.keyboard.type("y");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("DEL console:confirmed");
+  await page.keyboard.press("Enter");
+  // The answer counts only once the question is on screen, never typed ahead.
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.type("y");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 1")).toBe(1);
 });

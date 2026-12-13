@@ -73,6 +73,7 @@ func (e Engine) Streams() []plugin.Stream {
 	streams := []plugin.Stream{
 		{ID: e.id("overview.metrics"), Kind: plugin.StreamMetrics, RouteID: e.id("overview.metrics")},
 		{ID: e.id("container.logs"), Kind: plugin.StreamLogs, RouteID: e.id("container.logs")},
+		{ID: e.id("compose.logs"), Kind: plugin.StreamLogs, RouteID: e.id("compose.logs")},
 		{ID: e.id("container.exec"), Kind: plugin.StreamTerminal, RouteID: e.id("container.exec")},
 		{ID: e.id("container.stats"), Kind: plugin.StreamMetrics, RouteID: e.id("container.stats")},
 		{ID: e.id("image.pull"), Kind: plugin.StreamTask, RouteID: e.id("image.pull")},
@@ -319,6 +320,7 @@ func (e Engine) composeResource() plugin.ResourceType {
 				e.overviewTab("compose", ComposeOverviewDetailConfig(), project),
 				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
 				{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Type: plugin.PanelTable, Source: e.source("compose.services", project), Config: plugin.TableConfig{Columns: composeServiceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
+				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("compose.logs"), Method: plugin.MethodWS, Params: map[string]string{"project": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
 			},
 		},
 	}

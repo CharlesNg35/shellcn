@@ -2,6 +2,7 @@ package servermonitor
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/charlesng35/shellcn/plugins/shared/hostmonitor"
@@ -88,20 +89,38 @@ func Metrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		return err
 	}
 	var rates plugin.CounterRates
+	// The agent's recorder is best effort: without it the chart starts live.
+	if past, err := s.backend.MetricsHistory(rc.Ctx); err == nil {
+		if err := plugin.WriteMetricsBackfill(client, past); err != nil {
+			return nil
+		}
+		seedRates(&rates, past)
+	}
 	return plugin.ServeMetrics(rc, client, s.interval, func(ctx context.Context, at time.Time) (map[string]any, error) {
 		frame, err := s.backend.Metrics(ctx)
 		if err != nil {
 			return nil, err
 		}
-		rates.Apply(frame, at, metricRates...)
+		rates.Apply(frame, at, hostmonitor.MetricRates...)
 		return frame, nil
 	})
 }
 
-// metricRates turns the host's cumulative byte counters into live rates.
-var metricRates = []plugin.RatePair{
-	{Counter: "netBytesRecv", Rate: "netRecvRate"},
-	{Counter: "netBytesSent", Rate: "netSentRate"},
-	{Counter: "diskReadBytes", Rate: "diskReadRate"},
-	{Counter: "diskWriteBytes", Rate: "diskWriteRate"},
+// seedRates primes the counters from the newest recorded frame, so the first
+// live frame already carries throughput instead of waiting for a second one.
+func seedRates(rates *plugin.CounterRates, past []map[string]any) {
+	if len(past) == 0 {
+		return
+	}
+	last := past[len(past)-1]
+	var ms int64
+	switch ts := last["ts"].(type) {
+	case int64:
+		ms = ts
+	case float64:
+		ms = int64(ts)
+	default:
+		return
+	}
+	rates.Apply(maps.Clone(last), time.UnixMilli(ms), hostmonitor.MetricRates...)
 }

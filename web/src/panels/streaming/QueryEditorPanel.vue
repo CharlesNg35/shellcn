@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
-import { fetchDoc, interpolate } from "@/api/dataSource";
+import { fetchDoc, interpolate, resolveParams } from "@/api/dataSource";
 import { exportMatrix } from "../shared/exportData";
 import type { DataSource, QueryEditorConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
-import type { CodeMirrorCompletion } from "@/codemirror";
+import { EMPTY_CATALOG, type CompletionCatalog } from "@/types/completion";
+import {
+  cachedCatalog,
+  catalogKey,
+  changesSchema,
+  forgetCatalogs,
+} from "../query/completionCache";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useNotify } from "@/composables/useNotify";
+import { useAuthStore } from "@/stores/auth";
 import QueryToolbar from "../query/QueryToolbar.vue";
 import QueryResultsArea from "../query/QueryResultsArea.vue";
 import QueryHistoryDrawer from "../query/QueryHistoryDrawer.vue";
@@ -149,6 +156,8 @@ const {
   status,
   streamError,
   reconnecting,
+  streamInfo,
+  manualCommit,
 } = runner;
 
 const editorResize = useEditorResize("shellcn:query-editor:height");
@@ -159,7 +168,10 @@ watch(editorHeight, async () => {
 });
 
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: () => query.value !== baselineQuery.value,
+  isDirty: () => {
+    editor.flush();
+    return query.value !== baselineQuery.value;
+  },
   header: "Discard unsaved query changes?",
   message: "The current query has unsaved changes. Discard them and continue?",
 });
@@ -217,27 +229,43 @@ async function selectContext(param: string, value: string): Promise<void> {
   void editor.refreshCompletions();
 }
 
-async function loadCompletions(): Promise<CodeMirrorCompletion[]> {
-  const routeId = queryConfig.value?.completionRouteId;
-  if (!routeId) return [];
+function completionParams(): Record<string, string> {
   const base =
     queryConfig.value?.completionParams ?? props.source?.params ?? {};
-  const params = { ...base };
-  for (const key of Object.keys(context.params.value)) {
-    if (key in params || key === "database")
-      params[key] = context.params.value[key];
-  }
   try {
-    const items = await fetchDoc<CodeMirrorCompletion[]>(
-      props.connectionId,
-      { routeId, params },
-      ctx,
-    );
-    return Array.isArray(items) ? items : [];
+    return { ...resolveParams(base, ctx), ...context.params.value };
   } catch {
-    return [];
+    return { ...context.params.value };
   }
 }
+
+const auth = useAuthStore();
+
+async function loadCompletions(): Promise<CompletionCatalog> {
+  const routeId = queryConfig.value?.completionRouteId;
+  if (!routeId) return EMPTY_CATALOG;
+  const params = completionParams();
+  try {
+    const catalog = await cachedCatalog(
+      catalogKey(auth.user?.id ?? "", props.connectionId, routeId, params),
+      () =>
+        fetchDoc<CompletionCatalog>(
+          props.connectionId,
+          { routeId, params },
+          ctx,
+        ),
+    );
+    return Array.isArray(catalog?.items) ? catalog : EMPTY_CATALOG;
+  } catch {
+    return EMPTY_CATALOG;
+  }
+}
+
+watch(results, (next) => {
+  if (!changesSchema(next.map((r) => r.statement))) return;
+  forgetCatalogs(props.connectionId);
+  void editor.refreshCompletions();
+});
 
 // The same shortcuts work with focus on the toolbar or the results.
 function onPanelKeydown(event: KeyboardEvent): void {
@@ -291,6 +319,7 @@ watch(
       @reconnect="runner.reconnect"
     />
     <QueryToolbar
+      v-model:manual-commit="manualCommit"
       :controls="controls"
       :values="context.values"
       :options="context.options.value"
@@ -307,7 +336,11 @@ watch(
       :can-explain="canExplain"
       :can-format="formattable"
       :in-transaction="inTransaction"
+      :read-only="streamInfo?.readOnly === true"
+      :transactions="streamInfo?.transactions === true"
       @select="selectContext"
+      @commit="runner.endTransaction('commit')"
+      @rollback="runner.endTransaction('rollback')"
       @run="runner.run('run')"
       @run-all="runner.run('all')"
       @explain="(analyze) => runner.run(analyze ? 'analyze' : 'explain')"

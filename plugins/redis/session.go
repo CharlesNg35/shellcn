@@ -19,6 +19,8 @@ type Session struct {
 	mu        sync.Mutex
 	dbClients map[int]*redisclient.Client
 	memory    memoryCache
+
+	commands commandCache
 }
 
 // scopedClient returns a client bound to db, reusing the session's primary

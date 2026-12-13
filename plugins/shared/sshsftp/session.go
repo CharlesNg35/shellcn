@@ -74,7 +74,7 @@ func (s *Session) Filesystem() (*sftp.Client, error) {
 	if err != nil {
 		_ = sshSess.Close()
 		release()
-		return nil, fmt.Errorf("%w: open the file browser: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: open the file browser: %w", plugin.ErrUnavailable, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,10 +218,10 @@ func startShell(ctx context.Context, sshSess *ssh.Session, params map[string]str
 		ssh.TTY_OP_OSPEED: 14400,
 	}
 	if err := sshSess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-		return nil, fmt.Errorf("%w: request pty: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: request pty: %w", plugin.ErrUnavailable, err)
 	}
 	if err := sshSess.Shell(); err != nil {
-		return nil, fmt.Errorf("%w: start shell: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: start shell: %w", plugin.ErrUnavailable, err)
 	}
 	outR, outW := io.Pipe()
 	ch := &terminalChannel{

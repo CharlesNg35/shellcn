@@ -2,7 +2,8 @@ import { ROW_LINKS, ROW_REF } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ObjectDetailPanel from "./ObjectDetailPanel.vue";
-import { embeddedKey } from "../core/embedded";
+import { embeddedKey, provideEmbedded } from "../core/embedded";
+import { defineComponent, h } from "vue";
 
 const fetchDoc = vi.hoisted(() => vi.fn());
 
@@ -490,5 +491,39 @@ describe("ObjectDetailPanel density and detail", () => {
       true,
     );
     expect(page.text()).toContain("Engine");
+  });
+
+  it("shows a facts section as one flat strip and leaves reload to the dashboard cell", async () => {
+    fetchDoc.mockResolvedValue({ hostname: "web-1", platform: "debian" });
+    const host = defineComponent({
+      setup() {
+        provideEmbedded();
+        return () =>
+          h(ObjectDetailPanel, {
+            connectionId: "c1",
+            source: { routeId: "x.object" },
+            config: {
+              sections: [
+                {
+                  layout: "facts",
+                  fields: [
+                    { key: "hostname", label: "Name" },
+                    { key: "platform", label: "Platform" },
+                  ],
+                },
+              ],
+            },
+          });
+      },
+    });
+    const wrapper = mount(host, {
+      global: { stubs: { CodeTextEditor: true, AppIcon: true } },
+    });
+    await flushPromises();
+    const facts = wrapper.find('[data-test="object-detail-facts"]');
+    expect(facts.exists()).toBe(true);
+    expect(facts.text()).toContain("web-1");
+    expect(facts.text()).toContain("debian");
+    expect(wrapper.text()).not.toContain("Refresh");
   });
 });

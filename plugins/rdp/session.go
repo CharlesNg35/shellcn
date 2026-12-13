@@ -26,7 +26,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	if s.verified.Load() {
 		conn, err := s.dial()(ctx, "tcp", s.opts.addr)
 		if err != nil {
-			return fmt.Errorf("%w: rdp host unreachable: %v", plugin.ErrUnavailable, err)
+			return fmt.Errorf("%w: rdp host unreachable: %w", plugin.ErrUnavailable, err)
 		}
 		return conn.Close()
 	}

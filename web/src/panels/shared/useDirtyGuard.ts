@@ -43,6 +43,7 @@ export function useDirtyGuard(options: DirtyGuardOptions) {
       confirm.require({
         header: options.header ?? "Discard unsaved changes?",
         message,
+        defaultFocus: "reject",
         rejectProps: {
           label: "Keep editing",
           severity: "secondary",
@@ -54,6 +55,7 @@ export function useDirtyGuard(options: DirtyGuardOptions) {
         },
         accept,
         reject,
+        onHide: reject,
       });
     });
   }

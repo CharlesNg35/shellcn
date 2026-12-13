@@ -98,7 +98,7 @@ func tabs() []plugin.Panel {
 			Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard,
 			Config: plugin.DashboardConfig{Cells: []plugin.Panel{
 				{
-					Key: "host", Label: "Host summary", Type: plugin.PanelObjectDetail, Span: 2,
+					Key: "host", Label: "Host", Type: plugin.PanelObjectDetail, Span: 2,
 					Source: &plugin.DataSource{RouteID: "server_monitor.overview"},
 					Config: systemOverviewConfig(),
 				},
@@ -127,18 +127,20 @@ func tabs() []plugin.Panel {
 	}
 }
 
+// systemOverviewConfig is the host's static facts in one flat strip; live usage
+// comes from the metrics stream next to it, so the two never disagree.
 func systemOverviewConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		Sections: []plugin.ObjectDetailSection{
-			{Title: "Host", Fields: []plugin.ObjectDetailField{
+			{Layout: plugin.SectionFacts, Fields: []plugin.ObjectDetailField{
 				{Key: "hostname", Label: "Name", Copy: true},
 				{Key: "platform", Label: "Platform"},
 				{Key: "platformVersion", Label: "Version"},
+				{Key: "kernelVersion", Label: "Kernel"},
+				{Key: "kernelArch", Label: "Arch"},
+				{Key: "cpuCores", Label: "Cores", Type: plugin.ColumnNumber},
+				{Key: "memTotal", Label: "Memory", Type: plugin.ColumnBytes},
 				{Key: "uptimeSeconds", Label: "Uptime", Type: plugin.ColumnDuration},
-			}},
-			{Title: "Usage", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
-				{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
-				{Key: "memPct", Label: "Memory", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 			}},
 		},
 	}
@@ -148,14 +150,18 @@ func systemDetailConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{RawToggle: true}
 }
 
-// cpuMemConfig charts CPU and Memory over time on one shared 0–100 axis.
+// cpuMemConfig shows current CPU and memory use as meters and charts both
+// over time on one shared 0–100 axis, all from the same live stream.
 func cpuMemConfig() plugin.MetricsConfig {
 	return plugin.MetricsConfig{
+		Usage: []plugin.MetricUsage{
+			{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
+			{Key: "memPct", Label: "Memory", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
+		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)},
 			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
 		},
-		History: 120,
 	}
 }
 
@@ -165,12 +171,11 @@ func cpuMemConfig() plugin.MetricsConfig {
 func throughputConfig() plugin.MetricsConfig {
 	return plugin.MetricsConfig{
 		Series: []plugin.MetricSeries{
-			{Key: "netRecvRate", Label: "Net in", Unit: "bytes/s"},
-			{Key: "netSentRate", Label: "Net out", Unit: "bytes/s"},
-			{Key: "diskReadRate", Label: "Disk read", Unit: "bytes/s"},
-			{Key: "diskWriteRate", Label: "Disk write", Unit: "bytes/s"},
+			{Key: "netRecvRate", Label: "In", Unit: "bytes/s", Group: "Network"},
+			{Key: "netSentRate", Label: "Out", Unit: "bytes/s", Group: "Network"},
+			{Key: "diskReadRate", Label: "Read", Unit: "bytes/s", Group: "Disk"},
+			{Key: "diskWriteRate", Label: "Write", Unit: "bytes/s", Group: "Disk"},
 		},
-		History: 120,
 	}
 }
 

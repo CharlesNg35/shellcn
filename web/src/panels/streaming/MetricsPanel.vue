@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
-import { useLocalStorage } from "@vueuse/core";
-import SelectButton from "primevue/selectbutton";
+import Message from "primevue/message";
 import { useStream } from "@/composables/useStream";
 import { useRenderGate } from "@/composables/panelLifecycle";
 import type { StreamFrame } from "@/stores/streamChannels";
 import { sampleTime } from "./metrics/sampleTime";
-import { SeriesBuffer, type ChartSeries } from "./metrics/seriesBuffer";
+import {
+  SeriesBuffer,
+  type SeriesSample,
+  type SeriesWindow,
+} from "./metrics/seriesBuffer";
+import { chartGroups } from "./metrics/chartGroups";
+import { chartSpan } from "./metrics/chartSpan";
+import { formatDurationSeconds } from "@/lib/format";
 import type { PanelProps } from "../core/types";
 import type {
   MetricGauge,
-  MetricSeries,
   MetricStat,
   MetricUsage,
   MetricsPanelConfig,
@@ -18,12 +23,13 @@ import type {
 } from "@/types/projection";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
-import Message from "primevue/message";
 import StatCard from "./metrics/StatCard.vue";
 import GaugeChart from "./metrics/GaugeChart.vue";
-import SeriesChart from "./metrics/SeriesChart.vue";
+import TimeSeriesChart from "./metrics/TimeSeriesChart.vue";
+import MetricsRangePicker from "./metrics/MetricsRangePicker.vue";
+import { rangeLabel, useMetricsView } from "./metrics/metricsRange";
 import UsageRows from "./metrics/UsageRows.vue";
-import { opsStatGrid, segmentTextOption } from "@/primevue/preset";
+import { opsStatGrid } from "@/primevue/preset";
 import { useBalancedGrid } from "@/composables/useBalancedGrid";
 
 const props = defineProps<PanelProps>();
@@ -48,7 +54,8 @@ const usageMetricKeys = computed(() => {
 const visibleGauges = computed<MetricGauge[]>(() =>
   gauges.value.filter((gauge) => !usageMetricKeys.value.has(gauge.key)),
 );
-const series = computed<MetricSeries[]>(() => cfg.value.series ?? []);
+const series = computed(() => cfg.value.series ?? []);
+const groups = computed(() => chartGroups(series.value));
 const hasMetrics = computed(
   () =>
     stats.value.length +
@@ -57,53 +64,76 @@ const hasMetrics = computed(
       series.value.length >
     0,
 );
-const RANGES = [
-  { label: "1m", value: 60_000, title: "Last minute" },
-  { label: "5m", value: 300_000, title: "Last 5 minutes" },
-  { label: "15m", value: 900_000, title: "Last 15 minutes" },
-  { label: "1h", value: 3_600_000, title: "Last hour" },
-];
-// Enough points for the widest range at one sample a second.
-const SERIES_CAPACITY = 3600;
-const range = useLocalStorage("shellcn.metrics.range", 300_000);
+
+const RETENTION_MS = 3_600_000;
+const { range, syncKey, shared } = useMetricsView();
 
 const latest = shallowRef<Record<string, number>>({});
-const chartSeries = shallowRef<ChartSeries[]>([]);
+const chartData = shallowRef<SeriesWindow>({ x: [], y: {} });
 const windowEnd = ref(Date.now());
+const span = shallowRef(chartSpan(undefined, Date.now(), range.value));
 const reconnecting = ref(false);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
+let liveSeen = false;
 let buffer = new SeriesBuffer(
   series.value.map((s) => s.key),
-  SERIES_CAPACITY,
+  { retentionMs: RETENTION_MS },
 );
 watch(series, (next) => {
   buffer = new SeriesBuffer(
     next.map((s) => s.key),
-    SERIES_CAPACITY,
+    { retentionMs: RETENTION_MS },
   );
 });
 
-function publishSeries(): void {
-  const end = buffer.latest ?? Date.now();
-  windowEnd.value = end;
-  const from = end - range.value;
-  chartSeries.value = series.value.map((s) => ({
-    label: s.label ?? s.key,
-    unit: s.unit,
-    warnAt: s.warnAt,
-    criticalAt: s.criticalAt,
-    data: buffer.window(s.key, from),
-  }));
-}
-
 const gate = useRenderGate(() => {
   latest.value = { ...latestRaw };
-  publishSeries();
+  const end = buffer.latest ?? Date.now();
+  windowEnd.value = end;
+  chartData.value = buffer.window(end - range.value);
+  span.value = chartSpan(chartData.value.x[0], end, range.value);
 });
 watch(range, () => gate.schedule());
+
+function keepLatest(frame: Record<string, unknown>): boolean {
+  let changed = false;
+  for (const [k, v] of Object.entries(frame)) {
+    if (typeof v === "number" && k !== "ts") {
+      latestRaw[k] = v;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function isUnavailable(frame: Record<string, unknown>): boolean {
+  return frame.metricsAvailable === false || frame.available === false;
+}
+
+function onBackfill(frames: unknown[]): void {
+  const samples: SeriesSample[] = [];
+  let newest: Record<string, unknown> | null = null;
+  let newestTs = -Infinity;
+  for (const f of frames) {
+    if (!f || typeof f !== "object") continue;
+    const frame = f as Record<string, unknown>;
+    const ts = sampleTime(frame.ts).getTime();
+    if (isUnavailable(frame)) samples.push({ ts, values: {} });
+    else if (series.value.some((s) => typeof frame[s.key] === "number"))
+      samples.push({ ts, values: frame });
+    if (ts > newestTs && !isUnavailable(frame)) {
+      newest = frame;
+      newestTs = ts;
+    }
+  }
+  buffer.merge(samples);
+  // Until a live frame arrives, the newest past sample is the current value.
+  if (newest && !liveSeen && keepLatest(newest)) receivedSample.value = true;
+  gate.schedule();
+}
 
 function onFrame(raw: string, meta?: StreamFrame): void {
   let frame: Record<string, unknown>;
@@ -112,15 +142,11 @@ function onFrame(raw: string, meta?: StreamFrame): void {
   } catch {
     return;
   }
-  const unavailable =
-    frame.metricsAvailable === false || frame.available === false;
-  let changed = false;
-  for (const [k, v] of Object.entries(frame)) {
-    if (typeof v === "number" && k !== "ts") {
-      latestRaw[k] = v;
-      changed = true;
-    }
+  if (Array.isArray(frame.backfill)) {
+    onBackfill(frame.backfill);
+    return;
   }
+  const unavailable = isUnavailable(frame);
   // Keep any context the backend still sent (e.g. requests/limits) visible; only the
   // live-usage charts are hidden when the source is unavailable.
   availabilityMessage.value = unavailable
@@ -128,22 +154,37 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       ? frame.message
       : "Live metrics are unavailable."
     : null;
-  if (changed) receivedSample.value = true;
+  liveSeen = true;
+  if (keepLatest(frame)) receivedSample.value = true;
   const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
-  // An unavailable sample still advances time, as a gap in every series.
-  buffer.push(ts, unavailable ? {} : frame);
+  // An unavailable sample still advances time, as a gap in every series; a
+  // sample carrying none of the charted series (a source's first frame, before
+  // it has a rate) adds nothing.
+  if (unavailable) buffer.push(ts, {});
+  else if (series.value.some((s) => typeof frame[s.key] === "number"))
+    buffer.push(ts, frame);
   gate.schedule();
 }
 
 const latestRow = computed<Row>(() => ({ ...latest.value }));
-const windowStart = computed(() => windowEnd.value - range.value);
+const windowStart = computed(() => span.value.from);
+const collectedText = computed(() => {
+  const first = chartData.value.x[0] ?? windowEnd.value;
+  const have = formatDurationSeconds((windowEnd.value - first) / 1000);
+  return `Collecting… ${have} of ${rangeLabel(range.value)}`;
+});
+const showCharts = computed(
+  () =>
+    series.value.length > 0 &&
+    (receivedSample.value || chartData.value.x.length > 0),
+);
 
 const { status, error, reconnect } = useStream(
   props.connectionId,
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
-  { replayLimit: SERIES_CAPACITY },
+  { replayLimit: 3600 },
 );
 
 // Once the stream itself has dropped, the status bar says why; the last
@@ -160,6 +201,8 @@ async function onReconnect(): Promise<void> {
     reconnecting.value = false;
   }
 }
+
+defineExpose({ onFrame });
 </script>
 
 <template>
@@ -171,12 +214,14 @@ async function onReconnect(): Promise<void> {
       can-reconnect
       @reconnect="onReconnect"
     />
-    <div class="min-h-0 flex-1 space-y-4 overflow-auto p-4">
+    <div class="@container min-h-0 flex-1 space-y-3 overflow-auto p-3">
       <Message v-if="sampleNote" severity="warn" :closable="false">{{
         sampleNote
       }}</Message>
       <PanelLoader
-        v-if="hasMetrics && !receivedSample && !availabilityMessage"
+        v-if="
+          hasMetrics && !receivedSample && !showCharts && !availabilityMessage
+        "
       />
       <div
         v-if="stats.length && receivedSample"
@@ -194,7 +239,7 @@ async function onReconnect(): Promise<void> {
       </div>
       <div
         v-if="visibleGauges.length && !availabilityMessage && receivedSample"
-        class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3"
+        class="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3"
       >
         <GaugeChart
           v-for="(g, i) in visibleGauges"
@@ -214,41 +259,42 @@ async function onReconnect(): Promise<void> {
         :fields="usage"
         :values="latestRow"
       />
-      <section
-        v-if="series.length && receivedSample"
-        class="space-y-2"
-        aria-label="Metric history"
-      >
-        <div class="flex items-center justify-between gap-2">
+      <section v-if="showCharts" class="space-y-2" aria-label="Metric history">
+        <div
+          v-if="!shared || span.collecting"
+          class="flex min-h-7 items-center justify-between gap-2"
+        >
           <h3
+            v-if="!shared"
             class="text-xs font-medium tracking-wide text-surface-500 uppercase dark:text-surface-400"
           >
             History
           </h3>
-          <SelectButton
-            v-model="range"
-            :options="RANGES"
-            option-label="label"
-            option-value="value"
-            :allow-empty="false"
-            aria-label="Time range"
-            data-test="metrics-range"
-            :pt="{
-              pcToggleButton: {
-                root: { class: segmentTextOption() },
-              },
-            }"
+          <span
+            v-if="span.collecting"
+            class="mr-auto text-xs text-muted-color"
+            role="status"
+            data-test="metrics-collecting"
+            >{{ collectedText }}</span
           >
-            <template #option="{ option }">
-              <span :title="option.title">{{ option.label }}</span>
-            </template>
-          </SelectButton>
+          <MetricsRangePicker v-if="!shared" v-model="range" />
         </div>
-        <SeriesChart
-          :series="chartSeries"
-          :from="windowStart"
-          :to="windowEnd"
-        />
+        <div
+          class="grid grid-cols-1 gap-3 @3xl:grid-cols-[repeat(auto-fit,minmax(24rem,1fr))]"
+        >
+          <TimeSeriesChart
+            v-for="g in groups"
+            :key="g.key"
+            :title="g.title"
+            :unit="g.unit"
+            :lines="g.lines"
+            :data="chartData"
+            :from="windowStart"
+            :to="windowEnd"
+            :sync-key="syncKey"
+            :hide-title="shared && groups.length === 1"
+          />
+        </div>
       </section>
       <div
         v-if="!hasMetrics"

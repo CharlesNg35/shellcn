@@ -48,7 +48,7 @@ func dial(ctx context.Context, opts options, netTransport plugin.NetTransport) (
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
 	raw, err := netTransport.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial LDAP: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial LDAP: %w", plugin.ErrUnavailable, err)
 	}
 	isTLS := false
 	if opts.Encryption == encLDAPS {
@@ -60,7 +60,7 @@ func dial(ctx context.Context, opts options, netTransport plugin.NetTransport) (
 		tlsConn := tls.Client(raw, tlsCfg)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			_ = raw.Close()
-			return nil, fmt.Errorf("%w: TLS handshake: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: TLS handshake: %w", plugin.ErrUnavailable, err)
 		}
 		raw, isTLS = tlsConn, true
 	}
@@ -75,7 +75,7 @@ func dial(ctx context.Context, opts options, netTransport plugin.NetTransport) (
 		}
 		if err := conn.StartTLS(tlsCfg); err != nil {
 			_ = conn.Close()
-			return nil, fmt.Errorf("%w: StartTLS: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: StartTLS: %w", plugin.ErrUnavailable, err)
 		}
 	}
 	if err := bind(conn, opts); err != nil {
@@ -124,7 +124,7 @@ func (s *Session) HealthCheck(context.Context) error {
 		"(objectClass=*)", []string{"namingContexts"}, nil,
 	))
 	if err != nil {
-		return fmt.Errorf("%w: LDAP health check: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: LDAP health check: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import type {
 import AppIcon from "@/components/AppIcon.vue";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
+import { isRebuildablePanel } from "../core/panelRetention";
 import { useActionSuccess } from "../core/actionSuccess";
 import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
@@ -20,6 +21,8 @@ import StatusBadge from "../shared/StatusBadge.vue";
 import { isEmptyValue } from "../shared/severity";
 import { isVisible } from "../form/condition";
 import { provideCloseScope } from "../core/closeGuard";
+import { reportHeldState } from "../core/heldState";
+import { useCloseGuardsStore } from "@/stores/closeGuards";
 
 const props = defineProps<{
   connectionId: string;
@@ -96,8 +99,43 @@ function tabCacheKey(tabKey: string): string {
 const tabCacheKeys = computed(() =>
   visibleTabs.value.map((tab) => tabCacheKey(tab.key)),
 );
+const rebuildableTabKeys = computed(
+  () =>
+    new Set(
+      visibleTabs.value
+        .filter((tab) =>
+          isRebuildablePanel(
+            resolvedPanelType(tab, props.row),
+            resolvedPanelConfig(tab, props.row),
+          ),
+        )
+        .map((tab) => tabCacheKey(tab.key)),
+    ),
+);
+const closeGuards = useCloseGuardsStore();
+// A rebuildable tab is let go of only while nothing in this view is guarded
+// (the guard's scope is the whole view).
+const isRebuildableTab = (key: string) =>
+  rebuildableTabKeys.value.has(key) &&
+  !(props.closeScope && closeGuards.isGuarded(props.closeScope));
 const activeTabCacheKey = computed(() =>
   current.value ? tabCacheKey(current.value.key) : null,
+);
+const visitedTabKeys = ref(new Set<string>());
+watch(
+  () => activeTabCacheKey.value,
+  (key) => {
+    if (key) visitedTabKeys.value = new Set([...visitedTabKeys.value, key]);
+  },
+  { immediate: true },
+);
+reportHeldState(
+  () => props.closeScope,
+  () =>
+    [...visitedTabKeys.value].some(
+      (key) =>
+        tabCacheKeys.value.includes(key) && !rebuildableTabKeys.value.has(key),
+    ),
 );
 
 const currentPanel = computed(() =>
@@ -194,7 +232,11 @@ async function onActionDone(
       :role="visibleTabs.length > 1 ? 'tabpanel' : undefined"
       :aria-label="visibleTabs.length > 1 ? current?.label : undefined"
     >
-      <LiveKeepAlive :active-key="activeTabCacheKey" :keys="tabCacheKeys">
+      <LiveKeepAlive
+        :active-key="activeTabCacheKey"
+        :keys="tabCacheKeys"
+        :disposable="isRebuildableTab"
+      >
         <PanelHost
           v-if="current && activeTabCacheKey"
           :key="activeTabCacheKey"

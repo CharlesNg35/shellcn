@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugintest"
 	redisclient "github.com/redis/go-redis/v9"
@@ -66,12 +65,16 @@ func TestRedisPluginIntegration(t *testing.T) {
 	if hash.Type != "hash" {
 		t.Fatalf("expected hash detail, got %#v", hash)
 	}
-	result, err := executeCommandRequest(ctx, s, sqldb.QueryRequest{Query: "GET shellcn:string"})
+	table := s.commands.get(ctx, s.client)
+	if table == nil || table.byName["SET"] == nil || !strings.Contains(table.byName["SET"].usage(), "key value") {
+		t.Fatalf("command table from COMMAND/COMMAND DOCS: %+v", table)
+	}
+	result, err := runCommand(ctx, s, s.client, table, nil, "GET shellcn:string", false)
 	if err != nil {
 		t.Fatalf("command: %v", err)
 	}
-	if len(result.Rows) != 1 || result.Rows[0][0] != "hello" {
-		t.Fatalf("unexpected command result: %#v", result.Rows)
+	if result.value != "hello" {
+		t.Fatalf("unexpected command result: %#v", result.value)
 	}
 
 	// Key write → verify → delete → verify, through the route handlers.

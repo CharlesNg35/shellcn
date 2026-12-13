@@ -1,7 +1,9 @@
 import type { EditorMark } from "@/codemirror";
 import type { QueryFrame, TextRange } from "./queryResults";
 
-export type RunMode = "run" | "all" | "explain" | "analyze";
+// "tx" ends the open transaction (COMMIT / ROLLBACK) without replacing the
+// results on screen.
+export type RunMode = "run" | "all" | "explain" | "analyze" | "tx";
 
 export interface RunRequest {
   query: string;
@@ -52,11 +54,13 @@ export function frameMarks(frame: QueryFrame, base: number): EditorMark[] {
     marks.push({ ...r, kind: "executed", line: true });
     marks.push({ ...r, kind: "executed" });
   }
+  const message = frame.error;
   if (frame.errorRange) {
-    marks.push({ ...shift(frame.errorRange, base), kind: "error" });
+    marks.push({ ...shift(frame.errorRange, base), kind: "error", message });
   } else if (frame.statementRange) {
     const r = shift(frame.statementRange, base);
     marks.push({ from: r.from, to: r.from, kind: "error", line: true });
+    if (message) marks.push({ ...r, kind: "error", message });
   }
   return marks;
 }

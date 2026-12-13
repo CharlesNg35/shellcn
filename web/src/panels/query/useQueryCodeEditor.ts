@@ -1,10 +1,8 @@
 import { nextTick, onMounted, onUnmounted, ref, watch, type Ref } from "vue";
 import type { KeyBinding } from "@codemirror/view";
-import type {
-  CodeMirrorCompletion,
-  CodeMirrorEditor,
-  EditorMark,
-} from "@/codemirror";
+import { useDebounceFn } from "@vueuse/core";
+import type { CodeMirrorEditor, EditorMark } from "@/codemirror";
+import { EMPTY_CATALOG, type CompletionCatalog } from "@/types/completion";
 import { useAliveGuard } from "@/composables/panelLifecycle";
 import { useTheme } from "@/composables/useTheme";
 
@@ -13,7 +11,7 @@ interface Options {
   language: Ref<string>;
   ariaLabel: Ref<string>;
   keys: KeyBinding[];
-  loadCompletions: () => Promise<CodeMirrorCompletion[]>;
+  loadCompletions: () => Promise<CompletionCatalog>;
 }
 
 export type Selection = { from: number; to: number };
@@ -30,12 +28,22 @@ export function useQueryCodeEditor(opts: Options) {
   const { isDark } = useTheme();
   let editor: CodeMirrorEditor | null = null;
   let cm: typeof import("@/codemirror") | null = null;
-  let completions: CodeMirrorCompletion[] = [];
+  let completions: CompletionCatalog = EMPTY_CATALOG;
+  let stale = false;
   let completionRequest = 0;
 
+  // The editor owns the text; the query ref catches up when the typist
+  // pauses, or at once when something reads it through sync().
   function sync(): void {
-    if (editor && cm) opts.query.value = cm.editorValue(editor);
+    if (!editor || !cm) return;
+    stale = false;
+    opts.query.value = cm.editorValue(editor);
   }
+  // flush catches up only on unread edits.
+  function flush(): void {
+    if (stale) sync();
+  }
+  const syncSoon = useDebounceFn(flush, 250);
 
   function selection(): Selection | null {
     return editor && cm ? cm.editorSelection(editor) : null;
@@ -108,8 +116,10 @@ export function useQueryCodeEditor(opts: Options) {
         ariaLabel: opts.ariaLabel.value,
         completions,
         keys: opts.keys,
-        onChange(value) {
-          opts.query.value = value;
+        authoring: true,
+        onDocChanged() {
+          stale = true;
+          void syncSoon();
         },
         onSelectionChange() {
           const sel = helpers.editorSelection(editor);
@@ -143,6 +153,7 @@ export function useQueryCodeEditor(opts: Options) {
     fallback,
     hasSelection,
     sync,
+    flush,
     selection,
     setMarks,
     setValue,

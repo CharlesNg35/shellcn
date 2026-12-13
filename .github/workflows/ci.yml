@@ -78,7 +78,7 @@ jobs:
       - run: pnpm -C web lint:dup
       - run: pnpm -C web type-check
       - run: pnpm -C web test:unit
-      - run: pnpm -C web exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright
       - run: pnpm -C web build
       - run: pnpm -C web size
       - run: pnpm -C web test:e2e

@@ -1,6 +1,6 @@
 import { docker, targetContainer } from "../docker";
 
-const IMAGE = "docker.io/library/alpine:3.20";
+export const IMAGE = "docker.io/library/alpine:3.20";
 
 // Mixed levels, ANSI colors, JSON and non-ASCII text, `rate` lines a second.
 const SPAM = String.raw`BEGIN {
@@ -19,7 +19,7 @@ const SPAM = String.raw`BEGIN {
   }
 }`;
 
-type Engine = "docker" | "podman";
+export type Engine = "docker" | "podman";
 
 function stderrOf(err: unknown): string {
   const out = (err as { stderr?: unknown }).stderr;
@@ -28,7 +28,7 @@ function stderrOf(err: unknown): string {
 
 // Starts a container in the slot's engine, or restarts it when it exists but
 // stopped, so parallel workers and reruns share one set of running targets.
-function ensure(engine: Engine, name: string, args: string[]): void {
+export function ensure(engine: Engine, name: string, args: string[]): void {
   const target = targetContainer(engine);
   let state: string | undefined;
   try {
@@ -83,6 +83,22 @@ export function seedLogTargets(rate = 10_000): void {
       "sh",
       "-c",
       `while :; do echo extra-${i} $(date +%s); sleep 0.2; done`,
+    ]);
+  }
+}
+
+// A labelled two-service Compose project, so merged project logs have sources.
+export function seedComposeProject(): void {
+  for (const svc of ["web", "worker"]) {
+    ensure("docker", `live-shop-${svc}-1`, [
+      "--label",
+      "com.docker.compose.project=live-shop",
+      "--label",
+      `com.docker.compose.service=${svc}`,
+      IMAGE,
+      "sh",
+      "-c",
+      `i=0; while :; do i=$((i+1)); echo "INFO ${svc} handled job $i"; usleep 300000; done`,
     ]);
   }
 }

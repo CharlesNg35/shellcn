@@ -110,3 +110,108 @@ describe("LiveKeepAlive", () => {
     expect(log).toContain("unmount:c");
   });
 });
+
+describe("LiveKeepAlive with disposable items", () => {
+  it("keeps only the most recent hidden disposable items mounted", async () => {
+    const log: string[] = [];
+    const Item = defineComponent({
+      props: { id: { type: String, required: true } },
+      setup(props) {
+        onMounted(() => log.push(`mount:${props.id}`));
+        onUnmounted(() => log.push(`unmount:${props.id}`));
+        return () => h("p", props.id);
+      },
+    });
+    const keys = ref(["shell", "a", "b", "c"]);
+    const active = ref<string | null>("shell");
+    mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h(
+              LiveKeepAlive,
+              {
+                activeKey: active.value,
+                keys: keys.value,
+                disposable: (key: string) => key !== "shell",
+                maxDisposable: 1,
+              },
+              {
+                default: () =>
+                  active.value
+                    ? h(Item, { key: active.value, id: active.value })
+                    : null,
+              },
+            );
+        },
+      }),
+    );
+    for (const key of ["a", "b", "c", "b"]) {
+      active.value = key;
+      await nextTick();
+      await nextTick();
+    }
+    expect(log).toContain("unmount:a");
+    expect(log).not.toContain("unmount:shell");
+    expect(log.filter((e) => e === "mount:b")).toHaveLength(1);
+    expect(log.filter((e) => e.startsWith("unmount:c"))).toHaveLength(0);
+
+    active.value = "a";
+    await nextTick();
+    expect(log.filter((e) => e === "mount:a")).toHaveLength(2);
+  });
+
+  it("never unmounts items with client state and warns once over budget", async () => {
+    const log: string[] = [];
+    const Item = defineComponent({
+      props: { id: { type: String, required: true } },
+      setup(props) {
+        onMounted(() => log.push(`mount:${props.id}`));
+        onUnmounted(() => log.push(`unmount:${props.id}`));
+        return () => h("p", props.id);
+      },
+    });
+    const keys = ref(["t1", "t2", "t3", "t4", "t5"]);
+    const active = ref<string | null>("t1");
+    const limits: number[] = [];
+    mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h(
+              LiveKeepAlive,
+              {
+                activeKey: active.value,
+                keys: keys.value,
+                maxStateful: 2,
+                onLimit: (count: number) => limits.push(count),
+              },
+              {
+                default: () =>
+                  active.value
+                    ? h(Item, { key: active.value, id: active.value })
+                    : null,
+              },
+            );
+        },
+      }),
+    );
+    const show = async (key: string) => {
+      active.value = key;
+      await nextTick();
+      await nextTick();
+    };
+    for (const key of ["t2", "t3", "t4", "t5", "t1", "t2"]) await show(key);
+    expect(log.some((e) => e.startsWith("unmount:"))).toBe(false);
+    expect(limits).toEqual([3]);
+
+    keys.value = ["t1", "t2"];
+    await nextTick();
+    await show("t1");
+    for (const key of ["t3", "t4"]) {
+      keys.value = [...keys.value, key];
+      await show(key);
+    }
+    expect(limits).toEqual([3, 3]);
+  });
+});

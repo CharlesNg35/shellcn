@@ -102,24 +102,30 @@ export async function pasteIntoTerminal(
   bytes: number,
   lineLength = 0,
 ): Promise<void> {
+  const text =
+    lineLength > 0
+      ? ("x".repeat(lineLength - 1) + "\n").repeat(bytes / lineLength)
+      : "x".repeat(bytes);
+  await pasteTextIntoTerminal(page, text);
+}
+
+// pasteTextIntoTerminal pastes as the clipboard does, so a terminal in
+// bracketed paste mode receives it marked as a paste.
+export async function pasteTextIntoTerminal(
+  page: Page,
+  text: string,
+): Promise<void> {
   await terminal(page)
     .locator("textarea.xterm-helper-textarea")
-    .evaluate(
-      (input, { bytes, lineLength }) => {
-        const text =
-          lineLength > 0
-            ? ("x".repeat(lineLength - 1) + "\n").repeat(bytes / lineLength)
-            : "x".repeat(bytes);
-        const data = new DataTransfer();
-        data.setData("text/plain", text);
-        input.dispatchEvent(
-          new ClipboardEvent("paste", {
-            clipboardData: data,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      },
-      { bytes, lineLength },
-    );
+    .evaluate((input, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      input.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, text);
 }

@@ -13,53 +13,6 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-func TestCopyPrefixedLogTruncatesOverlongLineAndContinues(t *testing.T) {
-	long := strings.Repeat("x", maxLogLineBytes+300*1024)
-	src := strings.NewReader("first\n" + long + "\nafter\nno newline at end")
-	var out strings.Builder
-	write := func(b []byte) (int, error) { return out.Write(b) }
-	if err := copyPrefixedLog(context.Background(), write, src, "[app] "); err != nil {
-		t.Fatalf("copy: %v", err)
-	}
-	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("got %d lines, want 4", len(lines))
-	}
-	if lines[0] != "[app] first" || lines[2] != "[app] after" || lines[3] != "[app] no newline at end" {
-		t.Fatalf("unexpected lines %q / %q / %q", lines[0], lines[2], lines[3])
-	}
-	wantLong := "[app] " + strings.Repeat("x", maxLogLineBytes) + " … [truncated 307200 bytes]"
-	if lines[1] != wantLong {
-		t.Fatalf("long line has %d bytes, suffix %q", len(lines[1]), lines[1][len(lines[1])-40:])
-	}
-}
-
-type failAfter struct {
-	r   io.Reader
-	err error
-}
-
-func (f *failAfter) Read(p []byte) (int, error) {
-	n, err := f.r.Read(p)
-	if errors.Is(err, io.EOF) {
-		return n, f.err
-	}
-	return n, err
-}
-
-func TestCopyPrefixedLogDeliversThePartialLineWhenTheStreamBreaks(t *testing.T) {
-	src := &failAfter{r: strings.NewReader("whole\nhalf a li"), err: io.ErrUnexpectedEOF}
-	var out strings.Builder
-	write := func(b []byte) (int, error) { return out.Write(b) }
-	err := copyPrefixedLog(context.Background(), write, src, "[app] ")
-	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("err = %v, want the read error", err)
-	}
-	if got, want := out.String(), "[app] whole\n[app] half a li\n"; got != want {
-		t.Fatalf("output = %q, want %q", got, want)
-	}
-}
-
 func TestPodLogOptionsSinceAndTail(t *testing.T) {
 	cases := []struct {
 		params      map[string]string

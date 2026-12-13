@@ -107,7 +107,7 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 func presentedHostKey(ctx context.Context, dialer plugin.NetTransport, addr string, algorithms []string) (ssh.PublicKey, error) {
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: could not reach %s: %v", plugin.ErrUnavailable, addr, err)
+		return nil, fmt.Errorf("%w: could not reach %s: %w", plugin.ErrUnavailable, addr, err)
 	}
 	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {

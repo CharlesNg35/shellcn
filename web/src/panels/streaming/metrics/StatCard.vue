@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { opsStatTile } from "@/primevue/preset";
+import { cn } from "@/utils/cn";
 import { formatMetric } from "./units";
 
 const props = defineProps<{
@@ -9,22 +11,26 @@ const props = defineProps<{
 }>();
 
 const display = computed(() => formatMetric(props.value, props.unit));
+const gap = computed(() =>
+  display.value.unit && display.value.unit !== "%" ? "\u00a0" : "",
+);
 </script>
 
 <template>
-  <div
-    class="rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-800 dark:bg-surface-900"
-  >
+  <div :class="cn(opsStatTile, 'flex min-w-0 flex-col gap-1 px-4 py-3')">
     <p
-      class="text-xs tracking-wide text-surface-500 uppercase dark:text-surface-400"
+      class="truncate text-xs font-medium tracking-wide text-muted-color uppercase"
+      :title="label"
     >
       {{ label }}
     </p>
-    <p class="mt-1 text-2xl font-semibold text-surface-900 dark:text-surface-0">
+    <p
+      class="truncate text-2xl font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+    >
       <template v-if="display.value === '—'">—</template>
-      <template v-else>
-        {{ display.value }}
-        <span
+      <template v-else
+        >{{ display.value }}{{ gap
+        }}<span
           v-if="display.unit"
           class="text-base font-normal text-muted-color"
           >{{ display.unit }}</span

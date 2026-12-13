@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, type VueWrapper } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import DetailView from "./DetailView.vue";
 
 class FakeResizeObserver {
@@ -17,6 +18,7 @@ describe("DetailView", () => {
     // down (which would throw "HTMLElement is not defined").
     vi.useFakeTimers();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    setActivePinia(createPinia());
   });
 
   afterEach(() => {

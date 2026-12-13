@@ -786,6 +786,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}()
 	}
 	out, flushOut := s.streamOutput(res, conn)
+	out = s.withMetricsHistory(res, handle, out)
 	client := pending.Attach(&wsClientStream{Conn: out, ctx: streamCtx})
 	if s.streamKind(res) == plugin.StreamLogs {
 		client = plugin.GuardLogStream(client)
@@ -879,15 +880,16 @@ func (s *Server) streamKeepAlivePolicy(res resolved) streamKeepAlivePolicy {
 }
 
 func (s *Server) streamKind(res resolved) plugin.StreamKind {
+	stream, _ := s.stream(res)
+	return stream.Kind
+}
+
+func (s *Server) stream(res resolved) (plugin.Stream, bool) {
 	m, ok := s.deps.Plugins.Manifest(res.conn.Protocol)
 	if !ok {
-		return ""
+		return plugin.Stream{}, false
 	}
-	stream, ok := m.StreamByRoute(res.route.ID)
-	if !ok {
-		return ""
-	}
-	return stream.Kind
+	return m.StreamByRoute(res.route.ID)
 }
 
 func streamKindHasContinuousClientReader(kind plugin.StreamKind) bool {
