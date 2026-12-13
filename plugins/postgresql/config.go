@@ -167,7 +167,7 @@ func poolConfig(opts options, netTransport plugin.NetTransport) (*pgxpool.Config
 	u.RawQuery = q.Encode()
 	pc, err := pgxpool.ParseConfig(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid PostgreSQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid PostgreSQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	pc.ConnConfig.DialFunc = netTransport.DialContext
 	tlsConfig, err := plugin.TLSSettings{

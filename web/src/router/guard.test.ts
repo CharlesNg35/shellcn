@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
+import { isNavigationFailure, NavigationFailureType } from "vue-router";
 import router from "./index";
 import { decodeRedirectTarget } from "./redirect";
 
@@ -30,6 +31,22 @@ describe("router auth guard", () => {
     expect(decodeRedirectTarget(router.currentRoute.value.query.redirect)).toBe(
       "/settings",
     );
+  });
+
+  it("keeps a visitor off the login page when the session check never reached the server", async () => {
+    vi.useFakeTimers();
+    installFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const before = router.currentRoute.value.fullPath;
+    const nav = router.push("/settings");
+    await vi.runAllTimersAsync();
+    const failure = await nav;
+    vi.useRealTimers();
+    expect(isNavigationFailure(failure, NavigationFailureType.aborted)).toBe(
+      true,
+    );
+    expect(router.currentRoute.value.fullPath).toBe(before);
   });
 
   it("lets an authenticated visitor reach a protected route", async () => {

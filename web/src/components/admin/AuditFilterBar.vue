@@ -125,6 +125,7 @@ watch(
         option-label="label"
         option-value="value"
         placeholder="Result"
+        aria-label="Result"
         show-clear
         size="small"
         class="min-w-0 sm:w-32"
@@ -136,6 +137,7 @@ watch(
         option-label="label"
         option-value="value"
         placeholder="Risk"
+        aria-label="Risk"
         show-clear
         size="small"
         class="min-w-0 sm:w-36"

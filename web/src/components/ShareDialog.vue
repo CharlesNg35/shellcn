@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import AutoComplete from "primevue/autocomplete";
@@ -20,6 +20,9 @@ import {
   type ShareGrant,
   type UserSummary,
 } from "../types/projection";
+
+const subjectLabelId = useId();
+const accessLabelId = useId();
 
 const props = defineProps<{
   visible: boolean;
@@ -166,11 +169,15 @@ async function revoke(grant: ShareGrant): Promise<void> {
       <!-- Add a subject -->
       <div class="flex items-end gap-2">
         <div class="min-w-0 flex-1">
-          <label class="mb-1 block text-xs font-medium text-muted-color">
+          <label
+            :id="subjectLabelId"
+            class="mb-1 block text-xs font-medium text-muted-color"
+          >
             {{ auth.isAdmin ? "User" : "Email" }}
           </label>
           <AutoComplete
             v-if="auth.isAdmin"
+            :aria-labelledby="subjectLabelId"
             :model-value="subject"
             :suggestions="subjectChoices"
             option-label="label"
@@ -182,6 +189,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
           />
           <InputText
             v-else
+            :aria-labelledby="subjectLabelId"
             :model-value="email"
             type="email"
             placeholder="person@example.com"
@@ -191,10 +199,14 @@ async function revoke(grant: ShareGrant): Promise<void> {
           />
         </div>
         <div v-if="allowManage" class="w-36">
-          <label class="mb-1 block text-xs font-medium text-muted-color">
+          <label
+            :id="accessLabelId"
+            class="mb-1 block text-xs font-medium text-muted-color"
+          >
             Access
           </label>
           <Select
+            :aria-labelledby="accessLabelId"
             :model-value="access"
             :options="accessChoices"
             option-label="label"

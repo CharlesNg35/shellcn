@@ -291,7 +291,7 @@ func redialFailed(what string, err error) error {
 	if errors.As(err, &mismatch) {
 		return mismatch
 	}
-	return fmt.Errorf("%w: %s: %v", plugin.ErrUnavailable, what, err)
+	return fmt.Errorf("%w: %s: %v", plugin.ErrUnavailable, what, err) //nolint:errorlint // redialFailed: a failed redial is unavailable whatever the dial failed with
 }
 
 // replacePrimary redials a dropped primary connection once, however many

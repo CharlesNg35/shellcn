@@ -21,8 +21,8 @@ const emit = defineEmits<{
 }>();
 
 const resultClass: Record<string, string> = {
-  allowed: "text-emerald-600 dark:text-emerald-400",
-  denied: "text-amber-600 dark:text-amber-400",
+  allowed: "text-emerald-700 dark:text-emerald-400",
+  denied: "text-amber-700 dark:text-amber-400",
   error: "text-rose-600 dark:text-rose-300",
 };
 

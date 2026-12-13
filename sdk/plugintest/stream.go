@@ -98,7 +98,8 @@ func (c *StreamClient) Request(frame any) map[string]any {
 }
 
 // Close ends the stream the way a client disconnect does and waits for the
-// handler to return.
+// handler to return. Frames the test has not read by then are discarded, so a
+// handler still writing cannot block on a full queue.
 func (c *StreamClient) Close() {
 	if c.cancel == nil {
 		return
@@ -106,6 +107,12 @@ func (c *StreamClient) Close() {
 	_ = c.in.Close()
 	c.cancel()
 	c.cancel = nil
+	// Frames the test never read must not hold the handler on a full queue.
+	go func() {
+		for frame := range c.frames {
+			_ = frame
+		}
+	}()
 	c.err = <-c.done
 }
 

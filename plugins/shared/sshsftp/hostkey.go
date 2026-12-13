@@ -99,7 +99,7 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 		lastErr = err
 	}
 	if len(keys) == 0 {
-		return nil, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, lastErr)
+		return nil, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, lastErr) //nolint:errorlint // no family completing a handshake is unreachable whatever each probe failed with
 	}
 	return keys, nil
 }

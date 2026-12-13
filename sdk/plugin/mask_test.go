@@ -150,7 +150,7 @@ func TestIsSecretKey(t *testing.T) {
 		"encryptionKey", "privateKey", "private_key", "auth_key", "masterKey", "license_key", "STRIPE_KEY", "SSH_KEY",
 		// sessions, cookies, OTP
 		"session", "user_session", "auth_session", "browserSession", "session_id", "sessionid", "session_key", "session_token",
-		"session_data", "session_hash", "session_payload", "session_value", "PHPSESSID", "auth_cookie", "otp_seed", "otpSeed",
+		"session_data", "session_hash", "session_payload", "session_value", "session_blob", "session_state", "PHPSESSID", "auth_cookie", "otp_seed", "otpSeed",
 		// plurals of strong words
 		"secrets", "helm.secrets", "passwords", "db_passwords", "credentials", "private_keys", "privateKeys", "api_keys", "apiKeys", "apikeys",
 		"access_keys", "access_tokens", "accessTokens", "api_tokens", "apiTokens", "refresh_tokens", "cookies",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -19,6 +19,8 @@ import type {
   CredentialSummary,
   Field,
 } from "../types/projection";
+
+const kindLabelId = useId();
 
 const props = defineProps<{
   visible: boolean;
@@ -256,12 +258,14 @@ async function save(): Promise<void> {
 
         <div class="flex min-w-0 flex-col gap-1.5">
           <label
+            :id="kindLabelId"
             class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >
             Kind <span class="text-red-500">*</span>
           </label>
           <Select
             v-if="showKindSelect"
+            :aria-labelledby="kindLabelId"
             :model-value="kind"
             :options="kindOptions"
             option-label="label"

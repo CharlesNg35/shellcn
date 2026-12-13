@@ -92,7 +92,11 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 		}
 		expectAccessEnded(t, c, "the grantee's stream after the revoke")
 		expectStillOpen(t, owner, "the owner's stream")
-		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"}); ok {
+		// The recheck ends the streams first, then closes the sessions they lost.
+		if !waitUntil(t, 3*time.Second, func() bool {
+			_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"})
+			return !ok
+		}) {
 			t.Fatal("the grantee's upstream session outlived the revoked grant")
 		}
 		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); !ok {
@@ -113,7 +117,10 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 		}
 		expectAccessEnded(t, c, "a deactivated user's stream")
 		expectStillOpen(t, other, "another user's stream")
-		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op2"}); ok {
+		if !waitUntil(t, 3*time.Second, func() bool {
+			_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op2"})
+			return !ok
+		}) {
 			t.Fatal("a deactivated user's upstream session stayed open")
 		}
 	})
@@ -281,4 +288,60 @@ func TestATriggeredCheckFailsClosedWhenTheStoreCannotAnswer(t *testing.T) {
 		t.Fatalf("revoke: %d %s", r.Status, r.Body)
 	}
 	expectAccessEnded(t, c, "a revoked grantee's stream while the store fails")
+}
+
+// hangingUsers never answers lookups of one user while hung, and ignores the
+// caller's context, as a stuck connection to the database would.
+type hangingUsers struct {
+	store.UserStore
+	id      string
+	hung    atomic.Bool
+	release chan struct{}
+}
+
+func (h *hangingUsers) GetByID(ctx context.Context, id string) (models.User, error) {
+	if h.hung.Load() && id == h.id {
+		<-h.release
+	}
+	return h.UserStore.GetByID(ctx, id)
+}
+
+func hangingHarness(t *testing.T, hungUser string, every time.Duration) (*harness, *hangingUsers) {
+	t.Helper()
+	var users *hangingUsers
+	h := newHarness(t, func(d *server.Deps) {
+		d.LiveRecheckInterval = every
+		d.LiveRecheckTimeout = 90 * time.Millisecond
+		users = &hangingUsers{UserStore: d.Store.Users, id: hungUser, release: make(chan struct{})}
+		d.Store.Users = users
+	})
+	t.Cleanup(func() { close(users.release) })
+	return h, users
+}
+
+func TestAHangingStoreReadDoesNotStallOtherUsersRevocations(t *testing.T) {
+	h, users := hangingHarness(t, "op", 40*time.Millisecond)
+	id := grantView(t, h, "c-op", "viewer")
+	hung := openSink(t, h, "op", "c-op")
+	revoked := openSink(t, h, "viewer", "c-op")
+	expectStillOpen(t, revoked, "the grantee's stream before the revoke")
+	users.hung.Store(true)
+	// Revoked straight in the store: only the periodic sweep can see it.
+	if err := h.store.Grants.Delete(context.Background(), id); err != nil {
+		t.Fatalf("delete grant: %v", err)
+	}
+	expectAccessEnded(t, revoked, "a revoked grantee's stream while another user's read hangs")
+	expectAccessEnded(t, hung, "a stream whose access could not be read for five sweeps")
+}
+
+func TestATriggeredCheckEndsWhenTheStoreHangs(t *testing.T) {
+	h, users := hangingHarness(t, "viewer", time.Hour)
+	id := grantView(t, h, "c-op", "viewer")
+	c := openSink(t, h, "viewer", "c-op")
+	expectStillOpen(t, c, "the grantee's stream before the revoke")
+	users.hung.Store(true)
+	if r := h.do(t, http.MethodDelete, "/api/connections/c-op/grants/"+id, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, c, "a revoked grantee's stream while its user's read hangs")
 }

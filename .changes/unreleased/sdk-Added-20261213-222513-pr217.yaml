@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`plugintest.StreamClient.Close` never hangs on unread frames.** Frames the test has not read when it calls `Close` are discarded while the handler finishes, so a handler that keeps writing (a log follower, a large result) no longer blocks `Close` on a full queue.'
+time: 2026-12-13T22:25:13.000000000Z

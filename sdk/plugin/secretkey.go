@@ -22,7 +22,7 @@ import (
 //     or, written env-style in capitals, in any _KEY but a public, primary or
 //     foreign one;
 //   - it is a session name: session, a session id, key, token, data, hash,
-//     payload or value, sessid (PHPSESSID); or an OTP seed.
+//     payload, value, blob or state, sessid (PHPSESSID); or an OTP seed.
 //
 // The plural of a strong word counts too (secrets, passwords, privateKeys,
 // api_tokens). Names that only look similar stay readable: public_key,
@@ -58,7 +58,7 @@ func IsSecretKey(name string) bool {
 	}
 	if len(words) >= 2 && words[len(words)-2] == "session" {
 		switch last {
-		case "id", "key", "token", "data", "hash", "payload", "value":
+		case "id", "key", "token", "data", "hash", "payload", "value", "blob", "state":
 			return true
 		}
 	}

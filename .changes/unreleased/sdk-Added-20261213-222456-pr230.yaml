@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Bind keeps the decode cause.** `rc.Bind`, `rc.ValidateSchema` and hidden-field stripping wrap the JSON or validation error with `%w` under `ErrInvalidInput`, so `errors.As` reaches a `*json.SyntaxError` or `validator.ValidationErrors`; the status and text are unchanged.'
+time: 2026-12-13T22:24:56.000000000Z

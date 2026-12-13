@@ -6,6 +6,7 @@ import InputText from "primevue/inputtext";
 import Button from "primevue/button";
 import Tag from "primevue/tag";
 import { installFetch } from "../test/fetchMock";
+import { comboboxesNamedByValue } from "../test/accname";
 import { useConnectionsStore } from "../stores/connections";
 import { useAuthStore } from "../stores/auth";
 import { Role } from "../constants/roles";
@@ -321,6 +322,77 @@ describe("ConnectionFormDialog", () => {
     expect(posted).toMatchObject({
       config: { read_only: true },
     });
+  });
+
+  it("names every picker in the form by its label, not its value", async () => {
+    const rich: PluginProjection = {
+      ...projection,
+      config: {
+        groups: [
+          {
+            name: "Basic",
+            fields: [
+              {
+                key: "auth",
+                label: "Authentication",
+                type: "select",
+                options: [{ value: "password", label: "Password" }],
+              },
+              {
+                key: "tags",
+                label: "Tags",
+                type: "multiselect",
+                options: [{ value: "a", label: "A" }],
+              },
+              {
+                key: "key",
+                label: "Private key",
+                type: "credential_ref",
+                credential: { kind: "ssh_key" },
+              },
+            ],
+          },
+        ],
+      },
+      supportedTransports: ["direct", "agent"],
+      recording: [
+        {
+          class: "terminal",
+          formats: ["asciicast_v2"],
+          authoritative: true,
+          inputCapture: false,
+        },
+      ],
+    };
+    installFetch((url) => {
+      if (url.endsWith("/api/plugins/tester")) return { body: rich };
+      return { body: [] };
+    });
+    useConnectionsStore().plugins = [
+      {
+        name: "tester",
+        title: "Tester",
+        icon: { type: "lucide", value: "box" },
+        category: projection.category,
+      },
+    ];
+
+    const wrapper = mount(ConnectionFormDialog, {
+      props: { visible: true },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await wrapper
+      .findComponent(ProtocolPicker)
+      .vm.$emit("update:modelValue", "tester");
+    await flushPromises();
+
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(
+      dialog.querySelectorAll('[role="combobox"]').length,
+    ).toBeGreaterThanOrEqual(5);
+    expect(comboboxesNamedByValue(dialog)).toEqual([]);
+    wrapper.unmount();
   });
 
   it("shows recording options only for plugins that declare support", async () => {

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
@@ -156,4 +157,78 @@ func mustDecode(t *testing.T, body []byte, dst any) {
 	if err := json.Unmarshal(body, dst); err != nil {
 		t.Fatalf("decode %q: %v", body, err)
 	}
+}
+
+func hangingServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(func() {
+		close(release)
+		srv.Close()
+	})
+	return srv
+}
+
+func assertMarketTimeout(t *testing.T, resp apiResp) {
+	t.Helper()
+	if resp.Status != http.StatusGatewayTimeout {
+		t.Fatalf("want 504, got %d %s", resp.Status, resp.Body)
+	}
+	var env struct {
+		Error string `json:"error"`
+		Cause string `json:"cause"`
+	}
+	mustDecode(t, resp.Body, &env)
+	if env.Error != "Plugin market timed out — try again" || env.Cause != "timeout" {
+		t.Fatalf("timeout must be explained to the admin, got %+v", env)
+	}
+	if strings.Contains(string(resp.Body), "127.0.0.1") {
+		t.Fatalf("the mirror address must not reach the client: %s", resp.Body)
+	}
+}
+
+func impatientMarket(t *testing.T, indexURL string) *harness {
+	t.Helper()
+	pluginsDir := t.TempDir()
+	mgr := extplugin.NewManager(pluginsDir)
+	t.Cleanup(mgr.Close)
+	return newHarness(t, func(d *server.Deps) {
+		d.ExtPlugins = mgr
+		d.PluginsDir = pluginsDir
+		d.Market = pluginmarket.New([]string{indexURL}, pluginmarket.WithRequestTimeout(200*time.Millisecond))
+	})
+}
+
+func TestMarketIndexTimeoutIsExplained(t *testing.T) {
+	h := impatientMarket(t, hangingServer(t).URL)
+	assertMarketTimeout(t, h.do(t, http.MethodGet, "/api/admin/market", "admin", nil))
+}
+
+func TestMarketDownloadTimeoutIsExplained(t *testing.T) {
+	assets := hangingServer(t)
+	idx := pluginmarket.Index{
+		SchemaVersion: 1,
+		Plugins: []pluginmarket.Entry{{
+			Name: "demo", Repo: "github.com/acme/demo",
+			Versions: []pluginmarket.Version{{
+				Version: "0.9.0", APIVersion: 2, ProtocolVersion: grpcplugin.ProtocolVersion,
+				Assets: map[string]pluginmarket.Asset{
+					runtime.GOOS + "/" + runtime.GOARCH: {SHA256: strings.Repeat("0", 64), URLs: []string{assets.URL + "/demo"}},
+				},
+			}},
+		}},
+	}
+	index := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(idx)
+	}))
+	t.Cleanup(index.Close)
+
+	h := impatientMarket(t, index.URL)
+	assertMarketTimeout(t, h.do(t, http.MethodPost, "/api/admin/market/demo/install", "admin", nil))
 }
