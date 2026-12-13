@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/config"
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/livelease"
+	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
 	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/internal/policy"
@@ -123,6 +125,7 @@ type Server struct {
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
 	exports      *exportJobs
+	proxyAudit   *proxyAudit
 	health       sync.Map
 	shuttingDown atomic.Bool
 	live         liveStreams
@@ -131,9 +134,13 @@ type Server struct {
 }
 
 // BeginShutdown marks the server as going away, so streams that end while the
-// process stops tell browsers to reconnect rather than reporting a failure.
-// Register it with http.Server.RegisterOnShutdown.
-func (s *Server) BeginShutdown() { s.shuttingDown.Store(true) }
+// process stops tell browsers to reconnect rather than reporting a failure,
+// and writes the pending proxy audit summaries. Register it with
+// http.Server.RegisterOnShutdown.
+func (s *Server) BeginShutdown() {
+	s.shuttingDown.Store(true)
+	s.proxyAudit.flushAll()
+}
 
 // New builds the server and its routes.
 func New(d Deps) *Server {
@@ -146,6 +153,10 @@ func New(d Deps) *Server {
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
 	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs()}
+
+	s.proxyAudit = newProxyAudit(proxyAuditWindow, func(ctx context.Context, res resolved, params map[string]string) {
+		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
+	})
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {

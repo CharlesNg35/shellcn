@@ -218,7 +218,7 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		rp = rp.WithContext(webproxy.WithPrefixMarker(rp.Context(), c.Value))
 	}
 	webproxy.StripGatewayCookies(rp.Header)
-	s.auditEvent(ctx, res, models.AuditAllowed, nil)
+	s.proxyAudit.request(ctx, res, r.Method, rp.URL.Path)
 	proxier.ServeHTTPProxy(w, rp)
 }
 
