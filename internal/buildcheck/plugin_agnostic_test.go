@@ -14,21 +14,31 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// allowedMention is an identifier a manifest declares, or one ShellCN owns,
-// that happens to equal a plugin name.
+// allowedMention is one source line, matched exactly after trimming, whose
+// plugin name is an identifier a manifest declares or one ShellCN owns. It is
+// keyed by line so a real special case added to the same file still fails.
 type allowedMention struct {
-	file, name, reason string
+	file, line, reason string
 }
 
 var allowedMentions = []allowedMention{
-	{"web/src/codemirror.ts", "postgresql", "SQL dialect a query editor declares as its language"},
-	{"web/src/codemirror.ts", "mysql", "SQL dialect a query editor declares as its language"},
-	{"web/src/codemirror.ts", "docker", "alias of the dockerfile editor language"},
-	{"web/src/panels/query/formatQuery.ts", "postgresql", "SQL dialect name passed to the formatter"},
-	{"web/src/panels/query/formatQuery.ts", "mysql", "SQL dialect name passed to the formatter"},
-	{"web/src/panels/document/documentText.ts", "postgresql", "SQL language a document editor declares"},
-	{"web/src/panels/document/documentText.ts", "mysql", "SQL language a document editor declares"},
-	{"internal/store/db.go", "mysql", "ShellCN's own store driver, not the plugin"},
+	{"internal/store/db.go", `DriverMySQL    Driver = "mysql"`, "ShellCN's own store driver, not the plugin"},
+	{"internal/store/db.go", "return mysql.Open(cfg.DSN), nil", "ShellCN's own store driver, not the plugin"},
+	{"web/src/codemirror.ts", "MySQL,", "CodeMirror's SQL dialect import"},
+	{"web/src/codemirror.ts", "PostgreSQL,", "CodeMirror's SQL dialect import"},
+	{"web/src/codemirror.ts", "postgres: PostgreSQL,", "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", "postgresql: PostgreSQL,", "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", "mysql: MySQL,", "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", `case "postgresql":`, "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", `case "mysql":`, "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", `case "docker":`, "alias of the dockerfile editor language"},
+	{"web/src/codemirror.ts", `"postgresql",`, "SQL dialect a query editor declares as its language"},
+	{"web/src/codemirror.ts", `"mysql",`, "SQL dialect a query editor declares as its language"},
+	{"web/src/panels/document/documentText.ts", `"postgresql",`, "SQL language a document editor declares"},
+	{"web/src/panels/document/documentText.ts", `"mysql",`, "SQL language a document editor declares"},
+	{"web/src/panels/query/formatQuery.ts", `postgres: "postgresql",`, "SQL dialect name passed to the formatter"},
+	{"web/src/panels/query/formatQuery.ts", `postgresql: "postgresql",`, "SQL dialect name passed to the formatter"},
+	{"web/src/panels/query/formatQuery.ts", `mysql: "mysql",`, "SQL dialect name passed to the formatter"},
 }
 
 type registrar struct{ names []string }
@@ -70,8 +80,9 @@ func TestCoreAndFrontendArePluginAgnostic(t *testing.T) {
 			}
 			rel, _ := filepath.Rel(root, path)
 			rel = filepath.ToSlash(rel)
+			lines := strings.Split(string(src), "\n")
 			for _, m := range pluginMentions(path, src, reg.names) {
-				if a, ok := allowed(rel, m.name); ok {
+				if a, ok := allowed(rel, strings.TrimSpace(lines[m.line-1])); ok {
 					used[a] = true
 					continue
 				}
@@ -86,7 +97,7 @@ func TestCoreAndFrontendArePluginAgnostic(t *testing.T) {
 	}
 	for _, a := range allowedMentions {
 		if !used[a] {
-			t.Errorf("allowlist entry %s %q is no longer needed; remove it", a.file, a.name)
+			t.Errorf("allowlist entry %s %q matches no line any more; remove or update it", a.file, a.line)
 		}
 	}
 }
@@ -108,9 +119,9 @@ func scannedFile(path string) bool {
 	return false
 }
 
-func allowed(file, name string) (allowedMention, bool) {
+func allowed(file, line string) (allowedMention, bool) {
 	for _, a := range allowedMentions {
-		if a.file == file && a.name == name {
+		if a.file == file && a.line == line {
 			return a, true
 		}
 	}
@@ -130,13 +141,24 @@ func pluginMentions(path string, src []byte, names []string) []mention {
 	for _, tok := range codeTokens(path, src) {
 		text := strings.ToLower(tok.text)
 		for _, name := range names {
-			if text == name || strings.HasPrefix(text, name+".") {
+			if text == name || scopedBy(text, name) {
 				out = append(out, mention{name: name, text: tok.text, line: tok.line})
 				break
 			}
 		}
 	}
 	return out
+}
+
+// scopedBy reports whether text is an identifier scoped by name, such as a
+// route ("docker.networks.list"), a key ("docker:x"), a path ("docker/ps") or
+// a compound ("docker-compose"). An underscore is not a scope: the SDK's
+// generic credential kinds are named ssh_private_key and ssh_password.
+func scopedBy(text, name string) bool {
+	if !strings.HasPrefix(text, name) || len(text) == len(name) {
+		return false
+	}
+	return strings.IndexByte(".:/-", text[len(name)]) >= 0
 }
 
 type codeToken struct {
@@ -174,53 +196,160 @@ func goTokens(src []byte) []codeToken {
 }
 
 // scriptTokens splits TypeScript (and a Vue SFC's script and template) into
-// identifiers and string literals, skipping // and /* */ comments and, in a
-// Vue file, <!-- --> comments.
+// identifiers and string literals, skipping // and /* */ comments, regex
+// literals and, in a Vue file, <!-- --> comments. The expressions inside a
+// template literal's ${} are lexed as code.
 func scriptTokens(src []byte, vue bool) []codeToken {
-	s := string(src)
-	line := 1
-	var out []codeToken
-	for i := 0; i < len(s); {
-		c := s[i]
+	l := &scriptLexer{s: string(src), line: 1, vue: vue}
+	l.code(false)
+	return l.out
+}
+
+type scriptLexer struct {
+	s    string
+	i    int
+	line int
+	vue  bool
+	out  []codeToken
+	// prev is the last significant byte, which tells a regex literal from a
+	// division.
+	prev byte
+}
+
+// code lexes until the end of input or, inside a template expression, the
+// closing brace that matches its ${.
+func (l *scriptLexer) code(inTemplate bool) {
+	depth := 0
+	for l.i < len(l.s) {
+		c := l.s[l.i]
+		rest := l.s[l.i:]
 		switch {
 		case c == '\n':
-			line++
-			i++
-		case strings.HasPrefix(s[i:], "//") && (i == 0 || s[i-1] != ':'):
-			end := strings.IndexByte(s[i:], '\n')
+			l.line++
+			l.i++
+		case c == ' ' || c == '\t' || c == '\r':
+			l.i++
+		case strings.HasPrefix(rest, "//") && (l.i == 0 || l.s[l.i-1] != ':'):
+			end := strings.IndexByte(rest, '\n')
 			if end < 0 {
-				return out
+				l.i = len(l.s)
+				return
 			}
-			i += end
-		case strings.HasPrefix(s[i:], "/*"):
-			i = skipTo(s, i+2, "*/", &line)
-		case vue && strings.HasPrefix(s[i:], "<!--"):
-			i = skipTo(s, i+4, "-->", &line)
-		case c == '"' || c == '\'' || c == '`':
-			start, startLine := i+1, line
-			i++
-			for i < len(s) && s[i] != c {
-				switch s[i] {
-				case '\\':
-					i++
-				case '\n':
-					line++
-				}
-				i++
-			}
-			out = append(out, codeToken{text: s[start:min(i, len(s))], line: startLine})
-			i++
+			l.i += end
+		case strings.HasPrefix(rest, "/*"):
+			l.i = skipTo(l.s, l.i+2, "*/", &l.line)
+		case l.vue && strings.HasPrefix(rest, "<!--"):
+			l.i = skipTo(l.s, l.i+4, "-->", &l.line)
+		case c == '/' && l.regexAllowed():
+			l.regex()
+		case c == '"' || c == '\'':
+			l.quoted(c)
+		case c == '`':
+			l.template()
 		case isWordByte(c):
-			start := i
-			for i < len(s) && isWordByte(s[i]) {
-				i++
+			start := l.i
+			for l.i < len(l.s) && isWordByte(l.s[l.i]) {
+				l.i++
 			}
-			out = append(out, codeToken{text: s[start:i], line: line})
+			l.out = append(l.out, codeToken{text: l.s[start:l.i], line: l.line})
+			l.prev = 'a'
 		default:
-			i++
+			if inTemplate {
+				switch c {
+				case '{':
+					depth++
+				case '}':
+					if depth == 0 {
+						l.i++
+						return
+					}
+					depth--
+				}
+			}
+			l.prev = c
+			l.i++
 		}
 	}
-	return out
+}
+
+// regexAllowed reports whether a slash here starts a regex literal: after an
+// operator or an opening bracket, never after a value.
+func (l *scriptLexer) regexAllowed() bool {
+	return l.prev == 0 || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", l.prev) >= 0
+}
+
+func (l *scriptLexer) regex() {
+	l.i++
+	inClass := false
+	for l.i < len(l.s) && l.s[l.i] != '\n' {
+		c := l.s[l.i]
+		switch {
+		case c == '\\':
+			l.i++
+		case c == '[':
+			inClass = true
+		case c == ']':
+			inClass = false
+		case c == '/' && !inClass:
+			l.i++
+			for l.i < len(l.s) && isWordByte(l.s[l.i]) {
+				l.i++
+			}
+			l.prev = 'a'
+			return
+		}
+		l.i++
+	}
+	l.prev = 'a'
+}
+
+func (l *scriptLexer) quoted(q byte) {
+	start, startLine := l.i+1, l.line
+	l.i++
+	for l.i < len(l.s) && l.s[l.i] != q {
+		switch l.s[l.i] {
+		case '\\':
+			l.i++
+		case '\n':
+			l.line++
+		}
+		l.i++
+	}
+	l.out = append(l.out, codeToken{text: l.s[start:min(l.i, len(l.s))], line: startLine})
+	l.i++
+	l.prev = 'a'
+}
+
+// template emits each literal piece of a template string as its own token
+// and lexes every ${} expression as code.
+func (l *scriptLexer) template() {
+	l.i++
+	start, startLine := l.i, l.line
+	flush := func() {
+		if l.i > start {
+			l.out = append(l.out, codeToken{text: l.s[start:min(l.i, len(l.s))], line: startLine})
+		}
+	}
+	for l.i < len(l.s) && l.s[l.i] != '`' {
+		switch {
+		case l.s[l.i] == '\\':
+			l.i += 2
+			continue
+		case l.s[l.i] == '\n':
+			l.line++
+		case strings.HasPrefix(l.s[l.i:], "${"):
+			flush()
+			l.i += 2
+			l.prev = '{'
+			l.code(true)
+			start, startLine = l.i, l.line
+			continue
+		}
+		l.i++
+	}
+	flush()
+	l.i++
+	l.prev = 'a'
 }
 
 func skipTo(s string, from int, end string, line *int) int {
@@ -246,5 +375,33 @@ func TestPluginMentionsSkipCommentsAndFindLiterals(t *testing.T) {
 	vue := "<template><!-- docker --><div /></template>"
 	if got := pluginMentions("x.vue", []byte(vue), names); len(got) != 0 {
 		t.Fatalf("a Vue comment was scanned: %+v", got)
+	}
+}
+
+func TestPluginMentionsSeeTemplateExpressionsScopesAndRegexes(t *testing.T) {
+	names := []string{"docker", "ssh"}
+	cases := map[string]string{
+		"template expression": "const a = `id-${p === 'docker' ? 1 : 2}`;",
+		"nested template":     "const a = `x${`y${'docker'}`}`;",
+		"colon scope":         "const k = 'docker:containers';",
+		"slash scope":         "const k = 'docker/ps';",
+		"dash scope":          "const k = 'docker-compose';",
+		"regex with slashes":  "const r = /a\\/\\//; if (p === 'docker') {}",
+		"regex class slash":   "const r = /[/]x/g; if (p === 'docker') {}",
+	}
+	for name, src := range cases {
+		if got := pluginMentions("x.ts", []byte(src), names); len(got) != 1 || got[0].name != "docker" {
+			t.Errorf("%s: mentions = %+v, want one docker", name, got)
+		}
+	}
+	clean := map[string]string{
+		"division":           "const a = b / 2; const c = d / 3; // docker",
+		"underscore kind":    "const k = 'ssh_private_key';",
+		"template text only": "const a = `see the ${n} items`;",
+	}
+	for name, src := range clean {
+		if got := pluginMentions("x.ts", []byte(src), names); len(got) != 0 {
+			t.Errorf("%s: mentions = %+v, want none", name, got)
+		}
 	}
 }
