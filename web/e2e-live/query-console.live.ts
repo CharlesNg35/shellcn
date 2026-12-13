@@ -412,4 +412,56 @@ test.describe("MongoDB shell", () => {
     await expect(pane).not.toContainText("invalid input:");
     await snap(page, "mongo-shell");
   });
+
+  // Regression: a deeply nested literal once overflowed the server's stack
+  // and took the whole process down. The connection is read-only (the
+  // default), so any user with access could do it.
+  test("refuses deep nesting, oversized messages and server-side JS without falling over", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await openConsole(
+      page,
+      mongoName,
+      ["Databases", "shop"],
+      "Console",
+      "MongoDB shell editor",
+    );
+    const pane = main(page).locator('[data-test="query-error-pane"]');
+    // A multi-megabyte line wraps far past the viewport, so the editor is
+    // focused rather than clicked.
+    const replace = async (text: string) => {
+      await editor(page, "MongoDB shell editor").focus();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText(text);
+    };
+    const alive = async () => {
+      await replace("db.edge_types.countDocuments({})");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      // countDocuments answers with the command's n and ok fields.
+      await expect(grid(page).locator("tbody tr")).toHaveCount(2);
+      await expect(pane).toBeHidden();
+    };
+
+    await replace(`db.x.find({ a: ${"[".repeat(2_000_000)} })`);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(pane).toContainText("nest deeper than 100 levels", {
+      timeout: 60_000,
+    });
+    await alive();
+
+    await replace('db.edge_types.find({ $where: "sleep(100) || true" })');
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(pane).toContainText("server-side JavaScript");
+
+    await replace(`db.x.find({ a: "${"x".repeat(5 * 1024 * 1024)}" })`);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(pane).toContainText("connection to the database was lost", {
+      timeout: 60_000,
+    });
+    const reconnect = main(page).getByRole("button", { name: "Reconnect" });
+    if (await reconnect.isVisible()) await reconnect.click();
+    await expect(runButton(page, "Run")).toBeEnabled({ timeout: 30_000 });
+    await alive();
+  });
 });

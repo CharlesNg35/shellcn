@@ -554,8 +554,13 @@ well as raw Extended JSON command documents. The plugin translates each
 statement into the command document it runs. Arguments must be literals
 (relaxed JSON plus `ObjectId`, `ISODate`, `NumberLong`, `NumberInt`,
 `NumberDecimal`, `UUID`, `Timestamp` and `/regex/`), so nothing is evaluated.
-Read-only mode, confirmation and audit see the translated command. A `find`
-without `.limit()` returns 50 documents.
+Like mongosh, a plain number is sent as a double; `NumberInt` and `NumberLong`
+ask for integer types. Values nest at most 100 levels deep, in shell syntax and
+in Extended JSON alike, and an options argument cannot restate what the method
+sets itself (`multi`, `limit`, `pipeline`, ...). Read-only mode, confirmation and
+audit see the translated command; read-only mode also refuses server-side
+JavaScript (`$where`, `$function`, `$accumulator`). A `find` without `.limit()`
+returns 50 documents.
 
 *Query history and saved queries.* The core keeps each user's query-editor
 history and saved queries per connection (`/api/connections/{id}/query-history`
@@ -566,7 +571,10 @@ never logged and never audited; search decrypts and filters in memory, which the
 caps keep cheap (500 history entries per user and connection, oldest pruned on
 write; 500 saved queries; 256 KiB per query). Re-running the newest query of the
 same scope moves it up instead of adding a duplicate. The scope is an opaque key
-the editor chooses (for example the route and database) to filter history.
+the editor chooses (for example the route and database) to filter history. The
+list is paged in the store (`limit`, `before` cursor), and a search decrypts one
+batch at a time until the page is full. Deleting a connection deletes its history
+and saved queries.
 
 *Query console.* `QueryEditorConfig` adds three generic switches. `runAtCursor`
 lets the editor send the whole text plus a UTF-16 `cursor` offset; the server picks
@@ -744,6 +752,11 @@ WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
 
 Binding params into the ticket means a ticket minted for `exec into pod-A` can't be
 replayed against `pod-B`.
+
+Every stream caps a single incoming message at `server.stream_message_limit`
+(default 4 MiB). A larger message closes the stream with status 1009 (message
+too big) before a plugin sees it; the limit is per message, so terminal and file
+streams are unaffected by their total size.
 
 ### 7.5 Stream failures carry a meaningful reason
 
