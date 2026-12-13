@@ -2,7 +2,10 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -120,5 +123,67 @@ func TestLogStreamKeepsTheRestOfAnIdleFlushedLineFromPosingAsANotice(t *testing.
 	want := "foo\nforged after idle\nbar\n" + plugin.LogNoticeMark + "No pods found for deployment/web.\n"
 	if got.String() != want {
 		t.Fatalf("frames = %q, want %q", got.String(), want)
+	}
+}
+
+// A stream whose session fails to open for an internal reason closes with a
+// ref, and the audit row of that failure carries the same ref.
+func TestStreamOpenFailureAuditsItsRef(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-boom-raw", "boom.watch", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-boom-raw/x/boom.watch?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for {
+		if _, _, err = c.Read(ctx); err != nil {
+			break
+		}
+	}
+	var ce websocket.CloseError
+	if !errors.As(err, &ce) || ce.Code != websocket.StatusInternalError || strings.Contains(ce.Reason, "10.0.9.9") {
+		t.Fatalf("close = %v, want 1011 with a ref and no internal text", err)
+	}
+	ref := strings.TrimSuffix(strings.TrimPrefix(ce.Reason, "Internal Server Error (ref "), ")")
+	if ref == "" || ref == ce.Reason {
+		t.Fatalf("close reason %q carries no ref", ce.Reason)
+	}
+	if row := auditRowWithRef(t, h, "/api/admin/users/op/audit", "admin", "boom.watch", ref); !strings.Contains(row.Error, "10.0.9.9") {
+		t.Fatalf("the audit row with the ref lost the error: %s", row.raw)
+	}
+}
+
+type auditRow struct {
+	Error string
+	raw   []byte
+}
+
+// auditRowWithRef waits for the event's audit row carrying ref, as path shows it.
+func auditRowWithRef(t *testing.T, h *harness, path, user, event, ref string) auditRow {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp := h.do(t, http.MethodGet, path+"?event="+url.QueryEscape(event), user, nil)
+		var page struct {
+			Items []struct {
+				Params map[string]string `json:"params"`
+				Error  string            `json:"error"`
+			} `json:"items"`
+		}
+		if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &page) != nil {
+			t.Fatalf("%s as %s: %d %s", path, user, resp.Status, resp.Body)
+		}
+		for _, item := range page.Items {
+			if item.Params["ref"] == ref {
+				return auditRow{Error: item.Error, raw: resp.Body}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s as %s has no %s row with ref %s: %s", path, user, event, ref, resp.Body)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

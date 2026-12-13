@@ -295,11 +295,11 @@ func TestExternalPluginBoundary(t *testing.T) {
 				}
 			}
 			ref := strings.TrimSuffix(strings.TrimPrefix(ce.Reason, "Internal Server Error (ref "), ")")
-			own := crashAuditRow(t, h, "/api/audit/me", "op", ref)
+			own := auditRowWithRef(t, h, "/api/audit/me", "op", "boundary.crash", ref)
 			if own.Error != "" || strings.Contains(string(own.raw), "10.0.4.7") {
 				t.Fatalf("the user's own activity shows the internal error: %s", own.raw)
 			}
-			if admin := crashAuditRow(t, h, "/api/admin/users/op/audit", "admin", ref); !strings.Contains(admin.Error, "10.0.4.7") {
+			if admin := auditRowWithRef(t, h, "/api/admin/users/op/audit", "admin", "boundary.crash", ref); !strings.Contains(admin.Error, "10.0.4.7") {
 				t.Fatalf("the admin audit view lost the error: %s", admin.raw)
 			}
 			return
@@ -534,36 +534,4 @@ func readUntil(t *testing.T, c *websocket.Conn, want string) string {
 		got.Write(data)
 	}
 	return got.String()
-}
-
-type crashRow struct {
-	Error string
-	raw   []byte
-}
-
-// crashAuditRow waits for the audit row carrying ref, as seen through path.
-func crashAuditRow(t *testing.T, h *harness, path, user, ref string) crashRow {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		resp := h.do(t, http.MethodGet, path+"?event=boundary.crash", user, nil)
-		var page struct {
-			Items []struct {
-				Params map[string]string `json:"params"`
-				Error  string            `json:"error"`
-			} `json:"items"`
-		}
-		if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &page) != nil {
-			t.Fatalf("%s as %s: %d %s", path, user, resp.Status, resp.Body)
-		}
-		for _, item := range page.Items {
-			if item.Params["ref"] == ref {
-				return crashRow{Error: item.Error, raw: resp.Body}
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s as %s has no row with ref %s: %s", path, user, ref, resp.Body)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
 }

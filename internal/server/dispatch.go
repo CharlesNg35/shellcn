@@ -746,11 +746,14 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	// After accept, dial/auth failures can be sent as readable close reasons.
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
-		s.auditEvent(ctx, res, models.AuditError, err)
-		code, reason, internal := streamEndStatus(err, false, telemetry.RequestID(ctx))
+		ref := telemetry.RequestID(ctx)
+		code, reason, internal := streamEndStatus(err, false, ref)
+		params := res.params
 		if internal {
-			s.deps.Logger.Error("stream failed to open", "ref", telemetry.RequestID(ctx), "route", res.route.ID, "err", err)
+			params = withRef(params, ref)
+			s.deps.Logger.Error("stream failed to open", "ref", ref, "route", res.route.ID, "err", err)
 		}
+		s.auditEventParams(ctx, res, models.AuditError, params, err)
 		_ = c.Close(code, reason)
 		return
 	}
