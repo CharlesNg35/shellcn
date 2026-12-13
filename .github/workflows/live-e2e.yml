@@ -231,7 +231,7 @@ jobs:
   # The live profiles pin the latest server of each engine; this nightly job
   # runs the SQL plugins' integration suites on the oldest supported versions too.
   db-versions:
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     name: db (${{ matrix.engine }} ${{ matrix.image }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
