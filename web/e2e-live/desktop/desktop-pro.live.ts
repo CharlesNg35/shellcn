@@ -221,7 +221,7 @@ test("desktop: the full-screen toolbar hides, reveals at the top edge and can be
   await expect(dock).toBeInViewport();
 });
 
-test("desktop: the toolbar reads clearly in the light and dark themes", async ({
+test("desktop: the toolbar and its keyboard help read clearly in the light and dark themes", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -233,6 +233,18 @@ test("desktop: the toolbar reads clearly in the light and dark themes", async ({
       a11yViolations(page, { include: '[role="toolbar"]' }),
     ).resolves.toEqual([]);
     await shot(page, `vnc-toolbar-${theme}`);
+
+    await toolbar(page).getByRole("button", { name: "Keyboard help" }).click();
+    const help = page.locator('[data-pc-name="popover"]').filter({
+      hasText: "While the desktop has focus",
+    });
+    await expect(help).toBeVisible();
+    await expect(
+      a11yViolations(page, { include: '[data-pc-name="popover"]' }),
+    ).resolves.toEqual([]);
+    await shot(page, `vnc-keyboard-help-${theme}`);
+    await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
   }
   await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
 });
