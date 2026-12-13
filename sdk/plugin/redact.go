@@ -90,7 +90,7 @@ func RedactResult(result any, r Redaction) (any, error) {
 	})
 	eachPath(doc, r.Credentials, func(obj map[string]any, key string) {
 		if v, ok := obj[key].(string); ok {
-			obj[key] = MaskCredentials(v)
+			obj[key] = MaskSecretValue(v)
 		}
 	})
 	return doc, nil

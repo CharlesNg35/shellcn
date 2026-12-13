@@ -57,13 +57,17 @@ type QueryResult struct {
 }
 
 type StatementResult struct {
-	Columns     []string `json:"columns"`
-	ColumnTypes []string `json:"columnTypes,omitempty"`
-	Rows        [][]any  `json:"rows"`
-	RowCount    int64    `json:"rowCount,omitempty"`
-	ElapsedMS   int64    `json:"elapsedMs"`
-	Statement   string   `json:"statement"`
-	CommandTag  string   `json:"commandTag,omitempty"`
+	Columns []string `json:"columns"`
+	// SourceColumns names, where the driver reports it, the table column
+	// each result column reads, so a mask also covers an alias. It never
+	// leaves the server.
+	SourceColumns []string `json:"-"`
+	ColumnTypes   []string `json:"columnTypes,omitempty"`
+	Rows          [][]any  `json:"rows"`
+	RowCount      int64    `json:"rowCount,omitempty"`
+	ElapsedMS     int64    `json:"elapsedMs"`
+	Statement     string   `json:"statement"`
+	CommandTag    string   `json:"commandTag,omitempty"`
 	// Truncated reports that the result had more than RowLimit rows and the
 	// rest was never transferred.
 	Truncated bool `json:"truncated,omitempty"`

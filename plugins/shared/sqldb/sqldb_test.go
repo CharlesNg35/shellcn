@@ -279,3 +279,19 @@ func TestAuditParamsExcludeRawQuery(t *testing.T) {
 		}
 	}
 }
+
+// The default mask keeps the narrowed session names: any column ending in
+// session, or in a session id, key, token, data, hash, payload or value.
+func TestDefaultMaskCoversSessionColumns(t *testing.T) {
+	mask := plugin.DefaultColumnMask()
+	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "session_hash", "session_payload", "session_value", "user_session", "auth_session", "sso_session", "admin_session", "browserSession", "oauth_session", "remember_session", "PHPSESSID", "auth_cookie"} {
+		if !mask.Masks(column) {
+			t.Errorf("%q is not masked", column)
+		}
+	}
+	for _, column := range []string{"session_count", "sessions", "last_session_at", "email"} {
+		if mask.Masks(column) {
+			t.Errorf("%q is masked", column)
+		}
+	}
+}

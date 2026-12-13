@@ -308,6 +308,14 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
 			m.Actions = []plugin.Action{{ID: "rotate", Label: "Rotate", RouteID: "x.key.create", Bulk: true}}
 		}},
+		{"form submits to a show-once route", "which shows a secret once; only an action may run it", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "form", Label: "Form", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FormPanelConfig{SubmitRouteID: "x.key.create"}}}
+		}},
+		{"panel reads a show-once route", "which shows a secret once; only an action may run it", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "detail", Label: "Detail", Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "x.key.create"}}}
+		}},
 		{"file browser upload route requires file input", "without a file input schema", func(m *plugin.Manifest, r *[]plugin.Route) {
 			*r = append(*r, plugin.Route{ID: "x.upload", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, Handle: noop})
 			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Upload: plugin.FileUploadConfig{RouteID: "x.upload"}}}}

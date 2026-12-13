@@ -80,7 +80,7 @@ type Route struct {
 	RedactWhen []RedactWhen `json:"redactWhen,omitempty"`
 	// RedactCredentials lists response paths (Redact's syntax) whose string
 	// values keep their text but have embedded credentials masked, see
-	// MaskCredentials: a connection URL, a DSN, an env value. The same route
+	// MaskSecretValue: a connection URL, a DSN, an env value. The same route
 	// restrictions apply.
 	RedactCredentials []string `json:"redactCredentials,omitempty"`
 	// ShowOnce lists response paths (Redact's syntax) holding a secret the

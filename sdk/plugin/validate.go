@@ -576,6 +576,13 @@ func streamKindForClass(class RecordingClass) StreamKind {
 
 // validateLayout checks every DataSource RouteID and ActionID reference resolves.
 func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bool, add func(string, ...any)) {
+	// Only an action shows a show-once secret, in its own dialog; a panel
+	// reading or submitting to such a route would render it like any result.
+	showOnce := func(ctx, routeID string, rt Route) {
+		if len(rt.ShowOnce) > 0 {
+			add("%s references route %q, which shows a secret once; only an action may run it", ctx, routeID)
+		}
+	}
 	checkDataSource := func(ctx string, ds DataSource) (Route, bool) {
 		if ds.RouteID == "" {
 			add("%s is missing a RouteID", ctx)
@@ -592,6 +599,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if ds.Synced && rt.Method != MethodWS {
 			add("%s declares Synced but route %q is not a WS stream", ctx, ds.RouteID)
 		}
+		showOnce(ctx, ds.RouteID, rt)
 		return rt, true
 	}
 	checkReadSource := func(ctx string, ds DataSource) {
@@ -616,9 +624,12 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if routeID == "" {
 			return
 		}
-		if _, ok := routes[routeID]; !ok {
+		rt, ok := routes[routeID]
+		if !ok {
 			add("%s references unknown route %q", ctx, routeID)
+			return
 		}
+		showOnce(ctx, routeID, rt)
 	}
 	checkWriteRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
@@ -632,6 +643,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid write method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 	}
 	checkMultipartRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
@@ -645,6 +657,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid upload method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 		if rt.Input == nil || !rt.Input.HasFileField() {
 			add("%s references route %q without a file input schema", ctx, routeID)
 		}
