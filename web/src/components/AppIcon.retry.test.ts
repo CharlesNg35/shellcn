@@ -6,8 +6,7 @@ const rocket: Component = { render: () => h("svg", { "data-icon": "rocket" }) };
 let online = false;
 
 vi.mock("./lucideIconRegistry", async (importActual) => {
-  const actual =
-    await importActual<typeof import("./lucideIconRegistry")>();
+  const actual = await importActual<typeof import("./lucideIconRegistry")>();
   const fetched = new Map<string, Component>();
   return {
     ...actual,

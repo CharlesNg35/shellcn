@@ -221,7 +221,9 @@ describe("ConnectionWorkspace", () => {
     installFetch((url) => {
       if (url.endsWith("/api/connections")) {
         return {
-          body: [{ id: "c1", name: "docker", protocol: "docker", transport: "" }],
+          body: [
+            { id: "c1", name: "docker", protocol: "docker", transport: "" },
+          ],
         };
       }
       if (url.endsWith("/api/connections/c1/session")) {

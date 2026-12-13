@@ -13,7 +13,12 @@ function mountProfile() {
     email: "ada@example.com",
   } as typeof auth.user;
   return mount(ProfileView, {
-    global: { stubs: { TwoFactorSection: true, AppPage: { template: "<div><slot /></div>" } } },
+    global: {
+      stubs: {
+        TwoFactorSection: true,
+        AppPage: { template: "<div><slot /></div>" },
+      },
+    },
   });
 }
 
@@ -41,8 +46,12 @@ describe("ProfileView", () => {
     await w.get("#new-pw").setValue("long-enough-1");
     await w.get("#confirm-pw").setValue("long-enough-2");
     await flushPromises();
-    expect(w.get("#confirm-pw-error").text()).toBe("The passwords do not match.");
-    expect(w.get("#confirm-pw").attributes("aria-describedby")).toBe("confirm-pw-error");
+    expect(w.get("#confirm-pw-error").text()).toBe(
+      "The passwords do not match.",
+    );
+    expect(w.get("#confirm-pw").attributes("aria-describedby")).toBe(
+      "confirm-pw-error",
+    );
     expect(button(w, "Update password").attributes("disabled")).toBeDefined();
 
     await w.get("#confirm-pw").setValue("long-enough-1");
