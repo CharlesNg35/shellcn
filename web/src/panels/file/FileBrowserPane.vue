@@ -23,6 +23,8 @@ import FileToolbar from "./FileToolbar.vue";
 import FileTransferTray from "./transfers/FileTransferTray.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 import { useStreamControls } from "../shared/useStreamControls";
 import {
   PAGE_SIZE,
@@ -81,10 +83,12 @@ const startPath = computed(
   () => props.source?.params?.[routes.pathParam.value] ?? ".",
 );
 
+const privilegedSave = usePrivilegedSave(props);
 const preview = useFilePreview({
   connectionId,
   routes,
   feedback,
+  privileged: privilegedSave,
   afterSave: async (entry) => {
     await listing.load(listing.cwd.value);
     const updated = listing.entries.value.find((e) => e.path === entry.path);
@@ -556,6 +560,12 @@ defineExpose({
       @retry-preview="selected && guardedSelectEntry(selected)"
       @download="downloadSelected"
       @operation-complete="refresh"
+    />
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="props.connectionId"
+      :resource="props.resource ?? null"
+      :record="props.record ?? null"
     />
   </div>
 </template>

@@ -1,5 +1,5 @@
 import { docker, targetContainer } from "../docker";
-import { expect, main, openTreeItem, test } from "../smoke";
+import { confirmTypedName, expect, main, openTreeItem, test } from "../smoke";
 import { keepPreviewOpen, openFolder } from "../files/browser";
 
 test.beforeEach(({ page }) => keepPreviewOpen(page));
@@ -65,6 +65,7 @@ test("docker: saving a writable file in a folder the exec user cannot write keep
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText("new\n");
   await main(page).getByRole("button", { name: "Save", exact: true }).click();
+  await confirmTypedName(page);
   await expect
     .poll(() => engine("exec", name, "cat", "/srv/app/app.conf"), {
       timeout: 20_000,
