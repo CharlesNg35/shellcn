@@ -219,7 +219,8 @@ test("broadcast mirrors Korean IME compositions and the text typed after them", 
       selectionEnd: 1,
     });
   }
-  await cdp.send("Input.insertText", { text: "한" });
+  // A plain key ends the composition: xterm sends the composed text from that
+  // keydown, before compositionend announces it.
   await page.keyboard.type("2-$((3*4))");
   await page.keyboard.press("Enter");
 

@@ -157,6 +157,22 @@ describe("user input", () => {
     expect(ctx.mirrored).toEqual(["가2"]);
   });
 
+  it("mirrors what an active IME types outside a composition", async () => {
+    // Punctuation with an IME on: a 229 keydown, no composition, and xterm
+    // sends the textarea's change in a timer.
+    ctx.keydown(IME_KEY);
+    ctx.later("。");
+    await vi.runAllTimersAsync();
+    ctx.keydown(65, true);
+    ctx.later("、");
+    await vi.runAllTimersAsync();
+    ctx.keydown(65);
+    ctx.later("x");
+    await vi.runAllTimersAsync();
+
+    expect(ctx.mirrored).toEqual(["。", "、"]);
+  });
+
   it("never mirrors a reply the terminal sends while a composition is open", async () => {
     ctx.keydown(IME_KEY);
     ctx.composition("compositionstart");
