@@ -158,6 +158,21 @@ describe("MetricsPanel", () => {
     expect(w.text()).toContain("agent down");
   });
 
+  it("charts a partial sample and says what is missing", async () => {
+    const w = mountPanel({ stats: [{ key: "cpu", label: "CPU" }] });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(
+      '{"ts":1765000003000,"cpu":42,"metricsPartial":true,"message":"node b did not answer"}',
+    );
+    await flushPromises();
+    expect(w.findAll(".stat")).toHaveLength(1);
+    expect(w.text()).toContain("node b did not answer");
+
+    vm.onFrame('{"ts":1765000004000,"cpu":43}');
+    await flushPromises();
+    expect(w.text()).not.toContain("node b did not answer");
+  });
+
   it("leaves the reason to the status bar once the stream has dropped", async () => {
     const w = mountPanel({ series: [{ key: "cpu", label: "CPU" }] });
     const vm = w.vm as unknown as { onFrame: (raw: string) => void };

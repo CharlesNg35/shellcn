@@ -171,6 +171,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 }
 
 type Session struct {
+	plugin.NoChannels
 	fs *Client
 }
 
@@ -181,10 +182,6 @@ func (s *Session) Filesystem() (filesystem.Client, error) {
 func (s *Session) HealthCheck(context.Context) error {
 	_, err := s.fs.client.Stat(s.fs.root)
 	return err
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

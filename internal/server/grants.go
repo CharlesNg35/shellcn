@@ -72,64 +72,171 @@ func (s *Server) subjectLabel(ctx context.Context, subjectID string) (string, st
 	return u.Username, u.DisplayName
 }
 
-// --- connection grants ------------------------------------------------------
+// grantRow points at the fields every grant kind shares.
+type grantRow struct {
+	ID, SubjectID *string
+	Access        *models.Access
+}
 
-func (s *Server) handleListConnectionGrants(w http.ResponseWriter, r *http.Request) {
+// grantView is one grant of either kind, as the shared handlers see it.
+type grantView struct {
+	ID, SubjectID string
+	Access        models.Access
+}
+
+func (r *grantRow) view() grantView {
+	return grantView{ID: *r.ID, SubjectID: *r.SubjectID, Access: *r.Access}
+}
+
+// grantTarget is what grants hang off: a resource only its owner may share.
+type grantTarget struct {
+	load   func(ctx context.Context, id string) (resourceID, ownerID string, err error)
+	list   func(ctx context.Context, resourceID string) ([]grantView, error)
+	create func(ctx context.Context, resourceID, subjectID string, access models.Access) (grantView, error)
+	grantPolicy
+}
+
+// grantTargets declares the two kinds of grant. Credentials confer view only:
+// they never grant secret readback.
+func (s *Server) grantTargets() (connections, credentials grantTarget) { //nolint:dupl // one declaration per grant kind, side by side on purpose
+	st := s.deps.Store
+	connections = grantTargetOf(st.Connections.Get, st.Grants.ListByConnection, st.Grants.Create,
+		func(c models.Connection) (string, string) { return c.ID, c.OwnerID },
+		func(id string) models.Grant { return models.Grant{ID: uuid.NewString(), ConnectionID: id} },
+		func(g *models.Grant) *grantRow { return &grantRow{&g.ID, &g.SubjectID, &g.Access} },
+		grantPolicy{models.ConnectionGrantAccesses(), s.auditConnEvent, connGrantCreateEvent})
+	credentials = grantTargetOf(st.Credentials.Get, st.CredentialGrants.ListByCredential, st.CredentialGrants.Create,
+		func(c models.Credential) (string, string) { return c.ID, c.OwnerID },
+		func(id string) models.CredentialGrant {
+			return models.CredentialGrant{ID: uuid.NewString(), CredentialID: id}
+		},
+		func(g *models.CredentialGrant) *grantRow { return &grantRow{&g.ID, &g.SubjectID, &g.Access} },
+		grantPolicy{models.CredentialGrantAccesses(), s.auditCredEvent, credGrantCreateEvent})
+	return connections, credentials
+}
+
+// grantPolicy is what differs between grant kinds besides storage.
+type grantPolicy struct {
+	accesses    []models.Access
+	audit       func(ctx context.Context, user models.User, resourceID, event string, risk plugin.RiskLevel, result models.AuditResult, err error)
+	createEvent string
+}
+
+// grantTargetOf adapts a resource store and its grant store to a grantTarget.
+// fields exposes a grant's id, subject and access by pointer, so one accessor
+// both reads a stored grant and fills a new one.
+func grantTargetOf[R, G any](
+	get func(context.Context, string) (R, error),
+	list func(context.Context, string) ([]G, error),
+	insert func(context.Context, *G) error,
+	ids func(R) (resourceID, ownerID string),
+	blank func(resourceID string) G,
+	fields func(*G) *grantRow,
+	policy grantPolicy,
+) grantTarget {
+	return grantTarget{
+		load: func(ctx context.Context, id string) (string, string, error) {
+			res, err := get(ctx, id)
+			resourceID, ownerID := ids(res)
+			return resourceID, ownerID, err
+		},
+		list: func(ctx context.Context, id string) ([]grantView, error) {
+			grants, err := list(ctx, id)
+			views := make([]grantView, len(grants))
+			for i := range grants {
+				views[i] = fields(&grants[i]).view()
+			}
+			return views, err
+		},
+		create: func(ctx context.Context, id, subjectID string, access models.Access) (grantView, error) {
+			g := blank(id)
+			f := fields(&g)
+			*f.SubjectID, *f.Access = subjectID, access
+			err := insert(ctx, &g)
+			return f.view(), err
+		},
+		grantPolicy: policy,
+	}
+}
+
+func (s *Server) grantDTO(ctx context.Context, g grantView) grantDTO {
+	username, display := s.subjectLabel(ctx, g.SubjectID)
+	return grantDTO{ID: g.ID, SubjectID: g.SubjectID, Username: username, DisplayName: display, Access: string(g.Access)}
+}
+
+// ownedGrantTarget loads the resource named in the URL and checks the caller
+// owns it. A refused write is audited under deniedEvent; a refused read ("") is not.
+func (s *Server) ownedGrantTarget(w http.ResponseWriter, r *http.Request, t grantTarget, deniedEvent string) (models.User, string, bool) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
-	conn, err := s.deps.Store.Connections.Get(ctx, chi.URLParam(r, "id"))
+	id, ownerID, err := t.load(ctx, chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
-		return
+		return user, "", false
 	}
-	if !isOwner(user, conn.OwnerID) {
+	if !isOwner(user, ownerID) {
+		if deniedEvent != "" {
+			t.audit(ctx, user, id, deniedEvent, plugin.RiskWrite, models.AuditDenied, plugin.ErrForbidden)
+		}
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
+		return user, "", false
+	}
+	return user, id, true
+}
+
+func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, t grantTarget) {
+	_, id, ok := s.ownedGrantTarget(w, r, t, "")
+	if !ok {
 		return
 	}
-	grants, err := s.deps.Store.Grants.ListByConnection(ctx, conn.ID)
+	ctx := r.Context()
+	grants, err := t.list(ctx, id)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
 	out := make([]grantDTO, 0, len(grants))
 	for _, g := range grants {
-		username, display := s.subjectLabel(ctx, g.SubjectID)
-		out = append(out, grantDTO{ID: g.ID, SubjectID: g.SubjectID, Username: username, DisplayName: display, Access: string(g.Access)})
+		out = append(out, s.grantDTO(ctx, g))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handleCreateConnectionGrant(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	user, _ := userFrom(ctx)
-	conn, err := s.deps.Store.Connections.Get(ctx, chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	if !isOwner(user, conn.OwnerID) {
-		s.auditConnEvent(ctx, user, conn.ID, connGrantCreateEvent, plugin.RiskWrite, models.AuditDenied, plugin.ErrForbidden)
-		writeError(w, s.deps.Logger, plugin.ErrForbidden)
-		return
-	}
-	req, access, ok := s.decodeGrant(w, r, models.ConnectionGrantAccesses()...)
+func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, t grantTarget) {
+	user, id, ok := s.ownedGrantTarget(w, r, t, t.createEvent)
 	if !ok {
 		return
 	}
+	req, access, ok := s.decodeGrant(w, r, t.accesses...)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
 	subjectID, err := s.resolveGrantSubject(ctx, req)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	g := models.Grant{ID: uuid.NewString(), ConnectionID: conn.ID, SubjectID: subjectID, Access: access}
-	if err := s.deps.Store.Grants.Create(ctx, &g); err != nil {
-		s.auditConnEvent(ctx, user, conn.ID, connGrantCreateEvent, plugin.RiskWrite, models.AuditError, err)
+	g, err := t.create(ctx, id, subjectID, access)
+	if err != nil {
+		t.audit(ctx, user, id, t.createEvent, plugin.RiskWrite, models.AuditError, err)
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.auditConnEvent(ctx, user, conn.ID, connGrantCreateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
-	username, display := s.subjectLabel(ctx, g.SubjectID)
-	writeJSON(w, http.StatusCreated, grantDTO{ID: g.ID, SubjectID: g.SubjectID, Username: username, DisplayName: display, Access: string(g.Access)})
+	t.audit(ctx, user, id, t.createEvent, plugin.RiskWrite, models.AuditAllowed, nil)
+	writeJSON(w, http.StatusCreated, s.grantDTO(ctx, g))
+}
+
+// --- connection grants ------------------------------------------------------
+
+func (s *Server) handleListConnectionGrants(w http.ResponseWriter, r *http.Request) {
+	conn, _ := s.grantTargets()
+	s.listGrants(w, r, conn)
+}
+
+func (s *Server) handleCreateConnectionGrant(w http.ResponseWriter, r *http.Request) {
+	conn, _ := s.grantTargets()
+	s.createGrant(w, r, conn)
 }
 
 func (s *Server) handleDeleteConnectionGrant(w http.ResponseWriter, r *http.Request) {
@@ -163,62 +270,13 @@ func (s *Server) handleDeleteConnectionGrant(w http.ResponseWriter, r *http.Requ
 // --- credential grants ------------------------------------------------------
 
 func (s *Server) handleListCredentialGrants(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	user, _ := userFrom(ctx)
-	cred, err := s.deps.Store.Credentials.Get(ctx, chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	if !isOwner(user, cred.OwnerID) {
-		writeError(w, s.deps.Logger, plugin.ErrForbidden)
-		return
-	}
-	grants, err := s.deps.Store.CredentialGrants.ListByCredential(ctx, cred.ID)
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	out := make([]grantDTO, 0, len(grants))
-	for _, g := range grants {
-		username, display := s.subjectLabel(ctx, g.SubjectID)
-		out = append(out, grantDTO{ID: g.ID, SubjectID: g.SubjectID, Username: username, DisplayName: display, Access: string(g.Access)})
-	}
-	writeJSON(w, http.StatusOK, out)
+	_, cred := s.grantTargets()
+	s.listGrants(w, r, cred)
 }
 
 func (s *Server) handleCreateCredentialGrant(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	user, _ := userFrom(ctx)
-	cred, err := s.deps.Store.Credentials.Get(ctx, chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	if !isOwner(user, cred.OwnerID) {
-		s.auditCredEvent(ctx, user, cred.ID, credGrantCreateEvent, plugin.RiskWrite, models.AuditDenied, plugin.ErrForbidden)
-		writeError(w, s.deps.Logger, plugin.ErrForbidden)
-		return
-	}
-	// Credentials confer view only — they never grant secret readback.
-	req, access, ok := s.decodeGrant(w, r, models.CredentialGrantAccesses()...)
-	if !ok {
-		return
-	}
-	subjectID, err := s.resolveGrantSubject(ctx, req)
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	g := models.CredentialGrant{ID: uuid.NewString(), CredentialID: cred.ID, SubjectID: subjectID, Access: access}
-	if err := s.deps.Store.CredentialGrants.Create(ctx, &g); err != nil {
-		s.auditCredEvent(ctx, user, cred.ID, credGrantCreateEvent, plugin.RiskWrite, models.AuditError, err)
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	s.auditCredEvent(ctx, user, cred.ID, credGrantCreateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
-	username, display := s.subjectLabel(ctx, g.SubjectID)
-	writeJSON(w, http.StatusCreated, grantDTO{ID: g.ID, SubjectID: g.SubjectID, Username: username, DisplayName: display, Access: string(g.Access)})
+	_, cred := s.grantTargets()
+	s.createGrant(w, r, cred)
 }
 
 func (s *Server) handleDeleteCredentialGrant(w http.ResponseWriter, r *http.Request) {

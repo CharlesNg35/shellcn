@@ -2437,12 +2437,6 @@
             "gamepad": {
               "type": "boolean"
             },
-            "keyboard": {
-              "type": "boolean"
-            },
-            "pointer": {
-              "type": "boolean"
-            },
             "pointerLock": {
               "type": "boolean"
             }

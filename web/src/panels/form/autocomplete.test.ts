@@ -84,8 +84,7 @@ describe("autocomplete field", () => {
     const settle = () => new Promise((r) => setTimeout(r, 400));
 
     await input.setValue("10");
-    await settle();
-    expect(listShown()).toBe(true);
+    await vi.waitFor(() => expect(listShown()).toBe(true));
 
     await input.setValue("100");
     await input.trigger("keydown", { key: "Escape", code: "Escape" });
@@ -93,8 +92,7 @@ describe("autocomplete field", () => {
     expect(listShown()).toBe(false);
 
     await input.setValue("10");
-    await settle();
-    expect(listShown()).toBe(true);
+    await vi.waitFor(() => expect(listShown()).toBe(true));
     w.unmount();
   });
   it("lets the first Escape reach the dialog once a search has run and the list is closed", async () => {

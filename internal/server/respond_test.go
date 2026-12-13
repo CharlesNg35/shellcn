@@ -6,9 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/internal/transport"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -107,5 +110,21 @@ func TestWriteErrorDropsTheResolverAddress(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable || strings.Contains(body, "10.0.0.2") || !strings.Contains(body, "lookup db.internal: no such host") {
 			t.Errorf("status %d body %s", rec.Code, body)
 		}
+	}
+}
+
+func TestWriteErrorAnOverLongKeyIsABadRequest(t *testing.T) {
+	st, err := store.Open(store.Config{Driver: store.DriverSQLite, DSN: filepath.Join(t.TempDir(), "s.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	err = st.AIProviders.Create(context.Background(), &models.AIProviderConfig{
+		ID: "p1", OwnerID: "u1", Kind: models.AIProviderOpenAI, Name: strings.Repeat("n", 192),
+	})
+	rec := httptest.NewRecorder()
+	writeError(rec, nil, err)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "longer than 191 characters") {
+		t.Fatalf("want 400 naming the limit, got %d %s", rec.Code, rec.Body.String())
 	}
 }

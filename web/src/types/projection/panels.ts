@@ -610,8 +610,6 @@ export interface WasmBoot {
 }
 
 export interface WasmCapabilities {
-  keyboard?: boolean;
-  pointer?: boolean;
   audio?: boolean;
   fullscreen?: boolean;
   pointerLock?: boolean;
