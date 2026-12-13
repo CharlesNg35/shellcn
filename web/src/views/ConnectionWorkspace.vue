@@ -348,8 +348,7 @@ const tabPanelId = `${useId()}-tabpanel`;
             class="truncate text-xs text-muted-color"
             :title="connectionSubtitle"
           >
-            {{ projection?.title ?? connection?.protocol }} ·
-            {{ connection?.transport }}
+            {{ connectionSubtitle }}
           </p>
         </div>
 
