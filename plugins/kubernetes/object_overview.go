@@ -358,6 +358,6 @@ func metadataOverviewSection() plugin.ObjectDetailSection {
 		{Key: "labels", Label: "Labels", Type: plugin.ColumnJSON},
 		{Key: "annotations", Label: "Annotations", Type: plugin.ColumnJSON},
 		{Key: "ownerReferences", Label: "Owners", Type: plugin.ColumnJSON},
-		{Key: "finalizers", Label: "Finalizers", Type: plugin.ColumnJSON},
+		{Key: "finalizers", Label: "Finalizers", Type: plugin.ColumnList},
 	}}
 }

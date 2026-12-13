@@ -25,7 +25,7 @@ func TestConnectConfigReaders(t *testing.T) {
 		}
 	}
 	ints := map[string]int{
-		"limit": 250, "huge": 500, "zero": 1, "neg": 1, "enormous": 500, "tiny": 1,
+		"limit": 250, "huge": 500, "zero": 50, "neg": 50, "enormous": 500, "tiny": 50,
 		"fraction": 1, "text": 12, "hugetext": 500, "missing": 50, "name": 50, "timeout": 50,
 	}
 	for key, want := range ints {
@@ -63,5 +63,15 @@ func TestParseOptionalDuration(t *testing.T) {
 		if _, err := ParseOptionalDuration(raw, "retention"); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("ParseOptionalDuration(%q) = %v, want invalid input", raw, err)
 		}
+	}
+}
+
+func TestIntInReadsZeroAsSetWhenTheRangeAllowsIt(t *testing.T) {
+	cfg := ConnectConfig{Config: map[string]any{"zero": 0, "neg": -3}}
+	if got := cfg.IntIn("zero", 5, 0, 10); got != 0 {
+		t.Errorf("IntIn(zero, low 0) = %d, want 0", got)
+	}
+	if got := cfg.IntIn("neg", 5, -10, 10); got != -3 {
+		t.Errorf("IntIn(neg, low -10) = %d, want -3", got)
 	}
 }

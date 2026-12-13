@@ -1800,7 +1800,8 @@
                   "percent",
                   "bool",
                   "json",
-                  "icon"
+                  "icon",
+                  "list"
                 ]
               },
               "width": {

@@ -298,7 +298,9 @@ func (rc *RequestContext) Param(name string) string {
 
 // ParamOrQuery reads a route value from the path param name or, when the
 // route template does not declare it, the "p.<name>" query value generic
-// panels send.
+// panels send. The value is kept verbatim: an object name may begin or end
+// with a space, and a trimmed name would act on a different object. Trim at
+// the call site for free text.
 func (rc *RequestContext) ParamOrQuery(name string) string {
 	if v := rc.Param(name); v != "" {
 		return v

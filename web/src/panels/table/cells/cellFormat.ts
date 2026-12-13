@@ -8,6 +8,7 @@ import {
 } from "@/lib/format";
 import { formatDateTimeCell, nullCellText } from "../cellDisplay";
 import { fullCellText, isStructuredValue } from "../cellEditing";
+import { listItems, listText } from "../../shared/listValue";
 
 const NUMERIC_TYPES = new Set<string>([
   ColumnType.Number,
@@ -117,6 +118,11 @@ export function cellText(row: Row, col: ColumnSpec, now: number): string {
   if (v === "" && col.nullable !== undefined) return "";
   if (v === undefined || v === "") return "—";
   switch (col.type) {
+    case ColumnType.List: {
+      const items = listItems(v);
+      if (items) return items.length ? listText(items) : "—";
+      break;
+    }
     case ColumnType.Icon:
       if (typeof v === "string") return v;
       if (typeof v === "object" && "value" in v) return String(v.value);

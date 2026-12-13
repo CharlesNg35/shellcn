@@ -82,4 +82,12 @@ describe("filterOps", () => {
     });
     expect(describeFilter({ field: "v", op: "null" }, "V")).toBe("V is empty");
   });
+
+  it("reads a list column as its items joined, for filters, copy and search", () => {
+    const col: Column = { key: "v", label: "V", type: "list" };
+    expect(cellText({ v: ["a", 2, "", null, "c"] }, col, 0)).toBe("a, 2, c");
+    expect(cellText({ v: "one" }, col, 0)).toBe("one");
+    expect(cellText({ v: [] }, col, 0)).toBe("—");
+    expect(cellText({ v: [{ k: 1 }] }, col, 0)).toBe("[{…}]");
+  });
 });

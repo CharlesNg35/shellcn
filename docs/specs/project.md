@@ -791,6 +791,9 @@ identically — the data differs, the renderer does not.
   no `Severities` from the resource's list column with the same key. An empty
   badge renders as a plain "—", never an empty pill. `number`/`percent` columns
   set `Precision`.
+- **List columns** (`ColumnList`) show a list of names as chips, in a table the
+  first three and a "+N" chip naming the rest, in object detail all of them,
+  wrapped. Filters, search and copy read the items joined with ", ".
 - **Object detail** lays properties out in two columns on wide panes (JSON,
   usage and long values span both), shows `datetime`/`relative_time` fields as
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and

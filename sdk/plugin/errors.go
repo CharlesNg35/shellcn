@@ -29,9 +29,23 @@ var (
 // classifyingSentinels prefix a message that already says what went wrong
 // (a driver's or server's own text). The others ("not found", "already
 // exists", "conflict", "not supported") often precede a bare noun such as
-// `protocol "x"` and carry the meaning, so they stay.
+// `protocol "x"` and carry the meaning, so they stay unless the message
+// after them says the same again (namingSentinels).
 var classifyingSentinels = []error{
 	ErrInvalidInput, ErrUnauthorized, ErrForbidden, ErrUnavailable, ErrTooLarge,
+}
+
+// namingSentinels are dropped as a prefix only when the rest of the message
+// repeats what they mean: "not found: collection users not found" reads
+// "collection users not found", while "not found: protocol "x"" stays.
+var namingSentinels = []struct {
+	err   error
+	words []string
+}{
+	{ErrNotFound, []string{"not found", "no such", "does not exist", "doesn't exist"}},
+	{ErrAlreadyExists, []string{"already exists", "already exist"}},
+	{ErrConflict, []string{"conflict", "conflicts", "in use"}},
+	{ErrNotSupported, []string{"not supported", "unsupported", "not implemented"}},
 }
 
 // AgentOfflineMessage is how any failure caused by a lost agent tunnel reads.
@@ -58,12 +72,50 @@ func UserMessage(err error) string {
 				trimmed = true
 			}
 		}
+		for _, s := range namingSentinels {
+			prefix := s.err.Error() + ": "
+			if strings.HasPrefix(msg, prefix) && errors.Is(err, s.err) && repeats(msg[len(prefix):], s.words) {
+				msg = msg[len(prefix):]
+				trimmed = true
+			}
+		}
 	}
 	var explained *explainedError
 	if errors.As(err, &explained) && msg == explained.Error() {
 		return withoutResolver(explained.msg)
 	}
 	return withoutResolver(msg)
+}
+
+// repeats reports whether rest says one of phrases as whole words, so a
+// name that only contains one (exists_log, unknown_user, "in user") does
+// not count.
+func repeats(rest string, phrases []string) bool {
+	lower := strings.ToLower(rest)
+	for _, p := range phrases {
+		for from := 0; ; {
+			i := strings.Index(lower[from:], p)
+			if i < 0 {
+				break
+			}
+			start, end := from+i, from+i+len(p)
+			if !wordRune(lower, start-1) && !wordRune(lower, end) {
+				return true
+			}
+			from = start + 1
+		}
+	}
+	return false
+}
+
+// wordRune reports whether the byte at i continues a word: a letter, digit
+// or underscore, any non-ASCII byte counting as a letter.
+func wordRune(s string, i int) bool {
+	if i < 0 || i >= len(s) {
+		return false
+	}
+	c := s[i]
+	return c == '_' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 0x80
 }
 
 // A failed Go name lookup names the resolver it asked ("lookup db on
