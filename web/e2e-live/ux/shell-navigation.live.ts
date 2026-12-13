@@ -470,11 +470,24 @@ test("dragging in a long list moves the row picked up, and the menu moves it too
     await expect(folderRow).toBeVisible();
 
     // Drop it right under the expanded folder: it moves into the folder.
+    // Like a user, nudge until the drop placeholder sits right under the folder.
+    const placeholderUnderFolder = () =>
+      scroller.evaluate(
+        (el, key) =>
+          el
+            .querySelector(".connection-sidebar-sortable-ghost")
+            ?.previousElementSibling?.getAttribute("data-row-key") === key,
+        `f:${folderId}`,
+      );
     const folderBox = (await folderRow.boundingBox())!;
-    await page.mouse.move(box.x + 60, folderBox.y + folderBox.height * 0.8, {
-      steps: 8,
-    });
-    await page.waitForTimeout(300);
+    let placed = false;
+    for (let i = 0; i < 24 && !placed; i++) {
+      const y = folderBox.y + folderBox.height * (0.5 + (i % 12) / 8);
+      await page.mouse.move(box.x + 60, y, { steps: 3 });
+      await page.waitForTimeout(200);
+      placed = await placeholderUnderFolder();
+    }
+    expect(placed).toBe(true);
     await page.mouse.up();
     await snapCurrent(page, "drag-into-folder");
     await expect
