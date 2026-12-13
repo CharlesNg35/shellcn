@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: live-e2e-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   # Every merge to main gets its own full run; a newer PR push replaces the old one.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
