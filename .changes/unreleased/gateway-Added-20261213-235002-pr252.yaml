@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: '**Copy or move between connections.** A file browser can send its selection to another connection''s file browser (SFTP to S3, a container to FTP, …). The server streams each file through both plugins'' own routes, each step authorized and audited on its own side; a move deletes a source only after its whole copy landed, never touches what it skipped, refuses a target that is the source folder itself, and replaces an existing file through a temporary copy. Transfers run on the instance holding both sessions and are capped per user across instances.'
+time: 2026-12-13T22:45:51.000000000Z

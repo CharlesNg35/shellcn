@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A filtered dropdown no longer hides its focus guards from screen readers while they stay focusable.'
+time: 2026-12-13T22:45:51.000000000Z
