@@ -29,6 +29,7 @@ import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectField from "./ObjectField.vue";
 import ArrayField from "./ArrayField.vue";
 import MapField from "./MapField.vue";
+import { claimEscape } from "@/primevue/overlayEscape";
 import FieldProbe from "./FieldProbe.vue";
 import { controlIdFor, useFormContext, type ProbeContext } from "./formContext";
 import { OPTION_PAGE_LIMIT, useFieldOptions } from "./useFieldOptions";
@@ -187,7 +188,7 @@ function onSuggestionsEscape(event: KeyboardEvent): void {
   if (ac?.searchTimeout) {
     clearTimeout(ac.searchTimeout);
     ac.searchTimeout = null;
-    event.stopPropagation();
+    claimEscape(event);
   }
 }
 function onTyped(value: unknown): void {

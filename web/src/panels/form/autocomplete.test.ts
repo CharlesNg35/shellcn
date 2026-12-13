@@ -6,6 +6,7 @@ import { primeVuePassthrough } from "@/primevue/preset";
 import FormField from "./FormField.vue";
 import type { Field } from "@/types/projection";
 import { labelledByName } from "@/test/accname";
+import { installOverlayEscape } from "@/primevue/overlayEscape";
 
 const typeField: Field = {
   key: "type",
@@ -187,5 +188,37 @@ describe("autocomplete field", () => {
     await settle();
     expect(listShown()).toBe(true);
     w.unmount();
+  });
+  it("claims the Escape that cancels a pending search so the dialog never sees it", async () => {
+    const dispose = installOverlayEscape();
+    const surface = document.createElement("div");
+    surface.setAttribute("data-pc-name", "dialog");
+    document.body.appendChild(surface);
+    const w = mount(FormField, {
+      attachTo: surface,
+      props: { field: typeField, modelValue: "" },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+    try {
+      const input = w.find("input");
+      await input.setValue("t");
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reachedDialog).not.toHaveBeenCalled();
+
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reachedDialog).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", reachedDialog);
+      w.unmount();
+      surface.remove();
+      dispose();
+    }
   });
 });
