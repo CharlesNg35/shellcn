@@ -10,6 +10,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -18,6 +19,7 @@ type Session struct {
 	client *ssh.Client
 	mu     sync.Mutex
 	sftp   *sftp.Client
+	names  filesystem.IDNames
 }
 
 // NewSession wraps an authenticated SSH client.

@@ -16,15 +16,20 @@ import (
 
 // sftpFS adapts an SFTP client to the shared file browser handlers.
 type sftpFS struct {
-	c *sftp.Client
+	c     *sftp.Client
+	names *filesystem.IDNames
 }
 
 func resolveFS(rc *plugin.RequestContext) (filesystem.Client, error) {
-	c, err := fsSession(rc)
+	s, err := Unwrap(rc.Session)
 	if err != nil {
 		return nil, err
 	}
-	return sftpFS{c: c}, nil
+	c, err := s.Filesystem()
+	if err != nil {
+		return nil, err
+	}
+	return sftpFS{c: c, names: &s.names}, nil
 }
 
 func (f sftpFS) Home(context.Context) (string, error) {
@@ -135,4 +140,15 @@ func (f sftpFS) Chown(_ context.Context, p string, uid, gid int) error {
 	return f.c.Chown(p, uid, gid)
 }
 
+// OwnerNames reads the server's account files over SFTP, since SFTP v3 sends
+// only numeric ids. The session caches them for its lifetime.
+func (f sftpFS) OwnerNames(ctx context.Context) (map[int]string, map[int]string) {
+	if f.names == nil {
+		return nil, nil
+	}
+	return f.names.Load(ctx, f.Open)
+}
+
 var _ filesystem.Chowner = sftpFS{}
+
+var _ filesystem.OwnerNamer = sftpFS{}

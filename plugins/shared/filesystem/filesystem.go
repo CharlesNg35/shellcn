@@ -320,12 +320,16 @@ func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plug
 func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []FileEntry {
 	linker, _ := fs.(Linker)
 	owners, _ := fs.(Chowner)
+	var users, groups map[int]string
+	if namer, ok := fs.(OwnerNamer); ok && owners != nil {
+		users, groups = namer.OwnerNames(ctx)
+	}
 	entries := make([]FileEntry, 0, len(infos))
 	for _, info := range infos {
 		entry := fileEntry(joinRemote(dir, info.Name()), info)
 		if owners != nil {
 			if uid, gid, ok := owners.Owner(info); ok {
-				entry.Owner, entry.Group = strconv.Itoa(uid), strconv.Itoa(gid)
+				entry.Owner, entry.Group = idLabel(users, uid), idLabel(groups, gid)
 			}
 		}
 		if isLink(info) {
