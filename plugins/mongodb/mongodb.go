@@ -385,7 +385,6 @@ func serverMetricsConfig() plugin.MetricsConfig {
 			{Key: "networkInRate", Label: "Network in", Unit: "bytes/s"},
 			{Key: "networkOutRate", Label: "Network out", Unit: "bytes/s"},
 		},
-		History: 120,
 	}
 }
 

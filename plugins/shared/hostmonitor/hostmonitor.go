@@ -5,6 +5,7 @@ package hostmonitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -30,6 +31,7 @@ type Row map[string]any
 type Backend interface {
 	Overview(context.Context) (map[string]any, error)
 	Metrics(context.Context) (map[string]any, error)
+	MetricsHistory(context.Context) ([]map[string]any, error)
 	Processes(context.Context) ([]Row, error)
 	Services(context.Context) ([]Row, error)
 	Disks(context.Context) ([]Row, error)
@@ -44,6 +46,8 @@ type Backend interface {
 type Options struct {
 	ProcessLimit    int
 	ConnectionLimit int
+	// History, when set, is served as the host's recent metrics.
+	History *History
 }
 
 type Local struct {
@@ -120,9 +124,26 @@ func (l *Local) Overview(ctx context.Context) (map[string]any, error) {
 }
 
 func (l *Local) Metrics(ctx context.Context) (map[string]any, error) {
+	out := l.sample(ctx, true)
+	out["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
+	return out, nil
+}
+
+// MetricsHistory returns the recorded recent frames, oldest first; none when
+// no recorder runs.
+func (l *Local) MetricsHistory(context.Context) ([]map[string]any, error) {
+	if l.opts.History == nil {
+		return nil, nil
+	}
+	return l.opts.History.Frames(), nil
+}
+
+func (l *Local) sample(ctx context.Context, withCPU bool) map[string]any {
 	out := map[string]any{}
-	if pct, err := cpu.PercentWithContext(ctx, 0, false); err == nil && len(pct) > 0 {
-		out["cpuPct"] = pct[0]
+	if withCPU {
+		if pct, err := cpu.PercentWithContext(ctx, 0, false); err == nil && len(pct) > 0 {
+			out["cpuPct"] = pct[0]
+		}
 	}
 	if avg, err := load.AvgWithContext(ctx); err == nil {
 		out["load1"] = avg.Load1
@@ -160,8 +181,7 @@ func (l *Local) Metrics(ctx context.Context) (map[string]any, error) {
 	if users, err := host.UsersWithContext(ctx); err == nil {
 		out["sessions"] = len(users)
 	}
-	out["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
-	return out, nil
+	return out
 }
 
 // Processes returns the host's processes, heaviest first, capped at ProcessLimit.
@@ -539,6 +559,8 @@ type Remote struct {
 	client *http.Client
 }
 
+var errNotServed = errors.New("host monitor agent does not serve this endpoint")
+
 func NewRemote(base string, client *http.Client) *Remote {
 	if client == nil {
 		client = http.DefaultClient
@@ -554,6 +576,17 @@ func (r *Remote) Overview(ctx context.Context) (map[string]any, error) {
 func (r *Remote) Metrics(ctx context.Context) (map[string]any, error) {
 	var out map[string]any
 	return out, r.get(ctx, "/metrics", &out)
+}
+
+// MetricsHistory asks the agent for its recorded frames; an agent without a
+// recorder has none.
+func (r *Remote) MetricsHistory(ctx context.Context) ([]map[string]any, error) {
+	var out []map[string]any
+	err := r.get(ctx, "/metrics/history", &out)
+	if errors.Is(err, errNotServed) {
+		return nil, nil
+	}
+	return out, err
 }
 
 func (r *Remote) Processes(ctx context.Context) ([]Row, error) {
@@ -615,6 +648,9 @@ func (r *Remote) get(ctx context.Context, path string, dst any) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return errNotServed
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("host monitor agent returned %s", resp.Status)
 	}
@@ -625,6 +661,7 @@ func Handler(backend Backend) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/overview", jsonEndpoint(backend.Overview))
 	mux.HandleFunc("/metrics", jsonEndpoint(backend.Metrics))
+	mux.HandleFunc("/metrics/history", jsonEndpoint(backend.MetricsHistory))
 	mux.HandleFunc("/processes", jsonEndpoint(backend.Processes))
 	mux.HandleFunc("/services", jsonEndpoint(backend.Services))
 	mux.HandleFunc("/disks", jsonEndpoint(backend.Disks))

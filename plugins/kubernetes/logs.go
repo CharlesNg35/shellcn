@@ -1,10 +1,8 @@
 package kubernetes
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/charlesng35/shellcn/plugins/shared/logmerge"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -73,7 +72,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		}
 		return err
 	}
-	out := &sharedLog{client: client}
+	out := logmerge.NewWriter(client)
 	var wg sync.WaitGroup
 	for _, c := range containers {
 		opts := *base
@@ -87,11 +86,11 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 				if base.Previous && previousUnavailable(err) {
 					msg = "no previous logs (container has not restarted)"
 				}
-				out.notice("[%s] %s", container, msg)
+				out.Notice("[%s] %s", container, msg)
 				return
 			}
 			defer func() { _ = stream.Close() }()
-			_ = copyPrefixedLog(rc.Ctx, out.Write, stream, "["+container+"] ")
+			_ = logmerge.Copy(rc.Ctx, out, stream, logmerge.Prefix(container))
 		}(c, opts)
 	}
 	wg.Wait()
@@ -145,7 +144,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 		}
 	}
 
-	out := &sharedLog{client: client}
+	out := logmerge.NewWriter(client)
 
 	var wg sync.WaitGroup
 	for _, target := range targets {
@@ -156,11 +155,11 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 			defer wg.Done()
 			stream, err := s.Clientset().CoreV1().Pods(o.GetNamespace()).GetLogs(podName, &opts).Stream(rc.Ctx)
 			if err != nil {
-				out.notice("[%s/%s] %s", podName, containerName, apiErr(err))
+				out.Notice("[%s/%s] %s", podName, containerName, apiErr(err))
 				return
 			}
 			defer func() { _ = stream.Close() }()
-			_ = copyPrefixedLog(rc.Ctx, out.Write, stream, "["+podName+"/"+containerName+"] ")
+			_ = logmerge.Copy(rc.Ctx, out, stream, logmerge.Prefix(podName+"/"+containerName))
 		}(target.pod, target.container, opts)
 	}
 	wg.Wait()
@@ -276,65 +275,4 @@ func logContainers(pod corev1.Pod, filter string) []string {
 		containers = append(containers, c.Name)
 	}
 	return containers
-}
-
-// maxLogLineBytes bounds one merged log line; the rest of a longer line is
-// dropped with a marker so the container's stream keeps going.
-const maxLogLineBytes = 1 << 20
-
-func copyPrefixedLog(ctx context.Context, write func([]byte) (int, error), src io.Reader, prefix string) error {
-	r := bufio.NewReaderSize(src, 64*1024)
-	line := []byte(prefix)
-	dropped := 0
-	for {
-		chunk, err := r.ReadSlice('\n')
-		complete := len(chunk) > 0 && chunk[len(chunk)-1] == '\n'
-		if complete {
-			chunk = chunk[:len(chunk)-1]
-		}
-		room := max(len(prefix)+maxLogLineBytes-len(line), 0)
-		if len(chunk) > room {
-			dropped += len(chunk) - room
-			chunk = chunk[:room]
-		}
-		line = append(line, chunk...)
-		ended := err != nil && !errors.Is(err, bufio.ErrBufferFull)
-		if complete || (ended && len(line) > len(prefix)) {
-			if dropped > 0 {
-				line = fmt.Appendf(line, " … [truncated %d bytes]", dropped)
-			}
-			if _, werr := write(append(line, '\n')); werr != nil {
-				return werr
-			}
-			line, dropped = line[:len(prefix)], 0
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		switch {
-		case err == nil, errors.Is(err, bufio.ErrBufferFull):
-		case errors.Is(err, io.EOF), errors.Is(err, context.Canceled):
-			return nil
-		default:
-			return err
-		}
-	}
-}
-
-// sharedLog serializes the writes of a stream's fanned-out sources.
-type sharedLog struct {
-	mu     sync.Mutex
-	client plugin.ClientStream
-}
-
-func (l *sharedLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.client.Write(p)
-}
-
-func (l *sharedLog) notice(format string, args ...any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	_ = plugin.WriteLogNotice(l.client, format, args...)
 }

@@ -2,6 +2,7 @@
 import { isRowMeta, withRowRef } from "@/types/projection";
 import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
+import ObjectDetailFacts from "./ObjectDetailFacts.vue";
 import Panel from "primevue/panel";
 import Button from "primevue/button";
 import Message from "primevue/message";
@@ -33,6 +34,8 @@ import { useLiveObject } from "../shared/useLiveObject";
 import { useToast } from "primevue/usetoast";
 
 const props = defineProps<PanelProps>();
+// In a dashboard cell the header reloads the panel, so the toolbar only
+// appears when it carries something else (the raw toggle).
 const emit = defineEmits<{ select: [row: Row] }>();
 
 const cfg = computed(
@@ -208,7 +211,7 @@ onUnmounted(clearCopiedTimer);
 <template>
   <div class="flex h-full flex-col">
     <div
-      v-if="!embedded"
+      v-if="!embedded || cfg.rawToggle"
       class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
       data-test="object-detail-toolbar"
     >
@@ -269,43 +272,54 @@ onUnmounted(clearCopiedTimer);
           @retry="load"
         />
         <div class="@container space-y-4">
-          <component
-            :is="embedded ? 'section' : Panel"
+          <template
             v-for="(section, index) in sections"
             :key="section.title ?? index"
-            v-bind="
-              embedded
-                ? { 'data-test': 'object-detail-flat' }
-                : { header: section.title }
-            "
           >
-            <h3
-              v-if="embedded && flatTitles && section.title"
-              class="mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
-            >
-              {{ section.title }}
-            </h3>
-            <ObjectDetailStats
-              v-if="section.layout === SectionLayout.Stats"
+            <ObjectDetailFacts
+              v-if="section.layout === SectionLayout.Facts"
               :fields="section.fields ?? []"
               :record="record()"
+              :copied-key="copiedKey"
+              @copy="copy"
             />
-            <dl v-else class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
-              <ObjectDetailFieldRow
-                v-for="field in section.fields ?? []"
-                :key="field.key"
-                :field="field"
+            <component
+              :is="embedded ? 'section' : Panel"
+              v-else
+              v-bind="
+                embedded
+                  ? { 'data-test': 'object-detail-flat' }
+                  : { header: section.title }
+              "
+            >
+              <h3
+                v-if="embedded && flatTitles && section.title"
+                class="mb-1 text-xs font-semibold tracking-wide text-muted-color uppercase"
+              >
+                {{ section.title }}
+              </h3>
+              <ObjectDetailStats
+                v-if="section.layout === SectionLayout.Stats"
+                :fields="section.fields ?? []"
                 :record="record()"
-                :now="now"
-                :copied="copiedKey === field.key"
-                :revealed="revealed[field.key]"
-                :revealing="revealing === field.key"
-                @copy="copy"
-                @reveal="reveal"
-                @open="openRelated"
               />
-            </dl>
-          </component>
+              <dl v-else class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
+                <ObjectDetailFieldRow
+                  v-for="field in section.fields ?? []"
+                  :key="field.key"
+                  :field="field"
+                  :record="record()"
+                  :now="now"
+                  :copied="copiedKey === field.key"
+                  :revealed="revealed[field.key]"
+                  :revealing="revealing === field.key"
+                  @copy="copy"
+                  @reveal="reveal"
+                  @open="openRelated"
+                />
+              </dl>
+            </component>
+          </template>
         </div>
       </div>
     </div>

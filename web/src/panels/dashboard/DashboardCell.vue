@@ -55,6 +55,7 @@ const SELF_REFRESHING = new Set<PanelType>([
   "document",
 ]);
 const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
+
 // These panels are as tall as their content; the others scroll inside a
 // fixed-height card.
 const CONTENT_SIZED = new Set<PanelType>(["metrics", "object_detail"]);
@@ -73,7 +74,7 @@ function reload(): void {
 <template>
   <section
     ref="root"
-    class="flex flex-col overflow-hidden rounded-xl border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+    class="flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
     :aria-label="cell.label ?? cell.key"
     data-test="dashboard-cell"
     :data-mounted="mounted || undefined"

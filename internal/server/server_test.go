@@ -303,6 +303,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 		Streams: []plugin.Stream{
 			{ID: "internal.echo", Kind: plugin.StreamTerminal, RouteID: "internal.echo"},
 			{ID: "internal.metrics", Kind: plugin.StreamMetrics, RouteID: "internal.metrics"},
+			{ID: "internal.samples", Kind: plugin.StreamMetrics, RouteID: "internal.samples"},
 			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
 			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
 			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
@@ -336,6 +337,16 @@ func (internalPlugin) Routes() []plugin.Route {
 		{
 			ID: "internal.metrics", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.metrics",
 			Stream: pollUpstream,
+		},
+		{
+			ID: "internal.samples", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.samples",
+			Stream: func(rc *plugin.RequestContext, c plugin.ClientStream) error {
+				n := 0
+				return plugin.ServeMetrics(rc, c, 5*time.Millisecond, func(context.Context, time.Time) (map[string]any, error) {
+					n++
+					return map[string]any{"n": n}, nil
+				})
+			},
 		},
 		{
 			ID: "internal.task", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.task",

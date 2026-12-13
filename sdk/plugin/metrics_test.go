@@ -157,3 +157,21 @@ func TestCounterRates(t *testing.T) {
 		t.Fatalf("rate after reset = %v, want 100", after["rxRate"])
 	}
 }
+
+func TestWriteMetricsBackfillSendsOneFrame(t *testing.T) {
+	var buf bytes.Buffer
+	if err := plugin.WriteMetricsBackfill(&buf, nil); err != nil || buf.Len() != 0 {
+		t.Fatalf("empty backfill wrote %q, %v", buf.String(), err)
+	}
+	past := []map[string]any{{"ts": 1, "cpu": 2}, {"ts": 3, "cpu": 4}}
+	if err := plugin.WriteMetricsBackfill(&buf, past); err != nil {
+		t.Fatal(err)
+	}
+	var env map[string][]map[string]float64
+	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
+		t.Fatalf("frame %q: %v", buf.String(), err)
+	}
+	if got := env[plugin.MetricsBackfillKey]; len(got) != 2 || got[1]["cpu"] != 4 {
+		t.Fatalf("backfill = %v", env)
+	}
+}
