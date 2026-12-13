@@ -6,10 +6,14 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// CatalogColumnCap bounds the columns a completion catalog carries; tables
-// and functions are always complete, so a huge schema still completes every
-// table name.
-const CatalogColumnCap = 50000
+// Caps on what a completion catalog carries, so a schema with hundreds of
+// thousands of objects still answers in one small response. Past a cap the
+// catalog is marked truncated and the editor says completion is partial.
+const (
+	CatalogColumnCap   = 50000
+	CatalogTableCap    = 20000
+	CatalogFunctionCap = 10000
+)
 
 // maxOverloads keeps signature help readable for heavily overloaded names.
 const maxOverloads = 6
@@ -21,6 +25,7 @@ type Catalog struct {
 	seen       map[string]bool
 	functions  map[string]int
 	columns    int
+	tables     int
 	namespaces map[string]bool
 }
 
@@ -59,6 +64,11 @@ func (c *Catalog) Namespace(name, detail string) {
 
 // Table adds a table or view; view selects the kind, comment becomes its info.
 func (c *Catalog) Table(namespace, name string, view bool, comment string) {
+	if c.tables >= CatalogTableCap {
+		c.out.Truncated = true
+		return
+	}
+	c.tables++
 	kind, detail := plugin.CompletionTable, "table"
 	if view {
 		kind, detail = plugin.CompletionView, "view"
@@ -86,6 +96,10 @@ func (c *Catalog) Function(name string, params []string, returns, info string) {
 		if len(item.Signatures) < maxOverloads {
 			item.Signatures = append(item.Signatures, sig)
 		}
+		return
+	}
+	if len(c.functions) >= CatalogFunctionCap {
+		c.out.Truncated = true
 		return
 	}
 	c.functions[name] = len(c.out.Items)

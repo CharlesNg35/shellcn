@@ -68,46 +68,45 @@ func TestCommandDocsRenderAsRedisSyntax(t *testing.T) {
 	}
 }
 
-func TestClassifyAgainstRealRedisFlagsFailsClosed(t *testing.T) {
-	table := realTable(t)
-	cases := map[string]commandRisk{
-		"GET k":                  riskRead,
-		"KEYS *":                 riskRead,
-		"HGETALL h":              riskRead,
-		"HEXISTS h f":            riskRead,
-		"DBSIZE":                 riskRead,
-		"PING":                   riskRead,
-		"INFO memory":            riskRead,
-		"CLIENT LIST":            riskRead,
-		"SLOWLOG GET 10":         riskRead,
-		"MEMORY USAGE k":         riskRead,
-		"EVAL_RO \"return 1\" 0": riskRead,
-		"EVALSHA_RO abc 0":       riskRead,
-		"FCALL_RO f 0":           riskRead,
-		"SORT_RO l":              riskRead,
-		"SET k v":                riskWrite,
-		"SORT l":                 riskWrite,
-		"EVAL \"return 1\" 0":    riskWrite,
-		"EVALSHA abc 0":          riskWrite,
-		"FCALL f 0":              riskWrite,
-		"SCRIPT LOAD x":          riskWrite,
-		"SCRIPT EXISTS abc":      riskWrite,
-		"FUNCTION LIST":          riskWrite,
-		"MULTI":                  riskWrite,
-		"EXEC":                   riskWrite,
-		"CONFIG GET maxmemory":   riskWrite,
-		"CLIENT SETNAME x":       riskWrite,
-		"ACL WHOAMI":             riskWrite,
-		"MODULE LIST":            riskWrite,
-		"SAVE":                   riskWrite,
-		"PUBLISH c m":            riskWrite,
-		"NOSUCHCOMMAND":          riskWrite,
-		"CONFIG SET maxmemory 1": riskDangerous,
-		"FLUSHDB":                riskDangerous,
-		"flushall":               riskDangerous,
-		"DEBUG SLEEP 0":          riskDangerous,
-		"SCRIPT FLUSH":           riskDangerous,
-	}
+// sharedRisks hold on every supported Redis version.
+var sharedRisks = map[string]commandRisk{
+	"GET k":                  riskRead,
+	"KEYS *":                 riskRead,
+	"HGETALL h":              riskRead,
+	"HEXISTS h f":            riskRead,
+	"DBSIZE":                 riskRead,
+	"PING":                   riskRead,
+	"INFO memory":            riskRead,
+	"CLIENT LIST":            riskRead,
+	"CONFIG GET maxmemory":   riskRead,
+	"SLOWLOG GET 10":         riskRead,
+	"MEMORY USAGE k":         riskRead,
+	"COMMAND COUNT":          riskRead,
+	"SET k v":                riskWrite,
+	"EVAL \"return 1\" 0":    riskWrite,
+	"EVALSHA abc 0":          riskWrite,
+	"SCRIPT LOAD x":          riskWrite,
+	"SCRIPT EXISTS abc":      riskWrite,
+	"MULTI":                  riskWrite,
+	"EXEC":                   riskWrite,
+	"PUBLISH c m":            riskWrite,
+	"NOSUCHCOMMAND":          riskWrite,
+	"SORT l":                 riskDangerous,
+	"SAVE":                   riskDangerous,
+	"MODULE LIST":            riskDangerous,
+	"CONFIG SET maxmemory 1": riskDangerous,
+	"CONFIG RESETSTAT":       riskDangerous,
+	"FLUSHDB":                riskDangerous,
+	"flushall":               riskDangerous,
+	"DEBUG SLEEP 0":          riskDangerous,
+	"SCRIPT FLUSH":           riskDangerous,
+	"CLIENT KILL ID 1":       riskDangerous,
+	"RESTORE k 0 x":          riskDangerous,
+	"BGREWRITEAOF":           riskDangerous,
+}
+
+func checkRisks(t *testing.T, table *commandTable, cases map[string]commandRisk) {
+	t.Helper()
 	for line, want := range cases {
 		args, err := parseCommand(line)
 		if err != nil {
@@ -117,13 +116,65 @@ func TestClassifyAgainstRealRedisFlagsFailsClosed(t *testing.T) {
 			t.Errorf("%s: risk %d, want %d", line, got, want)
 		}
 	}
+}
+
+func TestClassifyAgainstRedis7FailsClosed(t *testing.T) {
+	table := realTable(t, redis7Fixture)
+	checkRisks(t, table, sharedRisks)
+	checkRisks(t, table, map[string]commandRisk{
+		"EVAL_RO \"return 1\" 0": riskRead,
+		"EVALSHA_RO abc 0":       riskRead,
+		"FCALL_RO f 0":           riskRead,
+		"SORT_RO l":              riskRead,
+		"FCALL f 0":              riskWrite,
+		"FUNCTION LIST":          riskWrite,
+		"CLIENT SETNAME x":       riskWrite,
+		"ACL WHOAMI":             riskWrite,
+	})
+}
+
+func TestClassifyAgainstRedis6FailsClosed(t *testing.T) {
+	table := realTable(t, redis6Fixture)
+	checkRisks(t, table, sharedRisks)
+	checkRisks(t, table, map[string]commandRisk{
+		"CLIENT SETNAME x":  riskDangerous,
+		"OBJECT ENCODING k": riskRead,
+		"PUBSUB CHANNELS":   riskRead,
+	})
+}
+
+func TestClassifyWithoutATableUsesTheBuiltInReadList(t *testing.T) {
 	if classifyCommand(nil, []string{"HGET", "h", "f"}) != riskRead || classifyCommand(nil, []string{"EVAL", "x", "0"}) != riskWrite {
 		t.Fatal("without a command table the built-in read list decides")
 	}
 }
 
+func TestRenamedCommandsClassifyAsTheirOriginal(t *testing.T) {
+	table := realTable(t, redis7Fixture)
+	table.aliases = map[string]string{"XFLUSHDB": "FLUSHDB", "XCONFIG": "CONFIG"}
+	checkRisks(t, table, map[string]commandRisk{
+		"XFLUSHDB":                riskDangerous,
+		"xconfig set maxmemory 1": riskDangerous,
+		"XCONFIG GET maxmemory":   riskRead,
+	})
+	if got := specName(table, []string{"xconfig", "set", "a", "b"}); got != "XCONFIG SET" {
+		t.Fatalf("typed name = %q", got)
+	}
+}
+
+func TestConfigGetRedactsSecrets(t *testing.T) {
+	flat := redactConfig([]any{"requirepass", "hunter2", "maxmemory", "0", "masterauth", "", "tls-key-file-pass", "x"}).([]any)
+	if flat[1] != redactedValue || flat[3] != "0" || flat[5] != "" || flat[7] != redactedValue {
+		t.Fatalf("flat = %v", flat)
+	}
+	m := redactConfig(map[any]any{"masterauth": "s3cret", "maxmemory": "0"}).(map[any]any)
+	if m["masterauth"] != redactedValue || m["maxmemory"] != "0" {
+		t.Fatalf("map = %v", m)
+	}
+}
+
 func TestRealCommandDocsRenderSyntax(t *testing.T) {
-	table := realTable(t)
+	table := realTable(t, redis7Fixture)
 	if got := table.byName["SET"].usage(); !strings.HasPrefix(got, "SET key value [NX | XX]") {
 		t.Fatalf("SET usage = %q", got)
 	}

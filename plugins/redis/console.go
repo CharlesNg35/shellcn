@@ -40,13 +40,25 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 	size := &lineSize{}
 	bridge := plugin.NewTerminalBridge(client, size.set)
 	out := bridge.Output()
+	input := &inputFence{w: stdinW}
 	keys := &interrupts{r: stdin}
 	tabs := &tabWatch{r: keys}
-	line := term.NewTerminal(consoleIO{Reader: tabs, Writer: out}, prompt)
-	size.attach(line)
+	var history *skipCancelled
+	var line *term.Terminal
+	// newLine starts a line editor; a fresh one drops whatever the previous
+	// one had read past the end of its last line.
+	newLine := func(p string) *term.Terminal {
+		next := term.NewTerminal(consoleIO{Reader: tabs, Writer: out}, p)
+		if history == nil {
+			history = &skipCancelled{History: next.History, keys: keys}
+		}
+		next.History = history
+		size.attach(next)
+		return next
+	}
+	line = newLine(prompt)
+	line.SetBracketedPasteMode(true)
 	defer size.stop()
-	history := &skipCancelled{History: line.History, keys: keys}
-	line.History = history
 	if h.complete != nil {
 		// x/term copies the whole line for every key it offers the callback,
 		// which turns a large paste quadratic; so the callback is armed only
@@ -73,11 +85,20 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		if err := writeConsole(out, ansiYellow+question+ansiReset); err != nil {
 			return false
 		}
+		// Only what is typed after the question counts as the answer: the
+		// rest of a pasted script or keys typed ahead must not confirm it.
+		input.fence(bridge.InputReceived())
+		keys.pending = 0
 		history.skip = true
-		line.SetPrompt(answer)
+		line = newLine(answer)
 		reply, err := line.ReadLine()
-		line.SetPrompt(prompt)
 		history.skip = false
+		line = newLine(prompt)
+		keys.pending = 0
+		if errors.Is(err, term.ErrPasteIndicator) || input.pastedSinceFence() {
+			_ = writeConsole(out, ansiDim+"A pasted answer does not confirm; type it."+ansiReset+"\n")
+			return false
+		}
 		if err != nil || keys.cancelled(reply) {
 			return false
 		}
@@ -87,7 +108,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		reply = strings.ToLower(strings.TrimSpace(reply))
 		return reply == "y" || reply == "yes"
 	}
-	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
+	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(input)) }()
 
 	if err := writeConsole(out, banner); err != nil {
 		return err
@@ -128,20 +149,25 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 // ends. Resizes arrive on the bridge's own goroutine, and a late one would
 // repaint the prompt after the farewell.
 type lineSize struct {
-	mu    sync.Mutex
-	line  *term.Terminal
-	ended bool
+	mu         sync.Mutex
+	line       *term.Terminal
+	cols, rows int
+	ended      bool
 }
 
 func (s *lineSize) attach(line *term.Terminal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.line = line
+	if s.cols > 0 {
+		_ = line.SetSize(s.cols, s.rows)
+	}
 }
 
 func (s *lineSize) set(cols, rows int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cols, s.rows = cols, rows
 	if s.line != nil && !s.ended {
 		_ = s.line.SetSize(cols, rows)
 	}
@@ -158,9 +184,6 @@ type consoleIO struct {
 	io.Writer
 }
 
-// interrupts expands each Ctrl+C into cancelLine and counts the lines it
-// cancels. x/term reads it from the ReadLine goroutine, which is also the only
-// caller of cancelled and of the history hook, so it needs no locking.
 // tabWatch reports a Tab in the input before x/term reads it. x/term reads
 // on the goroutine that handles keys, so onTab may arm the line's callback.
 type tabWatch struct {
@@ -176,6 +199,9 @@ func (w *tabWatch) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// interrupts expands each Ctrl+C into cancelLine and counts the lines it
+// cancels. x/term reads it from the ReadLine goroutine, which is also the only
+// caller of cancelled and of the history hook, so it needs no locking.
 type interrupts struct {
 	r       io.Reader
 	pending int

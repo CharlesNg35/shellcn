@@ -15,6 +15,7 @@ import {
 } from "../query/completionCache";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useNotify } from "@/composables/useNotify";
+import { useAuthStore } from "@/stores/auth";
 import QueryToolbar from "../query/QueryToolbar.vue";
 import QueryResultsArea from "../query/QueryResultsArea.vue";
 import QueryHistoryDrawer from "../query/QueryHistoryDrawer.vue";
@@ -238,13 +239,15 @@ function completionParams(): Record<string, string> {
   }
 }
 
+const auth = useAuthStore();
+
 async function loadCompletions(): Promise<CompletionCatalog> {
   const routeId = queryConfig.value?.completionRouteId;
   if (!routeId) return EMPTY_CATALOG;
   const params = completionParams();
   try {
     const catalog = await cachedCatalog(
-      catalogKey(props.connectionId, routeId, params),
+      catalogKey(auth.user?.id ?? "", props.connectionId, routeId, params),
       () =>
         fetchDoc<CompletionCatalog>(
           props.connectionId,

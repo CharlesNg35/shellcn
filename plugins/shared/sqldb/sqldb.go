@@ -56,6 +56,8 @@ type QueryResult struct {
 	// TransactionPrepared reports that the open transaction is prepared and
 	// stays on the server when the tab closes.
 	TransactionPrepared bool `json:"transactionPrepared,omitempty"`
+	// Notice is a warning about what the run did beyond its results.
+	Notice string `json:"notice,omitempty"`
 }
 
 type StatementResult struct {

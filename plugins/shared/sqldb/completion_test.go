@@ -1,6 +1,7 @@
 package sqldb
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -60,5 +61,24 @@ func TestCatalogMarksTruncatedPastTheColumnCap(t *testing.T) {
 	}
 	if !cat.Result().Truncated {
 		t.Fatal("catalog past the cap is not marked truncated")
+	}
+}
+
+func TestCatalogCapsTablesAndFunctions(t *testing.T) {
+	tables := NewCatalog("")
+	for i := 0; i <= CatalogTableCap; i++ {
+		tables.Table("s", fmt.Sprintf("t%d", i), false, "")
+	}
+	if got := tables.Result(); !got.Truncated || len(got.Items) != CatalogTableCap {
+		t.Fatalf("tables: truncated=%v items=%d", got.Truncated, len(got.Items))
+	}
+	functions := NewCatalog("")
+	for i := 0; i <= CatalogFunctionCap; i++ {
+		functions.Function(fmt.Sprintf("f%d", i), nil, "int", "")
+	}
+	functions.Function("f0", []string{"x int"}, "int", "")
+	got := functions.Result()
+	if !got.Truncated || len(got.Items) != CatalogFunctionCap || len(got.Items[0].Signatures) != 2 {
+		t.Fatalf("functions: truncated=%v items=%d", got.Truncated, len(got.Items))
 	}
 }

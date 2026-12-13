@@ -12,6 +12,7 @@ import {
 import {
   closeFind,
   pasteIntoTerminal,
+  pasteTextIntoTerminal,
   terminal,
   terminalOutputHold,
   waitConnected,
@@ -215,6 +216,54 @@ test("read-only refuses a script that writes and runs the read-only script varia
   await page.keyboard.type("EXISTS console:eval");
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
+});
+
+test("a paste never answers the console's own confirmation", async ({
+  page,
+}) => {
+  await openConsole(page, writable);
+  await pasteTextIntoTerminal(page, "SET console:pasted 1\ny\n");
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(1);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await pasteTextIntoTerminal(
+    page,
+    "CONFIG SET maxmemory-samples 7\nCONFIG SET\n",
+  );
+  await expect
+    .poll(() => matchCount(page, "Type CONFIG SET to run it"))
+    .toBe(1);
+  await closeFind(page);
+  await terminal(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(2);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("SET console:pasted 2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
+  await closeFind(page);
+  await terminal(page).click();
+  await pasteTextIntoTerminal(page, "y");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "A pasted answer does not confirm"))
+    .toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("EXISTS console:pasted");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("CONFIG GET maxmemory-samples");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
+  await expect.poll(() => matchCount(page, '"5"')).toBe(1);
 });
 
 test("asks before writes and makes dangerous commands typed-confirm by name", async ({

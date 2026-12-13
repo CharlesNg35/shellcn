@@ -172,6 +172,12 @@ test("manual commit keeps changes until commit or rollback", async ({
   ).toBeVisible();
   await snapCurrent(page, "toolbar-overflow-menu-1024");
   await page.keyboard.press("Escape");
+  // The icon-only Commit names itself on keyboard focus.
+  await controls.getByRole("button", { name: "Roll back" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(controls.getByRole("button", { name: "Commit" })).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Commit the transaction");
+  await snapCurrent(page, "commit-tooltip-on-focus-1024");
   await page.setViewportSize({ width: 1440, height: 900 });
   await controls.getByRole("button", { name: "Roll back" }).click();
   await expect(controls).toBeHidden();

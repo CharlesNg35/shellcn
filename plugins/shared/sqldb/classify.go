@@ -457,6 +457,27 @@ var mysqlImplicitCommits = map[string]bool{
 	"GRANT": true, "REVOKE": true, "LOCK": true, "UNLOCK": true,
 }
 
+// ImplicitCommit returns the leading keyword of a statement that ends the
+// open transaction as a side effect (MySQL commits before DDL), or "".
+func ImplicitCommit(syntax Syntax, statement string) string {
+	if syntax != MySQLSyntax {
+		return ""
+	}
+	var words []string
+	for _, t := range tokenize(syntax, statement) {
+		if t.kind == tokWord {
+			words = append(words, t.upper())
+			if len(words) == 2 {
+				break
+			}
+		}
+	}
+	if len(words) == 0 || !mysqlImplicitCommits[words[0]] || len(words) > 1 && words[1] == "TEMPORARY" {
+		return ""
+	}
+	return words[0]
+}
+
 // TransactionEffect reports whether a statement that ran successfully opened
 // or closed a transaction, for drivers that do not expose the session state.
 func TransactionEffect(syntax Syntax, statement string) TxEffect {

@@ -218,7 +218,7 @@ const shownControls = computed(() =>
             class="!h-6"
             :disabled="running"
             aria-label="Commit"
-            title="Commit the transaction"
+            v-tooltip.bottom="'Commit the transaction'"
             data-test="query-commit"
             @click="emit('commit')"
           >
@@ -233,7 +233,7 @@ const shownControls = computed(() =>
             class="!h-6"
             :disabled="running"
             aria-label="Roll back"
-            title="Roll back the transaction"
+            v-tooltip.bottom="'Roll back the transaction'"
             data-test="query-rollback"
             @click="emit('rollback')"
           >
@@ -265,7 +265,7 @@ const shownControls = computed(() =>
           class="@3xl:!hidden"
           aria-label="More actions"
           aria-haspopup="true"
-          title="More actions"
+          v-tooltip.bottom="'More actions'"
           data-test="query-actions-overflow"
           @click="actionsMenu?.toggle($event)"
         >
@@ -283,7 +283,9 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           :aria-label="`History and saved queries (${shortcutLabel('history')})`"
-          :title="`History and saved queries (${shortcutLabel('history')})`"
+          v-tooltip.bottom="
+            `History and saved queries (${shortcutLabel('history')})`
+          "
           :aria-keyshortcuts="ariaShortcut('history')"
           data-test="query-history-button"
           @click="emit('history')"
@@ -298,7 +300,7 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           aria-label="Save query"
-          title="Save query"
+          v-tooltip.bottom="'Save query'"
           data-test="query-save-button"
           @click="emit('save')"
         >
@@ -316,7 +318,7 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           :aria-label="`Format query (${shortcutLabel('format')})`"
-          :title="`Format query (${shortcutLabel('format')})`"
+          v-tooltip.bottom="`Format query (${shortcutLabel('format')})`"
           :aria-keyshortcuts="ariaShortcut('format')"
           data-test="query-format-button"
           @click="emit('format')"
@@ -334,7 +336,9 @@ const shownControls = computed(() =>
           severity="secondary"
           :disabled="!canRun"
           class="!hidden @3xl:!inline-flex"
-          :title="`Show the plan of the statement at the cursor (${shortcutLabel('explain')})`"
+          v-tooltip.bottom="
+            `Show the plan of the statement at the cursor (${shortcutLabel('explain')})`
+          "
           :aria-keyshortcuts="ariaShortcut('explain')"
           data-test="query-explain-button"
           @click="emit('explain', false)"

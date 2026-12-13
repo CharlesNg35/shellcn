@@ -214,6 +214,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			run, err = q.explainStatements(statements, req.Explain)
 		}
 		var result QueryResult
+		wasOpen := inTransaction(conn)
 		if err == nil {
 			result, err = q.execute(client.Context(), conn, req, run, progress)
 		}
@@ -262,6 +263,9 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		placeStatements(result.Statements, req.Query, spans)
 		result.InTransaction = inTransaction(conn)
 		result.TransactionPrepared = transactionPrepared(conn)
+		if wasOpen {
+			result.Notice = implicitCommitNotice(q.Syntax, run)
+		}
 		if err := enc.Encode(result); err != nil {
 			return err
 		}
@@ -475,6 +479,20 @@ func (q QueryStream) opensTransaction(conn QueryConn, req QueryRequest, statemen
 		return false
 	}
 	return TransactionEffect(q.Syntax, statements[0]) == TxNone && !IsTransactionControl(q.Syntax, statements[0])
+}
+
+// implicitCommitNotice explains a transaction the database committed on its
+// own, so manual commit never ends one silently.
+func implicitCommitNotice(syntax Syntax, statements []string) string {
+	for _, statement := range statements {
+		if TransactionEffect(syntax, statement) == TxBegins || IsTransactionControl(syntax, statement) && ImplicitCommit(syntax, statement) == "" {
+			return ""
+		}
+		if lead := ImplicitCommit(syntax, statement); lead != "" {
+			return lead + " committed the open transaction: the database commits implicitly before and after this statement, so Roll back can no longer undo the earlier changes."
+		}
+	}
+	return ""
 }
 
 func queryAuditResult(err error) plugin.AuditResult {

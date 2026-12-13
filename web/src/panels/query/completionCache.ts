@@ -1,8 +1,10 @@
 import type { CompletionCatalog } from "@/types/completion";
+import { registerSessionCleanup } from "@/stores/session";
 
-// Catalogs are shared by every console of a connection and scope, so opening
-// another tab on the same database completes at once without a request. A
-// run that changes the schema invalidates them.
+// Catalogs are shared by every console of a user's connection and scope, so
+// opening another tab on the same database completes at once without a
+// request. A run that changes the schema invalidates them, and signing out
+// drops them all: what a user may see is not the next user's to complete.
 const TTL_MS = 5 * 60_000;
 const MAX_ENTRIES = 32;
 
@@ -14,6 +16,7 @@ interface Entry {
 const entries = new Map<string, Entry>();
 
 export function catalogKey(
+  userId: string,
   connectionId: string,
   routeId: string,
   params: Record<string, string>,
@@ -21,7 +24,7 @@ export function catalogKey(
   const sorted = Object.keys(params)
     .sort()
     .map((k) => `${k}=${params[k]}`);
-  return [connectionId, routeId, ...sorted].join("\u0000");
+  return [userId, connectionId, routeId, ...sorted].join("\u0000");
 }
 
 export function cachedCatalog(
@@ -49,11 +52,13 @@ export function cachedCatalog(
 // forgetCatalogs drops a connection's catalogs (every one when no id).
 export function forgetCatalogs(connectionId?: string): void {
   for (const key of [...entries.keys()]) {
-    if (!connectionId || key.startsWith(`${connectionId}\u0000`)) {
+    if (!connectionId || key.split("\u0000")[1] === connectionId) {
       entries.delete(key);
     }
   }
 }
+
+registerSessionCleanup("completionCatalogs", () => forgetCatalogs());
 
 const SCHEMA_CHANGE =
   /^\s*(create|alter|drop|rename|truncate|comment\s+on|db\.\S+\.(drop|rename)|db\.(create|drop))/i;

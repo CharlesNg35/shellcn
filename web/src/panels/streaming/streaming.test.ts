@@ -4164,6 +4164,40 @@ describe("query editor results", () => {
     expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
   });
 
+  it("warns when the database committed the open transaction on its own", async () => {
+    mockCodeMirror.value = "create table t (a int)";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const toast = (
+      w.vm as unknown as { $toast: { add: (message: unknown) => void } }
+    ).$toast;
+    const added = vi.spyOn(toast, "add");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        notice: "CREATE committed the open transaction",
+      }),
+    });
+    await flushPromises();
+    expect(added).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: "Transaction committed",
+        detail: "CREATE committed the open transaction",
+      }),
+    );
+    added.mockRestore();
+    w.unmount();
+  });
+
   it("warns when a tab with an open transaction closes", async () => {
     mockCodeMirror.value = "begin";
     const w = mount(QueryEditorPanel, {

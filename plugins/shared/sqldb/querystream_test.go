@@ -291,13 +291,14 @@ func TestCancelRequiresARequestID(t *testing.T) {
 // txConn reports an open transaction the way a driver would.
 type txConn struct {
 	fakeConn
-	inTx bool
+	inTx   bool
+	syntax Syntax
 }
 
 func (c *txConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
 	res, err := c.fakeConn.Run(ctx, statement, limit)
 	if err == nil {
-		switch TransactionEffect(PostgresSyntax, statement) {
+		switch TransactionEffect(c.syntax, statement) {
 		case TxBegins:
 			c.inTx = true
 		case TxEnds:
@@ -574,5 +575,41 @@ func TestStreamInfoIsTheFirstFrame(t *testing.T) {
 	info, _ := readFrame(t, out)["info"].(map[string]any)
 	if info["readOnly"] != true || info["transactions"] != false || info["rowLimit"] != float64(500) {
 		t.Fatalf("info = %v", info)
+	}
+}
+
+func TestManualCommitWarnsWhenDDLCommitsTheOpenTransaction(t *testing.T) {
+	conn := &txConn{syntax: MySQLSyntax}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: MySQLSyntax, Transactions: true}, conn)
+	first := send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 1", RequestID: "a", ManualCommit: true})
+	if first["inTransaction"] != true || first["notice"] != nil {
+		t.Fatalf("first run: %v", first)
+	}
+	ddl := send(t, in, out, QueryRequest{Query: "CREATE TABLE u (a int)", RequestID: "b", ManualCommit: true})
+	if ddl["inTransaction"] == true || !strings.Contains(fmt.Sprint(ddl["notice"]), "CREATE committed the open transaction") {
+		t.Fatalf("DDL run: %v", ddl)
+	}
+	again := send(t, in, out, QueryRequest{Query: "CREATE TABLE v (a int)", RequestID: "c", ManualCommit: true})
+	if again["notice"] != nil {
+		t.Fatalf("DDL without an open transaction warned: %v", again)
+	}
+}
+
+func TestImplicitCommitNotice(t *testing.T) {
+	cases := []struct {
+		syntax     Syntax
+		statements []string
+		want       bool
+	}{
+		{MySQLSyntax, []string{"INSERT INTO t VALUES (1)", "ALTER TABLE t ADD b int"}, true},
+		{MySQLSyntax, []string{"CREATE TEMPORARY TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"COMMIT", "CREATE TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"SELECT 1"}, false},
+		{PostgresSyntax, []string{"CREATE TABLE t (a int)"}, false},
+	}
+	for _, c := range cases {
+		if got := implicitCommitNotice(c.syntax, c.statements) != ""; got != c.want {
+			t.Errorf("%d %q: notice %v, want %v", c.syntax, c.statements, got, c.want)
+		}
 	}
 }

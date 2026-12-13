@@ -37,13 +37,63 @@ func (c *commandSpec) usage() string {
 type commandTable struct {
 	byName map[string]*commandSpec
 	names  []string
+
+	// aliases maps a command renamed with rename-command to the name Redis
+	// lists it under in COMMAND, learned with COMMAND INFO on first use.
+	mu      sync.Mutex
+	aliases map[string]string
+}
+
+// canonical is the name COMMAND lists a typed command under.
+func (t *commandTable) canonical(name string) string {
+	name = strings.ToUpper(name)
+	if t == nil {
+		return name
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if alias, ok := t.aliases[name]; ok {
+		return alias
+	}
+	return name
+}
+
+// resolve learns what an unlisted command is: Redis answers COMMAND INFO for
+// a renamed command with the entry of its original.
+func (t *commandTable) resolve(ctx context.Context, client *redisclient.Client, name string) {
+	name = strings.ToUpper(name)
+	if t == nil || t.byName[t.canonical(name)] != nil {
+		return
+	}
+	raw, err := client.Do(ctx, "COMMAND", "INFO", name).Result()
+	if err != nil {
+		return
+	}
+	entries := list(raw)
+	if len(entries) == 0 {
+		return
+	}
+	fields := list(entries[0])
+	if len(fields) == 0 {
+		return
+	}
+	original := strings.ToUpper(fmt.Sprint(fields[0]))
+	if original == name || t.byName[original] == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.aliases == nil {
+		t.aliases = map[string]string{}
+	}
+	t.aliases[name] = original
 }
 
 func (t *commandTable) lookup(args []string) *commandSpec {
 	if t == nil || len(args) == 0 {
 		return nil
 	}
-	name := strings.ToUpper(args[0])
+	name := t.canonical(args[0])
 	if len(args) > 1 {
 		if sub, ok := t.byName[name+" "+strings.ToUpper(args[1])]; ok {
 			return sub
@@ -427,13 +477,14 @@ var dangerousCommands = map[string]bool{
 }
 
 // inspectionCommands have no readonly flag in COMMAND yet only report state,
-// so read-only mode allows them. Anything else without the flag, scripts and
-// functions included (EVAL can write, only EVAL_RO is flagged), counts as a
-// write: unknown means refused, not allowed.
+// so read-only mode allows them. They match the typed name, as Redis 6 lists
+// no subcommands. Anything else without the flag, scripts and functions
+// included (EVAL can write, only EVAL_RO is flagged), counts as a write:
+// unknown means refused, not allowed. CONFIG GET replies have their secret
+// parameters redacted.
 var inspectionCommands = map[string]bool{
 	"PING": true, "ECHO": true, "INFO": true, "TIME": true, "LASTSAVE": true, "ROLE": true,
-	"COMMAND": true, "COMMAND COUNT": true, "COMMAND DOCS": true, "COMMAND INFO": true,
-	"COMMAND LIST": true, "COMMAND GETKEYS": true, "COMMAND GETKEYSANDFLAGS": true,
+	"COMMAND": true, "CONFIG GET": true,
 	"CLIENT LIST": true, "CLIENT INFO": true, "CLIENT ID": true, "CLIENT GETNAME": true,
 	"CLIENT GETREDIR": true, "CLIENT TRACKINGINFO": true,
 	"PUBSUB CHANNELS": true, "PUBSUB NUMSUB": true, "PUBSUB NUMPAT": true,
@@ -445,39 +496,51 @@ var inspectionCommands = map[string]bool{
 	"OBJECT ENCODING": true, "OBJECT IDLETIME": true, "OBJECT FREQ": true, "OBJECT REFCOUNT": true,
 }
 
+// specName is the command as typed, with its subcommand when it has one.
 func specName(t *commandTable, args []string) string {
-	if spec := t.lookup(args); spec != nil {
-		return spec.name
-	}
 	if len(args) == 0 {
 		return ""
 	}
-	return strings.ToUpper(args[0])
+	name := strings.ToUpper(args[0])
+	if spec := t.lookup(args); spec != nil && strings.Contains(spec.name, " ") {
+		return name + " " + strings.ToUpper(args[1])
+	}
+	return name
 }
 
+// classifyCommand fails closed: a read is a command Redis flags readonly or
+// one of the inspection commands; any other is a write, and a write in the
+// @dangerous category, or on the list above, is dangerous. Names are resolved
+// through rename-command aliases, so a renamed FLUSHDB is still dangerous.
 func classifyCommand(t *commandTable, args []string) commandRisk {
 	if len(args) == 0 {
 		return riskRead
 	}
-	name := strings.ToUpper(args[0])
-	if len(args) > 1 && dangerousCommands[name+" "+strings.ToUpper(args[1])] || dangerousCommands[name] {
+	root := t.canonical(args[0])
+	full := root
+	if len(args) > 1 {
+		full = root + " " + strings.ToUpper(args[1])
+	}
+	if dangerousCommands[full] || dangerousCommands[root] {
 		return riskDangerous
 	}
 	if t == nil {
-		if isReadOnlyCommand(args) {
+		if isReadOnlyCommand(append([]string{root}, args[1:]...)) {
 			return riskRead
 		}
 		return riskWrite
 	}
+	if inspectionCommands[full] || inspectionCommands[root] || strings.HasSuffix(full, " HELP") {
+		return riskRead
+	}
 	spec := t.lookup(args)
-	if spec == nil {
+	switch {
+	case spec == nil:
 		return riskWrite
-	}
-	if inspectionCommands[spec.name] || strings.HasSuffix(spec.name, " HELP") {
+	case spec.readOnly && !spec.write && !spec.admin:
 		return riskRead
-	}
-	if spec.readOnly && !spec.write && !spec.admin {
-		return riskRead
+	case spec.dangerous:
+		return riskDangerous
 	}
 	return riskWrite
 }

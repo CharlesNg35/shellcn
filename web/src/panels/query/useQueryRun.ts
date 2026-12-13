@@ -186,6 +186,7 @@ export function useQueryRun(opts: Options) {
     plan.value = null;
     results.value = statementResults(frame);
     activeTab.value = lastTab();
+    if (frame.notice) notify.warn("Transaction committed", frame.notice);
     if (!request) return;
     void opts.record({
       query: ranText(request.text, frame, request),

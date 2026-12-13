@@ -58,6 +58,7 @@ export interface QueryFrame extends Partial<StatementResult> {
   plan?: QueryPlan;
   inTransaction?: boolean;
   transactionPrepared?: boolean;
+  notice?: string;
   // Interim frame while the rest of a result past the row limit is read and
   // discarded: the rows kept so far and how many rows were read in total.
   progress?: boolean;

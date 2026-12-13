@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -166,29 +167,185 @@ func TestConsoleKeepsReadingControlsWhileOutputIsPaused(t *testing.T) {
 	}
 }
 
-func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testing.T) {
-	var ran []string
+func TestMain(m *testing.M) {
+	answerSettle = 200 * time.Millisecond
+	os.Exit(m.Run())
+}
+
+// liveConsole drives a console the way a person does: each frame is sent
+// only after the console has shown what the test waits for.
+type liveConsole struct {
+	t      *testing.T
+	in     *io.PipeWriter
+	client *consoleClient
+	done   chan error
+	ran    []string
+	mu     sync.Mutex
+}
+
+func startConsole(t *testing.T) *liveConsole {
+	t.Helper()
+	r, w := io.Pipe()
+	c := &liveConsole{t: t, in: w, client: &consoleClient{in: r, ctx: context.Background()}, done: make(chan error, 1)}
 	h := consoleHandler{run: func(command string, ask asker) string {
-		if strings.HasPrefix(command, "FLUSHDB") && !ask(confirmationError{message: "FLUSHDB is a dangerous command.", phrase: "FLUSHDB"}) {
+		held := confirmationError{message: command + " changes data."}
+		if strings.HasPrefix(command, "CONFIG SET") || strings.HasPrefix(command, "FLUSHDB") {
+			name := "CONFIG SET"
+			if strings.HasPrefix(command, "FLUSHDB") {
+				name = "FLUSHDB"
+			}
+			held = confirmationError{message: name + " is a dangerous command.", phrase: name}
+		}
+		if !strings.HasPrefix(command, "GET") && !ask(held) {
 			return "Cancelled."
 		}
-		ran = append(ran, command)
+		c.mu.Lock()
+		c.ran = append(c.ran, command)
+		c.mu.Unlock()
 		return "OK"
 	}}
-	out := runHandler(t, h,
-		"FLUSHDB\r", "y\r",
-		"FLUSHDB\r", " FLUSHDB \r",
-		"\x1b[A", "\x1b[A", "\r", "no\r",
-		"exit\r",
-	)
-	if strings.Join(ran, "|") != "FLUSHDB" {
-		t.Fatalf("ran %q: only the second FLUSHDB was confirmed with yes", ran)
+	go func() { c.done <- runConsole(c.client, "hello\n", "redis:0> ", h) }()
+	c.waitFor("redis:0> ", 1)
+	return c
+}
+
+func (c *liveConsole) send(frames ...string) {
+	c.t.Helper()
+	for _, f := range frames {
+		if _, err := c.in.Write([]byte(f)); err != nil {
+			c.t.Fatal(err)
+		}
 	}
-	if !strings.Contains(out, "Type \x1b[1mFLUSHDB\x1b[0m to run it: ") || !strings.Contains(out, "Cancelled.") {
+}
+
+// answer sends frames once the prompt has settled, as a person reading it
+// would.
+func (c *liveConsole) answer(frames ...string) {
+	c.t.Helper()
+	time.Sleep(answerSettle + 5*time.Millisecond)
+	c.send(frames...)
+}
+
+func (c *liveConsole) waitFor(text string, count int) {
+	c.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for strings.Count(c.client.output(), text) < count {
+		if time.Now().After(deadline) {
+			c.t.Fatalf("waited for %d× %q in %q", count, text, c.client.output())
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func (c *liveConsole) finish() ([]string, string) {
+	c.t.Helper()
+	c.send("exit\r")
+	select {
+	case err := <-c.done:
+		if err != nil {
+			c.t.Fatalf("runConsole: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		c.t.Fatal("console did not finish")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ran, c.client.output()
+}
+
+const (
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+	yesNo      = "Run it? [y/N] "
+)
+
+func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testing.T) {
+	c := startConsole(t)
+	c.send("FLUSHDB\r")
+	c.waitFor("to run it: ", 1)
+	c.answer("y\r")
+	c.waitFor("Cancelled.", 1)
+	c.send("FLUSHDB\r")
+	c.waitFor("to run it: ", 2)
+	c.answer(" FLUSHDB \r")
+	c.waitFor("OK", 1)
+	c.send("\x1b[A", "\x1b[A", "\r")
+	c.waitFor("to run it: ", 3)
+	c.answer("no\r")
+	c.waitFor("Cancelled.", 2)
+	ran, out := c.finish()
+	if strings.Join(ran, "|") != "FLUSHDB" {
+		t.Fatalf("ran %q: only the second FLUSHDB was confirmed with its name", ran)
+	}
+	if !strings.Contains(out, "Type \x1b[1mFLUSHDB\x1b[0m to run it: ") {
 		t.Fatalf("no typed confirmation prompt: %q", out)
 	}
 	if strings.Contains(out, "redis:0>  FLUSHDB ") {
 		t.Fatalf("the answer was recalled from history: %q", out)
+	}
+}
+
+func TestConsoleIgnoresAnswersPastedOrTypedBeforeThePrompt(t *testing.T) {
+	cases := map[string]struct {
+		frames []string
+		prompt string
+	}{
+		"paste carrying its own yes":          {[]string{pasteStart + "SET zz:paste 1\ry\r" + pasteEnd}, yesNo},
+		"paste carrying the typed phrase":     {[]string{pasteStart + "CONFIG SET maxmemory-samples 7\rCONFIG SET\r" + pasteEnd}, "to run it: "},
+		"type-ahead in the same frame":        {[]string{"SET zz:ahead 1\ry\r"}, yesNo},
+		"type-ahead in frames before the ask": {[]string{"SET zz:ahead 1\r", "y", "\r"}, yesNo},
+		"answer racing the prompt":            {[]string{"SET zz:ahead 1\r", pasteStart + "y\r" + pasteEnd + "y\r"}, yesNo},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			c := startConsole(t)
+			c.send(tc.frames...)
+			c.waitFor(tc.prompt, 1)
+			c.answer("\r")
+			c.waitFor("Cancelled.", 1)
+			c.send("GET k\r")
+			c.waitFor("OK", 1)
+			ran, _ := c.finish()
+			if strings.Join(ran, "|") != "GET k" {
+				t.Fatalf("ran %q: an answer sent before the prompt confirmed", ran)
+			}
+		})
+	}
+}
+
+func TestConsoleDropsTheRestOfAPasteStillArrivingAtThePrompt(t *testing.T) {
+	c := startConsole(t)
+	c.send(pasteStart + "SET zz:paste 1\r")
+	c.waitFor(yesNo, 1)
+	c.answer("y\r" + pasteEnd)
+	c.send("\r")
+	c.waitFor("Cancelled.", 1)
+	ran, _ := c.finish()
+	if len(ran) != 0 {
+		t.Fatalf("ran %q: the rest of the paste answered the prompt", ran)
+	}
+}
+
+func TestConsoleRefusesAPastedAnswer(t *testing.T) {
+	for name, answer := range map[string][]string{
+		"ended by a pasted Enter": {pasteStart + "y\r" + pasteEnd},
+		"ended by a typed Enter":  {pasteStart + "y" + pasteEnd, "\r"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := startConsole(t)
+			c.send("SET k 1\r")
+			c.waitFor(yesNo, 1)
+			c.answer(answer...)
+			c.waitFor("A pasted answer does not confirm", 1)
+			c.send("SET k 2\r")
+			c.waitFor(yesNo, 2)
+			c.answer("y\r")
+			c.waitFor("OK", 1)
+			ran, _ := c.finish()
+			if strings.Join(ran, "|") != "SET k 2" {
+				t.Fatalf("ran %q, want only the typed confirmation", ran)
+			}
+		})
 	}
 }
 

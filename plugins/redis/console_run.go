@@ -64,8 +64,13 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 	if len(args) == 0 {
 		return commandOutcome{}, fmt.Errorf("%w: command is empty", plugin.ErrInvalidInput)
 	}
+	if table.lookup(args) == nil {
+		ctx, cancel := commandContext(parent, s)
+		table.resolve(ctx, client, args[0])
+		cancel()
+	}
 	out := commandOutcome{name: specName(table, args)}
-	if why, ok := modeCommands[strings.ToUpper(args[0])]; ok {
+	if why, ok := modeCommands[table.canonical(args[0])]; ok {
 		return out, fmt.Errorf("%w: %s", plugin.ErrInvalidInput, why)
 	}
 	risk := classifyCommand(table, args)
@@ -87,9 +92,52 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 	if err != nil {
 		return out, err
 	}
+	if len(args) > 1 && table.canonical(args[0]) == "CONFIG" && strings.EqualFold(args[1], "GET") {
+		out.value = redactConfig(out.value)
+	}
 	out.status = isStatusReply(strings.ToUpper(args[0]), out.value, risk == riskRead)
 	return out, nil
 }
+
+// redactConfig hides credential parameters in a CONFIG GET reply: the
+// console never shows a secret the gateway keeps from its users.
+func redactConfig(value any) any {
+	secret := func(name any) bool {
+		n := strings.ToLower(fmt.Sprint(name))
+		return strings.Contains(n, "pass") || n == "masterauth"
+	}
+	switch v := value.(type) {
+	case []any:
+		out := append([]any(nil), v...)
+		for i := 0; i+1 < len(out); i += 2 {
+			if secret(out[i]) && fmt.Sprint(out[i+1]) != "" {
+				out[i+1] = redactedValue
+			}
+		}
+		return out
+	case map[any]any:
+		out := make(map[any]any, len(v))
+		for k, item := range v {
+			if secret(k) && fmt.Sprint(item) != "" {
+				item = redactedValue
+			}
+			out[k] = item
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			if secret(k) && fmt.Sprint(item) != "" {
+				item = redactedValue
+			}
+			out[k] = item
+		}
+		return out
+	}
+	return value
+}
+
+const redactedValue = "(redacted)"
 
 func dangerPhrase(name string, risk commandRisk) string {
 	if risk != riskDangerous {
