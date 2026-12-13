@@ -118,8 +118,55 @@ test("data grid: copy cells, rows and INSERT statements", async ({
   await expect
     .poll(() => clipboard(page))
     .toMatch(
-      /^INSERT INTO "public"\."customers" \("id", .*'user2@example\.test'/,
+      /^INSERT INTO "public"\."customers" \("id", .*'user2@example\.test'.*, NULL \/\* redacted \*\/\);$/,
     );
+});
+
+test("data grid: redacted columns never match, sort or filter", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  const first = page.waitForRequest((r) =>
+    r.url().includes("/x/postgresql.table.rows"),
+  );
+  await openCustomers(page);
+  const rowsURL = new URL((await first).url());
+
+  // The api_token column is masked, and offers no sort or filter control.
+  await expect(cell(page, "api_token", 0)).toHaveText("***");
+  await header(page, "api_token").hover();
+  await expect(
+    header(page, "api_token").locator('[data-test="column-filter-button"]'),
+  ).toHaveCount(0);
+
+  async function status(query: Record<string, string>) {
+    const url = new URL(rowsURL);
+    for (const [k, v] of Object.entries(query)) url.searchParams.append(k, v);
+    const res = await page.request.get(url.toString());
+    return { status: res.status(), body: await res.text() };
+  }
+  // The table alias would be the whole row, redacted columns included.
+  const hostile: Record<string, string>[] = [
+    { "where.t": "contains:zq-hidden" },
+    { sort: "-t" },
+    { "where.api_token": "starts:zq" },
+    { sort: "api_token" },
+    { "where.nope": "eq:1" },
+  ];
+  for (const query of hostile) {
+    const res = await status(query);
+    expect(res.status, JSON.stringify(query)).toBe(400);
+    expect(res.body).not.toContain("zq-hidden");
+  }
+  const search = await status({ filter: "zq-hidden-7" });
+  expect(search.status).toBe(200);
+  expect(JSON.parse(search.body).items).toHaveLength(0);
+  const plain = await status({ filter: "user7@example.test" });
+  expect(JSON.parse(plain.body).items.length).toBeGreaterThan(0);
+
+  await main(page).getByPlaceholder("Filter…").fill("zq-hidden-7");
+  await expect(grid(page).locator("tbody tr[data-rid]")).toHaveCount(0);
 });
 
 test("data grid: context menu filters by a cell value and opens the value viewer", async ({

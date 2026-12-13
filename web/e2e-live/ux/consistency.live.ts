@@ -68,7 +68,7 @@ async function openRow(page: Page, text: string): Promise<void> {
     .getByRole("row")
     .filter({ hasText: text })
     .first()
-    .getByRole("cell")
+    .getByRole("gridcell")
     .nth(1)
     .click();
 }
@@ -238,7 +238,7 @@ test("postgresql grid shows old and epoch dates as stored", async ({
     await connectLive("postgresql");
     await expandTree(page, ["Databases", "shop", "public"]);
     await openTreeItem(page, "live_dates");
-    const cells = grid(page).getByRole("row").nth(1).getByRole("cell");
+    const cells = grid(page).getByRole("row").nth(1).getByRole("gridcell");
     await expect(cells.filter({ hasText: "1965-04-02" })).toHaveCount(1, {
       timeout: 20_000,
     });
