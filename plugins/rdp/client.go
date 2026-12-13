@@ -218,8 +218,9 @@ func (c *rdpClient) classify(err error) error {
 
 // nlaReplyToCredentials is grdp's name for the CredSSP step that waits for the
 // server's answer to the NTLM authenticate message; grdp exposes no other marker
-// of how far NLA got. TestDialRDPServerClosingAfterCredentials drives grdp's real
-// exchange, so a rename upstream fails that test instead of silently passing.
+// of how far NLA got. TestDialRDPServerClosingAfterCredentialsReportsSignIn drives
+// grdp's real exchange, so a rename upstream fails that test instead of
+// silently passing.
 const nlaReplyToCredentials = "read NLA pubkey response"
 
 // closedDuringSignIn reports a server that ends the session with an orderly

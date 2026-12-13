@@ -578,10 +578,9 @@ useConnectionInvalidationRefresh({
 }
 .graph-canvas .vue-flow__attribution {
   --xy-attribution-background-color: transparent;
-  opacity: 0.6;
 }
 .graph-canvas .vue-flow__attribution a {
-  color: var(--p-surface-400);
+  color: var(--p-text-muted-color);
 }
 @media (prefers-reduced-motion: no-preference) {
   .graph-canvas .vue-flow__node,
