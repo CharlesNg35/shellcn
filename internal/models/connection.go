@@ -47,6 +47,10 @@ type Connection struct {
 	AIAllowDestructive bool
 	AIAutoApprove      bool
 
+	// Environment tags the target's deployment stage so the UI can warn before
+	// acting on production.
+	Environment Environment
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -61,6 +65,25 @@ const (
 )
 
 func (Connection) TableName() string { return "connections" }
+
+type Environment string
+
+const (
+	EnvironmentNone    Environment = ""
+	EnvironmentDev     Environment = "dev"
+	EnvironmentTest    Environment = "test"
+	EnvironmentStaging Environment = "staging"
+	EnvironmentProd    Environment = "prod"
+)
+
+// Valid reports whether e is one of the known environments (or unset).
+func (e Environment) Valid() bool {
+	switch e {
+	case EnvironmentNone, EnvironmentDev, EnvironmentTest, EnvironmentStaging, EnvironmentProd:
+		return true
+	}
+	return false
+}
 
 // ConnectionFolder is a per-user sidebar grouping for visible connections.
 type ConnectionFolder struct {
@@ -83,6 +106,7 @@ type ConnectionPlacement struct {
 	ConnectionID string `gorm:"primaryKey"`
 	FolderID     string `gorm:"index"`
 	SortOrder    int
+	Favorite     bool
 	UpdatedAt    time.Time
 }
 

@@ -1,0 +1,133 @@
+// Package connerr classifies connection failures into a small set of causes the
+// UI can explain, independent of which protocol driver produced them.
+package connerr
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
+	"os"
+	"regexp"
+	"strings"
+	"syscall"
+)
+
+// Cause is a protocol-agnostic reason a connection could not be established.
+type Cause string
+
+const (
+	Unknown     Cause = ""
+	Refused     Cause = "refused"
+	Timeout     Cause = "timeout"
+	DNS         Cause = "dns"
+	Auth        Cause = "auth"
+	TLS         Cause = "tls"
+	Unreachable Cause = "unreachable"
+)
+
+// Classify inspects typed errors first and falls back to the message text, since
+// many drivers flatten the underlying network error into a string.
+func Classify(err error) Cause {
+	if err == nil {
+		return Unknown
+	}
+	if c := classifyTyped(err); c != Unknown {
+		return c
+	}
+	return ClassifyText(err.Error())
+}
+
+func classifyTyped(err error) Cause {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		if dnsErr.IsTimeout {
+			return Timeout
+		}
+		return DNS
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return Refused
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		return Unreachable
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
+		return Timeout
+	}
+	if isTLSError(err) {
+		return TLS
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return Timeout
+	}
+	return Unknown
+}
+
+func isTLSError(err error) bool {
+	var (
+		unknownAuthority x509.UnknownAuthorityError
+		hostname         x509.HostnameError
+		invalid          x509.CertificateInvalidError
+		record           tls.RecordHeaderError
+		verify           *tls.CertificateVerificationError
+	)
+	return errors.As(err, &unknownAuthority) || errors.As(err, &hostname) ||
+		errors.As(err, &invalid) || errors.As(err, &record) || errors.As(err, &verify)
+}
+
+type textRule struct {
+	cause    Cause
+	patterns []string
+}
+
+// Ordered: authentication wins over the transport words a driver may wrap it
+// in, and TLS wins over the generic "handshake".
+var textRules = []textRule{
+	{Auth, []string{
+		"password authentication failed", "sqlstate 28p01", "sqlstate 28000",
+		"access denied for user", "authenticationfailed", "authentication failed",
+		"wrongpass", "noauth", "unable to authenticate", "invalid credentials",
+		"permission denied (publickey", "login failed", "auth error", "unauthorized",
+		"invalid username or password", "ldap result code 49", "status code 401",
+	}},
+	{DNS, []string{"no such host", "name resolution", "server misbehaving", "temporary failure in name resolution"}},
+	{Refused, []string{"connection refused", "actively refused", "econnrefused"}},
+	{Unreachable, []string{"no route to host", "network is unreachable", "host is unreachable", "ehostunreach", "enetunreach"}},
+	{Timeout, []string{"i/o timeout", "deadline exceeded", "timed out", "timeout"}},
+	{TLS, []string{"x509", "certificate", "tls: ", "tls handshake", "ssl"}},
+	{Unreachable, []string{"handshake", "connection reset", "broken pipe", "eof"}},
+}
+
+// ClassifyText matches common driver messages. It is the only option once a
+// failure has been reduced to a string, such as a stored session reason.
+func ClassifyText(msg string) Cause {
+	lower := strings.ToLower(msg)
+	if strings.TrimSpace(lower) == "" {
+		return Unknown
+	}
+	for _, rule := range textRules {
+		for _, p := range rule.patterns {
+			if strings.Contains(lower, p) {
+				return rule.cause
+			}
+		}
+	}
+	return Unknown
+}
+
+var codePrefix = regexp.MustCompile(`^(?:unavailable|invalid input|not found|forbidden|unauthorized|internal|unknown|deadline exceeded|canceled|conflict|not supported):\s*`)
+
+// Clean strips leading status-code prefixes ("unavailable: ") that describe how
+// the server classified a failure rather than what went wrong.
+func Clean(msg string) string {
+	out := strings.TrimSpace(msg)
+	for {
+		next := codePrefix.ReplaceAllString(out, "")
+		if next == out {
+			return out
+		}
+		out = strings.TrimSpace(next)
+	}
+}

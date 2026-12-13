@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/charlesng35/shellcn/internal/auth"
+	"github.com/charlesng35/shellcn/internal/connerr"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/policy"
 	"github.com/charlesng35/shellcn/internal/session"
@@ -22,6 +23,7 @@ const statusClientClosedRequest = 499
 type errorEnvelope struct {
 	Error  string              `json:"error"`
 	Fields []plugin.FieldError `json:"fields,omitempty"`
+	Cause  connerr.Cause       `json:"cause,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -86,8 +88,11 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		msg = http.StatusText(status)
 	}
 	env := errorEnvelope{Error: msg}
-	if status == http.StatusBadRequest {
+	switch status {
+	case http.StatusBadRequest:
 		env.Fields = plugin.FieldErrorsFrom(err)
+	case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		env.Cause = connerr.Classify(err)
 	}
 	writeJSON(w, status, env)
 }
