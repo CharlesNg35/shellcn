@@ -422,6 +422,12 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Hidden means absent for the handler.** The request's own values decide what
+  `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
+  value and then strips it: a handler only ever reads fields the form would
+  show. Choice fields take single values only (text, number, boolean); options
+  from an `OptionsSource` are checked for membership by the handler with
+  `CheckChoice`.
 - **Field types map to PrimeVue controls** by the renderer (the numeric widget —
   plain/stepper/slider — is the plugin's choice; `min`/`max` come from validators,
   enforced server-side too). Adding a field type is a renderer concern only.
