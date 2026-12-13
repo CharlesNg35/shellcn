@@ -97,6 +97,13 @@ body {
   outline-offset: 2px;
   border-radius: 4px;
 }
+/* Header cells sit flush against their scroller's top edge, which would clip
+   an outset ring. */
+th:focus-visible,
+[role="columnheader"]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
 input:focus-visible,
 textarea:focus-visible,
 [data-pc-name="select"]:focus-visible,

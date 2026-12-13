@@ -51,7 +51,7 @@ test("table controls: postgresql sessions filter and pause", async ({
 
   // The choice survives reopening the table.
   await page.reload();
-  await main(page).getByRole("button", { name: "Connect" }).click();
+  await main(page).getByRole("button", { name: "Connect", exact: true }).click();
   await expect(
     main(page).getByRole("button", { name: "Disconnect" }),
   ).toBeVisible({ timeout: 30_000 });
@@ -118,5 +118,37 @@ test("connection picker: reaches a connection from the rail and the drawer", asy
     await page.setViewportSize({ width, height: 900 });
     await selectConnection(page, conn.name);
     await expect(page).toHaveURL(/\/c\//);
+  }
+});
+
+test("grid header: keyboard focus ring stays inside a short viewport", async ({
+  page,
+  connectLive,
+}) => {
+  await page.setViewportSize({ width: 720, height: 450 });
+  await connectLive("postgresql");
+  await openTreeItem(page, "Server activity");
+  await main(page).getByRole("tab", { name: "Sessions" }).click();
+  const head = grid(page).locator("th[tabindex='0']").first();
+  await expect(head).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      theme === "dark",
+    );
+    await page.keyboard.press("Shift");
+    await head.focus();
+    const ring = await head.evaluate((th) => {
+      const s = getComputedStyle(th);
+      return {
+        visible: th.matches(":focus-visible"),
+        offset: parseFloat(s.outlineOffset),
+        width: parseFloat(s.outlineWidth),
+      };
+    });
+    expect(ring.visible).toBe(true);
+    expect(ring.width).toBeGreaterThan(0);
+    expect(ring.offset + ring.width).toBeLessThanOrEqual(0);
+    await snap(page, `header-focus-720x450-${theme}`);
   }
 });
