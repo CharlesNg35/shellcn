@@ -88,6 +88,67 @@ describe("HomeView", () => {
     expect(attention(wrapper)).toBe("0");
   });
 
+  it("says why each connection needs attention, most severe first", async () => {
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    served = [
+      summary({
+        id: "a",
+        name: "slow-db",
+        health: "error",
+        healthCause: "timeout",
+      }),
+      summary({
+        id: "b",
+        name: "bad-login",
+        health: "error",
+        healthCause: "auth",
+      }),
+      summary({
+        id: "c",
+        name: "swapped",
+        health: "error",
+        healthCause: "identity_changed",
+      }),
+      summary({ id: "d", name: "odd", health: "error", healthCause: "weird" }),
+    ];
+    const wrapper = await mountHome();
+    const cards = wrapper
+      .find('[data-test="home-health"]')
+      .findAll("[data-home-connection]")
+      .map((c) => c.text());
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toContain("swapped");
+    expect(cards[0]).toContain("Server identity changed");
+    expect(cards[1]).toContain("Authentication failed");
+    expect(cards[2]).toContain("Timed out");
+    expect(cards[3]).toContain("Last connection failed");
+    expect(cards.join(" ")).not.toContain("Idle");
+  });
+
+  it("shows the first cards and lets the user show them all", async () => {
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    served = Array.from({ length: 12 }, (_, i) =>
+      summary({
+        id: `e${i}`,
+        name: `e${i}`,
+        health: "error",
+        healthCause: "refused",
+      }),
+    );
+    const wrapper = await mountHome();
+    const section = () => wrapper.find('[data-test="home-health"]');
+    expect(section().findAll("[data-home-connection]")).toHaveLength(8);
+    const toggle = section().find('[data-test="home-health-toggle"]');
+    expect(toggle.text()).toBe("Show all 12");
+    await toggle.trigger("click");
+    expect(section().findAll("[data-home-connection]")).toHaveLength(12);
+    expect(section().find('[data-test="home-health-toggle"]').text()).toBe(
+      "Show fewer",
+    );
+  });
+
   it("lists the most recent failures first", async () => {
     const conns = useConnectionsStore();
     conns.loaded = true;

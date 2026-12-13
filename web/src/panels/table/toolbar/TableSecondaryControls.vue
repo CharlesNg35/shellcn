@@ -17,6 +17,8 @@ const props = defineProps<{
   layout: ColumnLayout;
   showColumns: boolean;
   density: "comfortable" | "compact";
+  // A short viewport always uses compact rows, so there is nothing to toggle.
+  densityLocked?: boolean;
   loading: boolean;
   exportable: boolean;
   exportName: string;
@@ -58,11 +60,15 @@ const moreItems = computed<MenuItem[]>(() => [
         },
       ]
     : []),
-  {
-    label: densityLabel.value,
-    icon: props.density === "compact" ? "rows-3" : "rows-4",
-    command: () => emit("toggleDensity"),
-  },
+  ...(props.densityLocked
+    ? []
+    : [
+        {
+          label: densityLabel.value,
+          icon: props.density === "compact" ? "rows-3" : "rows-4",
+          command: () => emit("toggleDensity"),
+        },
+      ]),
   ...(props.exportable
     ? [
         {
@@ -111,6 +117,7 @@ const moreItems = computed<MenuItem[]>(() => [
         :icon-only="iconOnly"
       />
       <Button
+        v-if="!densityLocked"
         v-tooltip.bottom="densityLabel"
         type="button"
         size="small"

@@ -10,12 +10,18 @@ import router from "./router";
 import { primeVuePassthrough } from "./primevue/preset";
 import { useTheme } from "./composables/useTheme";
 import { useDensityAttribute } from "./stores/preferences";
+import { handleChunkError, installChunkErrorHandling } from "./lib/chunkErrors";
 import "./style.css";
 
 // Apply the stored/system theme app-wide before first paint so every route
 // (including login) renders in the right scheme with no flash.
 useTheme();
 useDensityAttribute();
+
+// A chunk that fails to download, on boot or later, shows an error with a
+// retry instead of leaving the loader up for good.
+installChunkErrorHandling(router);
+void router.isReady().catch(handleChunkError);
 
 createApp(App)
   .use(createPinia())

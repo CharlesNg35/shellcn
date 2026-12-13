@@ -46,6 +46,8 @@ interface ConnectionView {
 
 interface ConnectionLayout {
   treeSidebarWidth: number;
+  // The width to come back to when a hidden tree is shown again.
+  treeSidebarRestore?: number;
 }
 
 export interface TableViewState {
@@ -138,6 +140,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       next < MIN_TREE_SIDEBAR_WIDTH
         ? MIN_TREE_SIDEBAR_WIDTH
         : Math.min(MAX_TREE_SIDEBAR_WIDTH, next);
+  }
+
+  function toggleTreeSidebar(id: string): void {
+    const l = layout(id);
+    if (l.treeSidebarWidth > 0) {
+      l.treeSidebarRestore = l.treeSidebarWidth;
+      l.treeSidebarWidth = 0;
+      return;
+    }
+    l.treeSidebarWidth = l.treeSidebarRestore || DEFAULT_TREE_SIDEBAR_WIDTH;
   }
 
   function setConnected(id: string, on: boolean): void {
@@ -296,7 +308,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       if (layouts.value[id] || typeof l?.treeSidebarWidth !== "number") {
         continue;
       }
-      layouts.value[id] = { treeSidebarWidth: l.treeSidebarWidth };
+      layouts.value[id] = {
+        treeSidebarWidth: l.treeSidebarWidth,
+        treeSidebarRestore:
+          typeof l.treeSidebarRestore === "number"
+            ? l.treeSidebarRestore
+            : undefined,
+      };
     }
   }
 
@@ -342,6 +360,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     view,
     layout,
     setTreeSidebarWidth,
+    toggleTreeSidebar,
     open,
     setConnected,
     isConnected,

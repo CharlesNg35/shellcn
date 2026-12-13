@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Upstream errors name the service.** `plugin.ServiceErrorForHTTPStatus(service, status, message, overrides)` is `ErrorForHTTPStatus` reading "Vault returned 502: Bad Gateway" instead of "upstream returned 502". Both still return nil for a 2xx and 304, now documented, so every response can pass through them.'
+time: 2026-12-13T22:00:00.000000000Z

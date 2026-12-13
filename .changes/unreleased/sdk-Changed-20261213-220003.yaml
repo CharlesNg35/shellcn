@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**SNI in every TLS mode.** `TLSSettings.Config` sends `Host` as the server name in require and verify-ca too; verify-ca still checks the chain only, and only verify-full checks the name.'
+time: 2026-12-13T22:00:03.000000000Z

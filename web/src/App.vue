@@ -16,11 +16,18 @@ import {
 } from "./panels/shared/heldConfirmation";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
-import WasmStage from "./panels/wasm/WasmStage.vue";
-import WebProxyStage from "./panels/web/WebProxyStage.vue";
+import ChunkLoadError from "./components/ChunkLoadError.vue";
+import { chunkError } from "./lib/chunkErrors";
+import { stagesWanted } from "./panels/shared/stageDemand";
 import { encodeRedirectTarget } from "./router/redirect";
 
 // The bulk result table loads only once a run has results to show.
+const WasmStage = defineAsyncComponent(
+  () => import("./panels/wasm/WasmStage.vue"),
+);
+const WebProxyStage = defineAsyncComponent(
+  () => import("./panels/web/WebProxyStage.vue"),
+);
 const BulkResultDialog = defineAsyncComponent(
   () => import("./panels/shared/BulkResultDialog.vue"),
 );
@@ -140,11 +147,12 @@ onUnmounted(() => {
       <AppRouteLoader v-if="routeLoading" label="Loading view" />
     </Transition>
   </template>
+  <ChunkLoadError v-if="chunkError" />
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
   <HeldConfirmationDialog v-if="pendingConfirmation" />
-  <WasmStage />
-  <WebProxyStage />
+  <WasmStage v-if="stagesWanted.wasm" />
+  <WebProxyStage v-if="stagesWanted.webProxy" />
   <ConfirmDialog>
     <template #message="{ message }">
       <div class="flex items-start gap-3">

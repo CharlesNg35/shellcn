@@ -3,9 +3,11 @@ import { ROW_REF } from "@/types/projection";
 import { rowRef, withRowRef } from "@/types/projection";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   useId,
+  useTemplateRef,
   watch as vueWatch,
   watchEffect,
 } from "vue";
@@ -26,7 +28,10 @@ import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import Button from "primevue/button";
 import { useMediaQuery } from "@vueuse/core";
+import { useShortViewport } from "@/composables/useShortViewport";
 import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
+import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
+import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
 import { refSubtitle, viewForGroup } from "./treeNavigation";
 import { useTabHost } from "@/composables/useTabHost";
 import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
@@ -494,9 +499,78 @@ function onSelectList(kind: string, params?: Record<string, string>): void {
 
 // Below 1024px the tree floats over the content and closes after a pick.
 const narrow = useMediaQuery("(max-width: 1023.98px)");
+const short = useShortViewport();
+// On a short screen one open view is already named by its panel title.
+const showStrip = computed(
+  () => view.value.views.length > (short.value ? 1 : 0),
+);
+const treeHidden = computed(() => layout.value.treeSidebarWidth === 0);
+const treeKey = shortcutKeys().tree;
 const treeOverlay = ref(false);
 function closeOverlay(): void {
   if (narrow.value) treeOverlay.value = false;
+}
+
+function openTarget(t: TreeMenuTarget): void {
+  if (t.row) openDetail(t.row, t.qualifier, t.parentParams);
+  else if (t.groupKey) onSelectGroup(t.groupKey);
+  else if (t.resourceKind) onSelectList(t.resourceKind, t.listParams);
+  closeOverlay();
+}
+
+const resourceTree =
+  useTemplateRef<InstanceType<typeof ResourceTree>>("resourceTree");
+const nodeMenuHost =
+  useTemplateRef<InstanceType<typeof ResourceContextMenu>>("nodeMenuHost");
+const nodeMenu = useTreeNodeMenu({
+  connectionId: () => props.connectionId,
+  actions: () => props.actions,
+  resource: (kind) => resourceByKind.value.get(kind),
+  open: openTarget,
+  openPinned: (t) => {
+    openTarget(t);
+    const id = view.value.activeViewId;
+    if (id) ws.pinView(props.connectionId, id);
+  },
+  refresh: (t) => void resourceTree.value?.refreshNode(t.key),
+  onDone: refreshTree,
+});
+
+// The node a menu was opened on gets focus back when the menu closes without
+// handing it elsewhere (a dialog an action opened keeps it).
+let nodeMenuReturn: HTMLElement | null = null;
+
+function onNodeMenuHide(): void {
+  const node = nodeMenuReturn;
+  nodeMenuReturn = null;
+  void nextTick(() => {
+    const active = document.activeElement;
+    const lost =
+      !active ||
+      active === document.body ||
+      Boolean(
+        active.closest(
+          '[data-test="grid-context-menu"], [data-test="grid-row-menu"]',
+        ),
+      );
+    if (node?.isConnected && lost) {
+      node.focus();
+    }
+  });
+}
+
+function onNodeMenu(t: TreeMenuTarget, at: MouseEvent | HTMLElement): void {
+  nodeMenu.target.value = t;
+  nodeMenuReturn =
+    at instanceof HTMLElement
+      ? at
+      : ((at.target as HTMLElement | null)?.closest<HTMLElement>(
+          '[role="treeitem"]',
+        ) ?? null);
+  void nextTick(() => {
+    if (at instanceof HTMLElement) nodeMenuHost.value?.openAt(at);
+    else nodeMenuHost.value?.showAt(at);
+  });
 }
 
 const SIDEBAR_MAX_RATIO = 0.6;
@@ -605,9 +679,10 @@ onBeforeUnmount(() => {
       <div
         data-test="resource-sidebar"
         class="h-full min-h-0 overflow-hidden border-r border-surface-200 dark:border-surface-800"
-        :class="{ 'border-r-0': layout.treeSidebarWidth === 0 }"
+        :class="{ 'invisible border-r-0': treeHidden && !narrow }"
       >
         <ResourceTree
+          ref="resourceTree"
           :refresh-key="treeRefreshKey"
           :connection-id="connectionId"
           :connection-name="connectionName"
@@ -617,13 +692,14 @@ onBeforeUnmount(() => {
           @select-group="(k) => (onSelectGroup(k), closeOverlay())"
           @select-node="(r, q, p) => (openDetail(r, q, p), closeOverlay())"
           @select-list="(k, p) => (onSelectList(k, p), closeOverlay())"
+          @node-menu="onNodeMenu"
         />
       </div>
       <div
         v-if="!narrow"
         data-test="resource-sidebar-resizer"
         role="separator"
-        tabindex="0"
+        :tabindex="treeHidden ? -1 : 0"
         aria-label="Resize resource sidebar"
         aria-orientation="vertical"
         :aria-valuemin="0"
@@ -641,10 +717,33 @@ onBeforeUnmount(() => {
     </div>
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
       <div
-        v-if="narrow"
-        class="flex shrink-0 items-center border-b border-surface-200 bg-surface-50 px-1 dark:border-surface-800 dark:bg-surface-900"
+        v-if="narrow || showStrip || treeHidden"
+        class="flex shrink-0 items-stretch border-b border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900"
       >
         <Button
+          v-if="!narrow"
+          class="mx-1 shrink-0 self-center"
+          text
+          rounded
+          size="small"
+          severity="secondary"
+          :aria-expanded="!treeHidden"
+          :aria-label="treeHidden ? 'Show resource tree' : 'Hide resource tree'"
+          :title="`${treeHidden ? 'Show' : 'Hide'} the resource tree (${treeKey})`"
+          data-test="resource-tree-collapse"
+          @click="ws.toggleTreeSidebar(connectionId)"
+        >
+          <AppIcon
+            :icon="{
+              type: 'lucide',
+              value: treeHidden ? 'panel-left-open' : 'panel-left-close',
+            }"
+            :size="15"
+          />
+        </Button>
+        <Button
+          v-if="narrow"
+          class="mx-1 shrink-0 self-center"
           text
           size="small"
           severity="secondary"
@@ -656,21 +755,22 @@ onBeforeUnmount(() => {
           <AppIcon :icon="{ type: 'lucide', value: 'list-tree' }" :size="15" />
           <span class="text-xs">Browse</span>
         </Button>
+        <WorkbenchTabStrip
+          v-if="showStrip"
+          class="min-w-0 flex-1 border-b-0!"
+          :connection-id="connectionId"
+          :views="view.views"
+          :active-id="view.activeViewId"
+          :is-live="liveView"
+          :controls="viewRegionId"
+          @activate="ws.activateView(connectionId, $event)"
+          @pin="ws.pinView(connectionId, $event)"
+          @toggle-pinned="ws.togglePinned(connectionId, $event)"
+          @close="closeViewTab"
+          @close-many="closeViewTabs"
+          @reorder="ws.setViews(connectionId, $event)"
+        />
       </div>
-      <WorkbenchTabStrip
-        v-if="view.views.length"
-        :connection-id="connectionId"
-        :views="view.views"
-        :active-id="view.activeViewId"
-        :is-live="liveView"
-        :controls="viewRegionId"
-        @activate="ws.activateView(connectionId, $event)"
-        @pin="ws.pinView(connectionId, $event)"
-        @toggle-pinned="ws.togglePinned(connectionId, $event)"
-        @close="closeViewTab"
-        @close-many="closeViewTabs"
-        @reorder="ws.setViews(connectionId, $event)"
-      />
 
       <div :id="viewRegionId" class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive
@@ -749,5 +849,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    <ResourceContextMenu
+      ref="nodeMenuHost"
+      :connection-id="connectionId"
+      :menu="nodeMenu.menu"
+      :model="nodeMenu.model.value"
+      @hide="onNodeMenuHide"
+    />
   </div>
 </template>

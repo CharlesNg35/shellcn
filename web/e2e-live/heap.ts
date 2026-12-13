@@ -66,3 +66,25 @@ export async function measureMemory(page: Page): Promise<MemorySample> {
     await cdp.detach();
   }
 }
+
+// Chromium-only: writes a V8 heap snapshot (after a GC) to path, for diffing
+// two points of a run by constructor.
+export async function writeHeapSnapshot(
+  page: Page,
+  path: string,
+): Promise<void> {
+  const { createWriteStream } = await import("node:fs");
+  const cdp = await page.context().newCDPSession(page);
+  const out = createWriteStream(path);
+  try {
+    cdp.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) =>
+      out.write(chunk),
+    );
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+  } finally {
+    await new Promise((resolve) => out.end(resolve));
+    await cdp.detach();
+  }
+}

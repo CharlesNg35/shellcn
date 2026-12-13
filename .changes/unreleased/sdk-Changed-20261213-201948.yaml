@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**Timeouts are 504 where the deadline stays in the chain.** `fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)` over a context deadline is 504 with the cause `timeout`, and its detail is hidden; flattened with `%v`, the same failure stays 503 with its text. The built-in plugins and the plugin host keep the cause on every dial, handshake and session-open path, so a timeout there is 504 and a refused or failed connection stays 503 with its text, whichever plugin dialled. Wrap your own dial errors the same way to match.'
+time: 2026-12-13T20:19:48.49164439Z

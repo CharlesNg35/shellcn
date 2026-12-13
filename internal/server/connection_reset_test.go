@@ -1,0 +1,115 @@
+package server_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/charlesng35/shellcn/internal/session"
+)
+
+func putConnection(t *testing.T, h *harness, id, body string) {
+	t.Helper()
+	if resp := h.do(t, http.MethodPut, "/api/connections/"+id, "op", strings.NewReader(body)); resp.Status != http.StatusOK {
+		t.Fatalf("update: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+}
+
+// Saving a name, environment or assistant setting leaves live sessions open;
+// only a change to how the connection is reached closes them.
+func TestSavingConnectionSettingsClosesSessionsOnlyWhenReachChanges(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections", "op", strings.NewReader(
+		`{"name":"keep","protocol":"tester","transport":"direct","config":{"host":"a.local","password":"pw-one"}}`))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", resp.Status, resp.Body)
+	}
+	id := createConnID(t, resp)
+	open := func() {
+		t.Helper()
+		if resp := h.do(t, http.MethodPost, "/api/connections/"+id+"/session", "op", nil); resp.Status != http.StatusOK {
+			t.Fatalf("keepalive: %d (%s)", resp.Status, resp.Body)
+		}
+	}
+	sessions := func() int { return h.pluginSessions.Stats().Sessions }
+	open()
+
+	putConnection(t, h, id, `{"name":"renamed","transport":"direct","config":{"host":"a.local"},"environment":"prod","aiMode":"read_write"}`)
+	if got := sessions(); got != 1 {
+		t.Fatalf("after renaming and retagging: sessions = %d, want 1", got)
+	}
+	putConnection(t, h, id, `{"name":"renamed","transport":"direct","config":{"host":"a.local","password":"pw-one"},"environment":"prod","aiMode":"read_write"}`)
+	if got := sessions(); got != 1 {
+		t.Fatalf("after re-entering the same password: sessions = %d, want 1", got)
+	}
+
+	putConnection(t, h, id, `{"name":"renamed","transport":"direct","config":{"host":"a.local","password":"pw-two"},"environment":"prod","aiMode":"read_write"}`)
+	if got := sessions(); got != 0 {
+		t.Fatalf("after changing the password: sessions = %d, want 0", got)
+	}
+	open()
+	putConnection(t, h, id, `{"name":"renamed","transport":"direct","config":{"host":"b.local"},"environment":"prod","aiMode":"read_write"}`)
+	if got := sessions(); got != 0 {
+		t.Fatalf("after changing the host: sessions = %d, want 0", got)
+	}
+}
+
+// A stream whose session a settings change closed ends with a retryable
+// close that says why, so the viewer reconnects with the new settings.
+func TestStreamCutBySettingsChangeClosesAsServiceRestart(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections", "op", strings.NewReader(
+		`{"name":"cut","protocol":"tester","transport":"direct","config":{"host":"a.local"}}`))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", resp.Status, resp.Body)
+	}
+	id := createConnID(t, resp)
+	tok := h.mintTicket(t, "op", id, "tester.ws", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/"+id+"/x/tester.ws?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for h.pluginSessions.Stats().Sessions == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	putConnection(t, h, id, `{"name":"cut","transport":"direct","config":{"host":"b.local"}}`)
+	if err := c.Write(ctx, websocket.MessageText, []byte("x")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for err == nil {
+		_, _, err = c.Read(ctx)
+	}
+	var ce websocket.CloseError
+	if !errors.As(err, &ce) || ce.Code != websocket.StatusServiceRestart || !strings.Contains(ce.Reason, "settings changed") {
+		t.Fatalf("close = %v, want service restart naming the settings change", err)
+	}
+}
+
+// A reach change that also ends someone's access must tell that user their
+// access ended, never that the settings changed (which they would retry).
+func TestAReachChangeThatAlsoEndsAccessClosesWithTheAccessVerdict(t *testing.T) {
+	h := newHarness(t)
+	grant := grantView(t, h, "c-op", "viewer")
+	viewer := openSink(t, h, "viewer", "c-op")
+	openSink(t, h, "op", "c-op")
+	// Revoked in the store, as another instance would, so only the save's own
+	// re-check can notice it.
+	if err := h.store.Grants.Delete(context.Background(), grant); err != nil {
+		t.Fatal(err)
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	expectAccessEnded(t, viewer, "the stream of a user who lost access in the same save")
+	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); ok {
+		t.Fatal("the reach change left the owner's session open")
+	}
+}

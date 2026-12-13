@@ -140,3 +140,29 @@ export async function openConnection(page: Page, name: string): Promise<void> {
 export function uniqueName(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}`;
 }
+
+// Calls the ShellCN API from inside the signed-in page, with its CSRF token.
+export async function pageApi<T>(
+  page: Page,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      const me = await fetch("/api/auth/me").then((r) => r.json());
+      const res = await fetch(`/api${path}`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": me.csrfToken,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
+      return text ? JSON.parse(text) : undefined;
+    },
+    { method, path, body },
+  ) as Promise<T>;
+}
