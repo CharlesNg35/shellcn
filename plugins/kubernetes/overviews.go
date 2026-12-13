@@ -202,10 +202,8 @@ func rolloutHistoryTab(kindName string) plugin.Panel {
 				col("images", "Images", notSort),
 				col("changeCause", "Change cause", notSort),
 				col("createdAt", "Created", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime }),
-				col("source", "Source"),
 			},
 			RowActionIDs: []string{"kubernetes.rollout.rollback"},
-			DefaultSort:  &plugin.SortKey{Field: "revision", Desc: true},
 			EmptyText:    "No revisions recorded yet.",
 		},
 	}

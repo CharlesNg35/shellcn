@@ -14,9 +14,10 @@ func configPrefix(secret bool) string {
 func configDataTab(secret bool) plugin.Panel {
 	p := configPrefix(secret)
 	cols := []plugin.Column{col("key", "Key"), col("size", "Size", func(c *plugin.Column) { c.Type = plugin.ColumnBytes })}
-	empty := "This ConfigMap has no data."
+	empty, note := "This ConfigMap has no data.", ""
 	if secret {
 		empty = "This Secret has no data."
+		note = "Values stay hidden. Revealing one is recorded in the audit log."
 	} else {
 		cols = append(cols, col("preview", "Value", notSort))
 	}
@@ -29,6 +30,7 @@ func configDataTab(secret bool) plugin.Panel {
 			ActionIDs:    []string{p + ".key.add"},
 			RowActionIDs: []string{p + ".edit", p + ".key.remove"},
 			EmptyText:    empty,
+			Note:         note,
 		},
 	}
 }

@@ -576,3 +576,46 @@ func TestRolloutActionsAreWiredToHistoryKinds(t *testing.T) {
 		}
 	}
 }
+
+func columnKeys(cols []plugin.Column) []string {
+	keys := make([]string, len(cols))
+	for i, c := range cols {
+		keys[i] = c.Key
+	}
+	return keys
+}
+
+func TestPodHealthAndUsageColumnsComeBeforePlacement(t *testing.T) {
+	keys := columnKeys(podColumns())
+	ns := slices.Index(keys, "namespace")
+	for _, k := range []string{"status", "restarts", "cpu", "memory", "age"} {
+		if i := slices.Index(keys, k); i < 0 || i > ns {
+			t.Errorf("%s at %d, namespace at %d: %v", k, i, ns, keys)
+		}
+	}
+}
+
+func TestRolloutHistoryKeepsTheRouteOrderAndNoSourceColumn(t *testing.T) {
+	cfg := rolloutHistoryTab("deployment").Config.(plugin.TableConfig)
+	if cfg.DefaultSort != nil {
+		t.Errorf("history needs no client sort, the route lists newest first: %+v", cfg.DefaultSort)
+	}
+	if slices.Contains(columnKeys(cfg.Columns), "source") {
+		t.Errorf("source column is noise: %v", columnKeys(cfg.Columns))
+	}
+}
+
+func TestSecretDataNotesHiddenValuesAndAudit(t *testing.T) {
+	secret := configDataTab(true).Config.(plugin.TableConfig)
+	if !strings.Contains(secret.Note, "hidden") || !strings.Contains(secret.Note, "audit") {
+		t.Errorf("secret note = %q", secret.Note)
+	}
+	if cm := configDataTab(false).Config.(plugin.TableConfig); cm.Note != "" {
+		t.Errorf("ConfigMap values are visible, no note needed: %q", cm.Note)
+	}
+	for _, c := range secret.Columns {
+		if c.Key == "binary" && c.Type != plugin.ColumnBool {
+			t.Errorf("binary column type = %q", c.Type)
+		}
+	}
+}

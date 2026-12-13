@@ -121,6 +121,18 @@ var (
 
 func nameCol() plugin.Column { return col("name", "Name") }
 func nsCol() plugin.Column   { return col("namespace", "Namespace") }
+
+// podColumns puts health and usage before placement so they stay in view on a
+// narrow panel; namespace, node and IP follow.
+func podColumns() []plugin.Column {
+	return []plugin.Column{
+		nameCol(), col("ready", "Ready", notSort), col("status", "Status", statusBadge(podSeverities)),
+		col("restarts", "Restarts", num), col("cpu", "CPU (m)", num),
+		col("memory", "Memory", func(c *plugin.Column) { c.Type = plugin.ColumnBytes }), ageCol(),
+		nsCol(), col("node", "Node"), col("podIP", "IP", notSort),
+	}
+}
+
 func jobColumns() []plugin.Column {
 	return []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("completions", "Completions", notSort), col("duration", "Duration"), col("active", "Active", num), ageCol()}
 }
@@ -142,7 +154,7 @@ var kinds = []kind{
 	{
 		name: "pod", title: "Pods", category: "workloads", icon: "box", namespaced: true,
 		gvr:        schema.GroupVersionResource{Version: "v1", Resource: "pods"},
-		columns:    []plugin.Column{nameCol(), nsCol(), col("ready", "Ready", notSort), col("status", "Status", statusBadge(podSeverities)), col("restarts", "Restarts", num), col("cpu", "CPU (m)", num), col("memory", "Memory", func(c *plugin.Column) { c.Type = plugin.ColumnBytes }), col("node", "Node"), col("podIP", "IP", notSort), ageCol()},
+		columns:    podColumns(),
 		extra:      podRow,
 		actionIDs:  []string{"kubernetes.pod.open", "kubernetes.pod.debug", "kubernetes.resource.delete"},
 		detailTabs: podDetailTabs(),
