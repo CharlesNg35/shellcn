@@ -218,6 +218,29 @@ describe("MetricsPanel", () => {
     expect(await line()).toMatchObject({ warnAt: 1600, criticalAt: 1900 });
   });
 
+  it("treats a full hour of coarse backfill as covering the hour", async () => {
+    localStorage.setItem("shellcn.metrics.range", "3600000");
+    try {
+      const w = mountPanel({
+        series: [{ key: "cpu", label: "CPU", unit: "%" }],
+      });
+      const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+      const end = 1765003600000;
+      // RRD-style: one sample a minute, the oldest 59m29s before the newest.
+      const backfill = Array.from({ length: 60 }, (_, i) => ({
+        ts: end - 3_569_000 + i * 60_000,
+        cpu: i,
+      }));
+      vm.onFrame(JSON.stringify({ backfill }));
+      vm.onFrame(JSON.stringify({ ts: end, cpu: 1 }));
+      await nextAnimationFrame();
+      await flushPromises();
+      expect(w.find('[data-test="metrics-collecting"]').exists()).toBe(false);
+    } finally {
+      localStorage.removeItem("shellcn.metrics.range");
+    }
+  });
+
   it("skips a sample that carries none of the charted series", async () => {
     const w = mountPanel({
       series: [{ key: "rate", label: "In", unit: "bytes/s" }],

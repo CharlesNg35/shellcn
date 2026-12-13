@@ -11,7 +11,7 @@ import {
   type SeriesWindow,
 } from "./metrics/seriesBuffer";
 import { chartGroups } from "./metrics/chartGroups";
-import { chartSpan } from "./metrics/chartSpan";
+import { chartSpan, sampleStep } from "./metrics/chartSpan";
 import { formatDurationSeconds } from "@/lib/format";
 import type { PanelProps } from "../core/types";
 import type {
@@ -109,7 +109,12 @@ const gate = useRenderGate(() => {
   const end = buffer.latest ?? Date.now();
   windowEnd.value = end;
   chartData.value = buffer.window(end - range.value);
-  span.value = chartSpan(chartData.value.x[0], end, range.value);
+  span.value = chartSpan(
+    chartData.value.x[0],
+    end,
+    range.value,
+    sampleStep(chartData.value.x),
+  );
 });
 watch(range, () => gate.schedule());
 
