@@ -697,9 +697,22 @@ the editor chooses (for example the route and database) to filter history. The
 list is paged in the store (`limit`, `before` cursor), and a search decrypts one
 batch at a time until the page is full.
 
+*User preferences.* Small per-user settings that should follow the user across
+browsers live on the server: `/api/me/preferences` for the user's own values
+(later the choices now kept in `useUserStorage`), and
+`/api/connections/{id}/preferences` for values kept on one connection (a
+dashboard's layout), behind the connection's `connection.use` access. Both
+offer `GET ?prefix=` and `GET`/`PUT`/`DELETE /{key}` with a `{"value": <json>}`
+body. Nobody but the owner, admins included, reads or changes them. The server
+enforces the key shape (a lowercase namespace and up to six dot-separated
+parts, at most 128 characters), at most 16 KiB of JSON per value and 500 keys
+per user. Writing the value already stored changes nothing, so only a real
+change or a removal leaves one `preference.update` or `preference.delete` audit
+row; the row names the key, never the value.
+
 *Deleting a connection* deletes everything users kept on it
 (`Store.DeleteConnectionData`): grants, placements, plugin storage, AI chats and
-their messages, query history and saved queries. Audit entries, recordings and
+their messages, query history, saved queries and preferences. Audit entries, recordings and
 revoked agent enrollments stay as the record of what happened. A store test seeds
 every model with a `connection_id` column and fails when a new one is neither
 deleted nor listed as kept with a reason.

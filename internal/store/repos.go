@@ -614,6 +614,22 @@ func (s *gormPreferenceStore) Get(ctx context.Context, userID, key string) (mode
 	return p, nil
 }
 
+func (s *gormPreferenceStore) List(ctx context.Context, userID, connectionID, prefix string) ([]models.Preference, error) {
+	var list []models.Preference
+	q := s.db.WithContext(ctx).Where("user_id = ? AND connection_id = ?", userID, connectionID)
+	if prefix != "" {
+		q = q.Where("pref_key LIKE ? ESCAPE '\\'", escapeSQLLikePrefix(prefix))
+	}
+	err := q.Order("pref_key").Find(&list).Error
+	return list, err
+}
+
+func (s *gormPreferenceStore) Count(ctx context.Context, userID string) (int64, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&models.Preference{}).Where("user_id = ?", userID).Count(&n).Error
+	return n, err
+}
+
 func (s *gormPreferenceStore) Set(ctx context.Context, p *models.Preference) error {
 	p.UpdatedAt = time.Now()
 	return s.db.WithContext(ctx).Save(p).Error
@@ -621,6 +637,10 @@ func (s *gormPreferenceStore) Set(ctx context.Context, p *models.Preference) err
 
 func (s *gormPreferenceStore) Delete(ctx context.Context, userID, key string) error {
 	return s.db.WithContext(ctx).Delete(&models.Preference{}, "user_id = ? AND pref_key = ?", userID, key).Error
+}
+
+func (s *gormPreferenceStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Delete(&models.Preference{}, "connection_id = ?", connectionID).Error
 }
 
 type gormProtocolSettingStore struct{ db *gorm.DB }

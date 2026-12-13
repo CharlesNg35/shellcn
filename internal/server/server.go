@@ -261,6 +261,10 @@ func (s *Server) routes() chi.Router {
 				pr.Post("/connections/{id}/session", s.handleKeepaliveConnectionSession)
 				pr.Delete("/connections/{id}/session", s.handleDisconnectConnectionSession)
 				pr.Post("/connections/{id}/session/trust", s.handleTrustConnectionIdentity)
+				pr.Get("/connections/{id}/preferences", s.handleListPreferences)
+				pr.Get("/connections/{id}/preferences/{key}", s.handleGetPreference)
+				pr.Put("/connections/{id}/preferences/{key}", s.handlePutPreference)
+				pr.Delete("/connections/{id}/preferences/{key}", s.handleDeletePreference)
 				pr.Post("/connection-folders", s.handleCreateConnectionFolder)
 				pr.Put("/connection-folders/{folderId}", s.handleUpdateConnectionFolder)
 				pr.Delete("/connection-folders/{folderId}", s.handleDeleteConnectionFolder)
@@ -272,6 +276,11 @@ func (s *Server) routes() chi.Router {
 			}
 
 			pr.Get("/audit/me", s.handleMyAudit)
+
+			pr.Get("/me/preferences", s.handleListPreferences)
+			pr.Get("/me/preferences/{key}", s.handleGetPreference)
+			pr.Put("/me/preferences/{key}", s.handlePutPreference)
+			pr.Delete("/me/preferences/{key}", s.handleDeletePreference)
 
 			// AI exposes shared status plus owner-scoped provider CRUD.
 			if s.deps.AI != nil {

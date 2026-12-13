@@ -1237,6 +1237,31 @@ func (s *memPreferenceStore) Get(_ context.Context, userID, key string) (models.
 	return p, nil
 }
 
+func (s *memPreferenceStore) List(_ context.Context, userID, connectionID, prefix string) ([]models.Preference, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var list []models.Preference
+	for _, p := range s.m {
+		if p.UserID == userID && p.ConnectionID == connectionID && strings.HasPrefix(p.Key, prefix) {
+			list = append(list, p)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+	return list, nil
+}
+
+func (s *memPreferenceStore) Count(_ context.Context, userID string) (int64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var n int64
+	for _, p := range s.m {
+		if p.UserID == userID {
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (s *memPreferenceStore) Set(_ context.Context, p *models.Preference) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1250,6 +1275,17 @@ func (s *memPreferenceStore) Delete(_ context.Context, userID, key string) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, prefKey(userID, key))
+	return nil
+}
+
+func (s *memPreferenceStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, p := range s.m {
+		if p.ConnectionID == connectionID {
+			delete(s.m, k)
+		}
+	}
 	return nil
 }
 
