@@ -568,11 +568,30 @@ export const primeVuePassthrough = {
     inputChip: "min-w-16 flex-1",
     input:
       "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
-    // PrimeVue leaves the suggestions button without a name.
-    dropdown: {
-      class:
-        "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
-      "aria-label": "Show suggestions",
+    // PrimeVue renders this toggle without a name. Named after its field: an
+    // aria-label is reused, and a label referenced by aria-labelledby (which
+    // a <label for> cannot be) is joined after the button's own text.
+    dropdown: (o: {
+      props?: { ariaLabel?: string; ariaLabelledby?: string; inputId?: string };
+    }) => {
+      const p = o.props ?? {};
+      const base = {
+        class:
+          "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+      };
+      if (p.ariaLabel) {
+        return { ...base, "aria-label": `Show ${p.ariaLabel} suggestions` };
+      }
+      if (p.ariaLabelledby && p.inputId) {
+        const id = `${p.inputId}-suggestions`;
+        return {
+          ...base,
+          id,
+          "aria-label": "Show suggestions for",
+          "aria-labelledby": `${id} ${p.ariaLabelledby}`,
+        };
+      }
+      return { ...base, "aria-label": "Show suggestions" };
     },
     loader:
       "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",

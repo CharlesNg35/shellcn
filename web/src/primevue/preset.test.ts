@@ -290,6 +290,14 @@ describe("primeVuePassthrough", () => {
     );
   });
 
+  it("names the autocomplete dropdown toggle", () => {
+    const dropdown = primeVuePassthrough.autocomplete.dropdown;
+    expect(dropdown({ props: { ariaLabel: "Namespace" } })["aria-label"]).toBe(
+      "Show Namespace suggestions",
+    );
+    expect(dropdown({})["aria-label"]).toBe("Show suggestions");
+  });
+
   it("keeps the native file input out of the tab order and a11y tree", () => {
     expect(primeVuePassthrough.fileupload.input).toEqual({
       class: "sr-only",
