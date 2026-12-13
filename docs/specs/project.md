@@ -935,7 +935,9 @@ has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
 row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too. Signing out ends the streams that browser session
-opened; the same user's other devices keep theirs.
+opened; the same user's other devices keep theirs. The check itself treats a
+signed-out browser session as ended, so a stream that registers just after the
+sign-out still ends at its first check.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,
