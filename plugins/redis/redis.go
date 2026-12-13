@@ -31,8 +31,9 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: overviewDashboard()},
 			{Key: "keys", Label: "Keys", Icon: icon("key-round"), Type: plugin.PanelKV, Source: &plugin.DataSource{RouteID: "redis.keys.list"}, Config: plugin.KVConfig{
 				CreateRouteID: "redis.key.write", ReadRouteID: "redis.key.read", WriteRouteID: "redis.key.write", DeleteRouteID: "redis.key.delete", KeyParam: "key", Writable: true,
-				ValueTypes: []string{"string", "hash", "list", "set", "zset"},
-				Delimiter:  ":",
+				ValueTypes:     []string{"string", "hash", "list", "set", "zset"},
+				Delimiter:      ":",
+				MembersRouteID: "redis.key.members", MemberWriteRouteID: "redis.key.member.write", MemberDeleteRouteID: "redis.key.member.delete",
 			}},
 			{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
 			{Key: "monitor", Label: "Monitor", Icon: icon("activity"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "redis.monitor", Method: plugin.MethodWS}},

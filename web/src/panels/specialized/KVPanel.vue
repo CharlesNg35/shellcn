@@ -7,6 +7,7 @@ import InputText from "primevue/inputtext";
 import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
 import Badge from "primevue/badge";
+import Tag from "primevue/tag";
 import { useToast } from "primevue/usetoast";
 import { fetchDoc, fetchPage, runFormAction } from "@/api/dataSource";
 import type { KVPanelConfig } from "@/types/projection";
@@ -27,6 +28,8 @@ import { useKVTree } from "./kv/useKVTree";
 import { useKVValue } from "./kv/useKVValue";
 import KVKeyTree from "./kv/KVKeyTree.vue";
 import KVCreateDialog from "./kv/KVCreateDialog.vue";
+import KVMembers from "./kv/KVMembers.vue";
+import type { KVMemberRoutes } from "./kv/useKVMembers";
 
 interface RowSelectEvent {
   data: KVEntry;
@@ -66,6 +69,55 @@ const typeOptions = computed(() =>
   (config.value?.valueTypes ?? []).map((value) => ({ label: value, value })),
 );
 const hasTypes = computed(() => typeOptions.value.length > 0);
+const COLLECTION_TYPES = new Set(["hash", "set", "zset", "list"]);
+const valueView = ref<"members" | "raw">("raw");
+const valueViewOptions = [
+  {
+    label: "Members",
+    value: "members",
+    icon: { type: "lucide" as const, value: "table-2" },
+  },
+  {
+    label: "Raw",
+    value: "raw",
+    icon: { type: "lucide" as const, value: "braces" },
+  },
+];
+const memberRoutes = computed<KVMemberRoutes | null>(() =>
+  config.value?.membersRouteId
+    ? {
+        list: config.value.membersRouteId,
+        write: config.value.memberWriteRouteId,
+        remove: config.value.memberDeleteRouteId,
+      }
+    : null,
+);
+const showsMembers = computed(
+  () =>
+    !!memberRoutes.value &&
+    !!detail.value &&
+    COLLECTION_TYPES.has(detail.value.type ?? "") &&
+    valueView.value === "members",
+);
+const selectedKeyParams = computed(() =>
+  selected.value ? keyParams(keyParam.value, selected.value) : null,
+);
+// Scanning a huge keyspace for one key can take many pages; a typed name can
+// be read directly instead.
+const exactKey = computed(() => {
+  const name = filterText.value.trim();
+  if (!name || !config.value?.readRouteId || /[*?[\]\\]/.test(name)) return "";
+  return entries.value.some((e) => e.key === name) ? "" : name;
+});
+
+function openExactKey(): void {
+  if (exactKey.value) void guardedLoadDetail({ key: exactKey.value });
+}
+
+const resolveCtx = computed(() => ({
+  resource: props.resource,
+  record: props.record,
+}));
 
 const keys = useKVKeys({
   fetchPage: (from) => {
@@ -186,6 +238,8 @@ async function loadDetail(entry: KVEntry): Promise<void> {
     if (request !== detailRequest) return;
     value.show(loaded);
     type.value = loaded.type ?? entry.type ?? "string";
+    // A value too large to edit whole opens on its members.
+    valueView.value = loaded.truncated ? "members" : "raw";
   } catch (e) {
     if (request !== detailRequest) return;
     value.show(null);
@@ -234,6 +288,21 @@ async function activateRow(row: KVRow): Promise<void> {
   }
   tree.toggle(row);
 }
+
+// The raw view is read again after member edits so it never shows stale data;
+// an unsaved raw draft is only replaced once the user agrees.
+let membersChanged = false;
+function onMembersChanged(): void {
+  membersChanged = true;
+}
+watch(valueView, (next) => {
+  const entry = selected.value;
+  if (next !== "raw" || !membersChanged || !entry) return;
+  void confirmBeforeDiscard(() => {
+    membersChanged = false;
+    return loadDetail(entry);
+  });
+});
 
 function restoreSelection(): void {
   tableSelection.value = selected.value;
@@ -407,6 +476,23 @@ onUnmounted(() => {
         />
       </div>
 
+      <div
+        v-if="exactKey && !loading"
+        class="border-b border-surface-200 px-3 py-1.5 dark:border-surface-800"
+      >
+        <Button
+          type="button"
+          text
+          size="small"
+          class="max-w-full"
+          :aria-label="`Open key ${exactKey}`"
+          @click="openExactKey"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'key-round' }" :size="14" />
+          <span class="truncate">Open “{{ exactKey }}”</span>
+        </Button>
+      </div>
+
       <PanelError
         v-if="error && !entries.length"
         :message="error"
@@ -489,7 +575,7 @@ onUnmounted(() => {
           <p class="truncate font-medium text-surface-900 dark:text-surface-0">
             {{ selected ? keyLabel(selected) : "No key selected" }}
           </p>
-          <p v-if="detail" class="text-xs text-surface-400">
+          <p v-if="selected && detail" class="text-xs text-surface-400">
             {{ detail.type || "string" }}
             <span v-if="detail.ttl != null"> · TTL {{ detail.ttl }}</span>
           </p>
@@ -514,7 +600,7 @@ onUnmounted(() => {
             @click="confirmRemove"
           />
           <Button
-            v-if="config?.writeRouteId && !readOnlyReason"
+            v-if="config?.writeRouteId && !readOnlyReason && !showsMembers"
             type="button"
             label="Save"
             :loading="saving"
@@ -528,29 +614,65 @@ onUnmounted(() => {
         Select a key to inspect its value.
       </div>
       <div v-else class="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        <div v-if="hasTypes" class="w-40">
-          <label class="mb-1 block text-xs text-surface-400">Type</label>
-          <Select
-            v-model="type"
-            :options="typeOptions"
-            option-label="label"
-            option-value="value"
-            :disabled="!editable"
+        <div class="flex flex-wrap items-end gap-3">
+          <div v-if="hasTypes && editable && !showsMembers" class="w-40">
+            <label class="mb-1 block text-xs text-surface-400">Type</label>
+            <Select
+              v-model="type"
+              :options="typeOptions"
+              option-label="label"
+              option-value="value"
+              aria-label="Type"
+            />
+          </div>
+          <Tag
+            v-else-if="detail"
+            :value="detail.type || 'string'"
+            severity="secondary"
             aria-label="Type"
           />
+          <SelectButton
+            v-if="
+              memberRoutes && detail && COLLECTION_TYPES.has(detail.type ?? '')
+            "
+            v-model="valueView"
+            :options="valueViewOptions"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
+            aria-label="Value view"
+            size="small"
+          >
+            <template #option="{ option }">
+              <AppIcon :icon="option.icon" :size="14" :title="option.label" />
+              <span class="sr-only">{{ option.label }}</span>
+            </template>
+          </SelectButton>
         </div>
-        <AppAlert v-if="readOnlyReason" tone="warning">
-          {{ readOnlyReason }}
-        </AppAlert>
-        <AppAlert v-if="valueError" tone="danger">{{ valueError }}</AppAlert>
-        <CodeTextEditor
-          v-model:value="editor"
-          class="min-h-0 flex-1"
-          :language="editorLanguage"
-          :readonly="!editable"
-          :disabled="loadingDetail"
-          aria-label="Key value"
+        <KVMembers
+          v-if="showsMembers && memberRoutes && selectedKeyParams"
+          :connection-id="connectionId"
+          :ctx="resolveCtx"
+          :routes="memberRoutes"
+          :key-params="selectedKeyParams"
+          :type="detail?.type ?? ''"
+          :writable="writable"
+          @changed="onMembersChanged"
         />
+        <template v-else>
+          <AppAlert v-if="readOnlyReason" tone="warning">
+            {{ readOnlyReason }}
+          </AppAlert>
+          <AppAlert v-if="valueError" tone="danger">{{ valueError }}</AppAlert>
+          <CodeTextEditor
+            v-model:value="editor"
+            class="min-h-0 flex-1"
+            :language="editorLanguage"
+            :readonly="!editable"
+            :disabled="loadingDetail"
+            aria-label="Key value"
+          />
+        </template>
       </div>
     </div>
 

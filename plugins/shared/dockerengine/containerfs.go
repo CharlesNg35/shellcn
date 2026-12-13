@@ -193,7 +193,10 @@ func ContainerFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := filesystem.CheckInlineEditable(containerFileSize(rc.Ctx, s, id, p)); err != nil {
 		return nil, err
 	}
-	return containerWriteFile(rc.Ctx, s, id, p, strings.NewReader(req.Content))
+	if err := execfs.Save(rc.Ctx, s.execFor(id), p, strings.NewReader(req.Content), int64(len(req.Content))); err != nil {
+		return nil, err
+	}
+	return ActionResult{OK: true}, nil
 }
 
 func ContainerFileUpload(rc *plugin.RequestContext) (any, error) {
@@ -220,7 +223,7 @@ func ContainerFileUpload(rc *plugin.RequestContext) (any, error) {
 		if err != nil {
 			return nil, DockerErr(err)
 		}
-		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, names[i]), src)
+		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, names[i]), src, file.Size)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
@@ -291,10 +294,8 @@ func ContainerFileDelete(rc *plugin.RequestContext) (any, error) {
 	return ActionResult{OK: true}, nil
 }
 
-func containerWriteFile(ctx context.Context, s *Session, id, p string, src io.Reader) (any, error) {
-	// Path is a positional arg ($1), never interpolated into the script, so an
-	// arbitrary file name can't inject shell.
-	if _, err := s.execCapture(ctx, id, []string{"sh", "-c", `cat > "$1"`, "sh", p}, src); err != nil {
+func containerWriteFile(ctx context.Context, s *Session, id, p string, src io.Reader, size int64) (any, error) {
+	if err := execfs.Write(ctx, s.execFor(id), p, src, size); err != nil {
 		return nil, err
 	}
 	return ActionResult{OK: true}, nil

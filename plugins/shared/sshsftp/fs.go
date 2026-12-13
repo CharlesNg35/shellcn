@@ -2,6 +2,7 @@ package sshsftp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -65,8 +66,16 @@ func (f sftpFS) Write(_ context.Context, p string, r io.Reader) error {
 }
 
 // WriteNew refuses to replace a file created since the existence check.
+// OpenSSH reports a collision as a generic failure, so an existing path is
+// checked to tell the race apart from other errors.
 func (f sftpFS) WriteNew(_ context.Context, p string, r io.Reader) error {
-	return f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	err := f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		if _, statErr := f.c.Lstat(p); statErr == nil {
+			return fmt.Errorf("create %s: %w", p, os.ErrExist)
+		}
+	}
+	return err
 }
 
 // Replace renames over the destination atomically when the server offers
@@ -113,3 +122,17 @@ func (f sftpFS) Chmod(_ context.Context, p string, mode fs.FileMode) error {
 func (f sftpFS) Symlink(_ context.Context, target, link string) error {
 	return f.c.Symlink(target, link)
 }
+
+func (f sftpFS) Owner(info os.FileInfo) (int, int, bool) {
+	stat, ok := info.Sys().(*sftp.FileStat)
+	if !ok {
+		return 0, 0, false
+	}
+	return int(stat.UID), int(stat.GID), true
+}
+
+func (f sftpFS) Chown(_ context.Context, p string, uid, gid int) error {
+	return f.c.Chown(p, uid, gid)
+}
+
+var _ filesystem.Chowner = sftpFS{}

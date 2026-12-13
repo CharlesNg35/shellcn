@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { useDropZone, useElementSize } from "@vueuse/core";
+import { computed, nextTick, ref, watch } from "vue";
+import { useDropZone, useElementSize, useLocalStorage } from "@vueuse/core";
 import Dialog from "primevue/dialog";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
 import Select from "primevue/select";
+import Splitter from "primevue/splitter";
+import SplitterPanel from "primevue/splitterpanel";
 import { fetchPage } from "@/api/dataSource";
 import {
   FileOperation,
@@ -182,9 +184,10 @@ const dropActive = computed(
   () => isOverDropZone.value && routes.canUpload.value,
 );
 
-// Mirrors the `@max-2xl` container query that collapses the split view's
-// preview pane, so opening a file falls back to the preview dialog.
+// A narrow panel drops the preview pane, so opening a file falls back to the
+// preview dialog.
 const { width: panelWidth } = useElementSize(panelEl);
+const splitSizes = useLocalStorage<number[]>("shellcn.files.split", [30, 70]);
 const splitPreviewHidden = computed(
   () => panelWidth.value > 0 && panelWidth.value < 672,
 );
@@ -221,10 +224,31 @@ async function guardedLoadList(path: string): Promise<void> {
   await confirmBeforeDiscard(() => loadList(path));
 }
 
+async function goUp(): Promise<void> {
+  if (cwd.value === "/") return;
+  const left = cwd.value.replace(/\/+$/, "");
+  const parent = left.slice(0, left.lastIndexOf("/")) || "/";
+  await confirmBeforeDiscard(async () => {
+    await loadList(parent);
+    entryList.value?.focusEntry(left);
+  });
+}
+
+function selectRange(paths: string[]): void {
+  selection.select([...new Set([...selection.paths.value, ...paths])]);
+}
+
+function selectAllVisible(): void {
+  selection.select(view.filtered.value.map((e) => e.path));
+}
+
+const entryList = ref<InstanceType<typeof FileEntryList> | null>(null);
+
 async function openEntry(entry: FileEntry): Promise<void> {
   await confirmBeforeDiscard(async () => {
     if (entry.isDir) {
       await loadList(entry.path);
+      entryList.value?.focusEntry();
       return;
     }
     await preview.select(entry);
@@ -264,6 +288,45 @@ async function renameSelected(name: string): Promise<void> {
 async function deleteSelected(): Promise<void> {
   const entry = selected.value;
   if (entry && (await mutations.remove(entry))) deleteOpen.value = false;
+}
+
+// F2 and Delete in the list act on the focused row, or on the whole checked
+// selection when that row is part of it. Once the dialog closes, focus goes
+// back to the list (the next row when the focused one was deleted).
+let refocusList = false;
+watch(
+  () => renameOpen.value || deleteOpen.value || bulkDeleteOpen.value,
+  async (open) => {
+    if (open || !refocusList) return;
+    refocusList = false;
+    await nextTick();
+    entryList.value?.focusActive();
+  },
+);
+
+async function renameFromList(entry: FileEntry): Promise<void> {
+  if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
+  if (selected.value?.path === entry.path && canRename.value) {
+    refocusList = true;
+    renameOpen.value = true;
+  }
+}
+
+async function deleteFromList(entry: FileEntry): Promise<void> {
+  if (
+    selection.paths.value.size > 1 &&
+    selection.paths.value.has(entry.path) &&
+    routes.canBulkDelete.value
+  ) {
+    refocusList = true;
+    bulkDeleteOpen.value = true;
+    return;
+  }
+  if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
+  if (selected.value?.path === entry.path && canDelete.value) {
+    refocusList = true;
+    deleteOpen.value = true;
+  }
 }
 
 async function bulkDelete(): Promise<void> {
@@ -441,11 +504,13 @@ watch(
       @delete="bulkDeleteOpen = true"
     />
 
-    <div v-if="viewMode === 'split'" class="@container flex min-h-0 flex-1">
+    <template v-if="viewMode === 'split'">
       <div
-        class="w-80 max-w-[45%] min-w-56 shrink-0 border-r border-surface-200 bg-surface-50/40 @max-2xl:w-full @max-2xl:max-w-none @max-2xl:border-r-0 dark:border-surface-800 dark:bg-surface-950/30"
+        v-if="splitPreviewHidden"
+        class="min-h-0 flex-1 bg-surface-50/40 dark:bg-surface-950/30"
       >
         <FileEntryList
+          ref="entryList"
           :entries="view.filtered.value"
           :selected-path="selected?.path"
           :loading="listing.loading.value"
@@ -454,33 +519,73 @@ watch(
           :selectable="routes.selectable.value"
           :selected-paths="selection.paths.value"
           :has-more="listing.canLoadMore.value"
+          :can-upload="routes.canUpload.value"
           @select="selectEntry"
           @open="openEntry"
           @retry="guardedLoadList(cwd)"
           @toggle="selection.toggle"
           @load-more="listing.loadMore"
+          @up="goUp"
+          @select-range="selectRange"
+          @select-all="selectAllVisible"
+          @rename="renameFromList"
+          @delete="deleteFromList"
         />
       </div>
-
-      <div class="min-w-0 flex-1 @max-2xl:hidden">
-        <FilePane
-          v-model:edit-content="preview.editContent.value"
-          :selected="selected"
-          :content="preview.content.value"
-          :can-edit="preview.canEdit.value"
-          :stream-src="preview.streamSrc.value"
-          :language="preview.language.value"
-          :loading="preview.loading.value"
-          :error="preview.error.value"
-          :mutating="mutating"
-          :saving="operation === 'save'"
-          :dirty="preview.dirty.value"
-          :download-href="preview.downloadHref.value"
-          @save="preview.save"
-          @retry="retryContent"
-        />
-      </div>
-    </div>
+      <Splitter
+        v-else
+        class="min-h-0 flex-1"
+        :gutter-size="4"
+        @resizeend="splitSizes = $event.sizes"
+      >
+        <SplitterPanel
+          :size="splitSizes[0]"
+          :min-size="15"
+          class="bg-surface-50/40 dark:bg-surface-950/30"
+        >
+          <FileEntryList
+            ref="entryList"
+            :entries="view.filtered.value"
+            :selected-path="selected?.path"
+            :loading="listing.loading.value"
+            :error="listing.error.value"
+            :empty-text="view.emptyText.value"
+            :selectable="routes.selectable.value"
+            :selected-paths="selection.paths.value"
+            :has-more="listing.canLoadMore.value"
+            :can-upload="routes.canUpload.value"
+            @select="selectEntry"
+            @open="openEntry"
+            @retry="guardedLoadList(cwd)"
+            @toggle="selection.toggle"
+            @load-more="listing.loadMore"
+            @up="goUp"
+            @select-range="selectRange"
+            @select-all="selectAllVisible"
+            @rename="renameFromList"
+            @delete="deleteFromList"
+          />
+        </SplitterPanel>
+        <SplitterPanel :size="splitSizes[1]" :min-size="30" class="min-w-0">
+          <FilePane
+            v-model:edit-content="preview.editContent.value"
+            :selected="selected"
+            :content="preview.content.value"
+            :can-edit="preview.canEdit.value"
+            :stream-src="preview.streamSrc.value"
+            :language="preview.language.value"
+            :loading="preview.loading.value"
+            :error="preview.error.value"
+            :mutating="mutating"
+            :saving="operation === 'save'"
+            :dirty="preview.dirty.value"
+            :download-href="preview.downloadHref.value"
+            @save="preview.save"
+            @retry="retryContent"
+          />
+        </SplitterPanel>
+      </Splitter>
+    </template>
 
     <FileEntryGrid
       v-else
@@ -493,6 +598,7 @@ watch(
       :selectable="routes.selectable.value"
       :selected-paths="selection.paths.value"
       :has-more="listing.canLoadMore.value"
+      :can-upload="routes.canUpload.value"
       @select="guardedSelectEntry"
       @open="openEntry"
       @retry="guardedLoadList(cwd)"

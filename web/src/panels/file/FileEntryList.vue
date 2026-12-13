@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, toRef, watch } from "vue";
 import Checkbox from "primevue/checkbox";
 import VirtualScroller from "primevue/virtualscroller";
 import AppIcon from "@/components/AppIcon.vue";
@@ -7,6 +7,8 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
 import { formatBytes, formatDate, iconFor } from "./fileTypes";
+import FileEmptyState from "./FileEmptyState.vue";
+import { useListKeyboard } from "./composables/useListKeyboard";
 
 const VIRTUAL_THRESHOLD = 100;
 const ROW_HEIGHT = 36;
@@ -23,6 +25,7 @@ const props = withDefaults(
     selectable?: boolean;
     selectedPaths?: Set<string>;
     hasMore?: boolean;
+    canUpload?: boolean;
   }>(),
   {
     selectedPath: undefined,
@@ -31,6 +34,7 @@ const props = withDefaults(
     selectable: false,
     selectedPaths: () => new Set<string>(),
     hasMore: false,
+    canUpload: false,
   },
 );
 const emit = defineEmits<{
@@ -39,6 +43,11 @@ const emit = defineEmits<{
   retry: [];
   toggle: [entry: FileEntry];
   "load-more": [];
+  up: [];
+  "select-range": [paths: string[]];
+  "select-all": [];
+  rename: [entry: FileEntry];
+  delete: [entry: FileEntry];
 }>();
 
 const virtualized = computed(() => props.entries.length > VIRTUAL_THRESHOLD);
@@ -48,21 +57,141 @@ function onScrollIndexChange(event: { last: number }): void {
   if (event.last >= props.entries.length - LOAD_MORE_MARGIN) emit("load-more");
 }
 
-// Roving focus: arrow keys move between rows so the list is keyboard-navigable.
-function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
-  const li = (event.currentTarget as HTMLElement).closest("li");
-  const sibling =
-    dir === 1 ? li?.nextElementSibling : li?.previousElementSibling;
-  const button = sibling?.querySelector("button");
-  if (button) {
-    event.preventDefault();
-    button.focus();
+const indexOf = computed(
+  () => new Map(props.entries.map((e, i) => [e.path, i] as const)),
+);
+function rowIndex(entry: FileEntry): number {
+  return indexOf.value.get(entry.path) ?? 0;
+}
+
+const root = ref<HTMLElement | null>(null);
+const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null);
+const keyboard = useListKeyboard(toRef(props, "entries"));
+
+// Roving tab stop: Tab enters the list once, on the row last focused (or the
+// selected one), and arrows move within it. The stop follows its entry across
+// refreshes; when that entry is gone it stays at the same position, so after a
+// delete it lands on the next row.
+const active = ref(0);
+let activePath: string | undefined;
+
+function setActive(index: number): void {
+  active.value = index;
+  activePath = props.entries[index]?.path;
+}
+
+watch(
+  () => props.entries,
+  async () => {
+    const kept = activePath ? indexOf.value.get(activePath) : undefined;
+    setActive(
+      kept ?? Math.min(active.value, Math.max(props.entries.length - 1, 0)),
+    );
+    // A refresh that removes the focused row keeps focus in the list.
+    const hadFocus = Boolean(root.value?.contains(document.activeElement));
+    await nextTick();
+    if (
+      hadFocus &&
+      props.entries.length &&
+      !root.value?.contains(document.activeElement)
+    )
+      void focusRow(active.value);
+  },
+);
+watch(
+  () => props.selectedPath,
+  (path) => {
+    const selected = path ? indexOf.value.get(path) : undefined;
+    if (selected !== undefined) setActive(selected);
+  },
+  { immediate: true },
+);
+
+// A virtualised list renders only a window; when the active row is outside
+// it, the first rendered row holds the stop so Tab still reaches the list.
+function tabStop(rows: FileEntry[]): number {
+  if (rows.some((e) => rowIndex(e) === active.value)) return active.value;
+  return rows.length ? rowIndex(rows[0]!) : active.value;
+}
+
+function rowButton(index: number): HTMLElement | null | undefined {
+  return root.value?.querySelector<HTMLElement>(`button[data-row="${index}"]`);
+}
+
+// A row outside the rendered window is scrolled in first; focusing a rendered
+// row scrolls it into view on its own.
+async function focusRow(index: number): Promise<void> {
+  if (!rowButton(index)) {
+    scroller.value?.scrollToIndex(index);
+    await nextTick();
   }
+  setActive(index);
+  rowButton(index)?.focus();
+}
+
+function onKeydown(event: KeyboardEvent, index: number): void {
+  const action = keyboard.handle(event, index);
+  if (!action) return;
+  event.preventDefault();
+  switch (action.kind) {
+    case "focus":
+      void focusRow(action.index);
+      break;
+    case "open": {
+      const entry = props.entries[action.index];
+      emit("open", entry);
+      break;
+    }
+    case "toggle":
+      if (props.selectable) emit("toggle", props.entries[action.index]);
+      break;
+    case "range":
+      if (props.selectable) emit("select-range", action.paths);
+      void focusRow(action.index);
+      break;
+    case "all":
+      if (props.selectable) emit("select-all");
+      break;
+    case "up":
+      emit("up");
+      break;
+    case "rename":
+      emit("rename", props.entries[action.index]);
+      break;
+    case "delete":
+      emit("delete", props.entries[action.index]);
+      break;
+  }
+}
+
+// After navigating, focus lands on the folder just left, or on the first row.
+function focusEntry(path?: string): void {
+  if (!props.entries.length) return;
+  void focusRow(path ? (indexOf.value.get(path) ?? 0) : 0);
+}
+
+// After a dialog opened from the list closes, focus returns to the active row
+// (the next one when the row it was opened on is gone).
+function focusActive(): void {
+  if (props.entries.length) void focusRow(active.value);
+}
+
+defineExpose({ focusEntry, focusActive });
+
+// Shift-click on a checkbox selects everything from the last one clicked.
+function onCheckClick(event: MouseEvent, index: number): void {
+  if (!event.shiftKey) {
+    keyboard.handle(new KeyboardEvent("keydown", { key: " " }), index);
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  emit("select-range", keyboard.rangeTo(index));
 }
 </script>
 
 <template>
-  <div class="h-full overflow-y-auto">
+  <div ref="root" class="h-full overflow-y-auto">
     <SkeletonList v-if="loading" />
     <PanelError
       v-else-if="error"
@@ -70,16 +199,14 @@ function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
       retryable
       @retry="emit('retry')"
     />
-    <p
+    <FileEmptyState
       v-else-if="!entries.length"
-      role="status"
-      aria-live="polite"
-      class="p-6 text-center text-sm text-surface-400"
-    >
-      {{ emptyText }}
-    </p>
+      :text="emptyText"
+      :can-upload="canUpload"
+    />
     <VirtualScroller
       v-else
+      ref="scroller"
       :items="entries"
       :item-size="ROW_HEIGHT"
       :disabled="!virtualized"
@@ -97,14 +224,11 @@ function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
             'divide-y divide-surface-100 dark:divide-surface-800/70',
           ]"
           :style="contentStyle"
-          role="listbox"
           aria-label="Files"
         >
           <li
             v-for="entry in rows as FileEntry[]"
             :key="entry.path"
-            role="option"
-            :aria-selected="selectedPath === entry.path"
             class="group flex items-center transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
             :class="
               selectedPath === entry.path
@@ -115,18 +239,26 @@ function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
           >
             <span
               v-if="selectable"
+              data-check
               class="flex shrink-0 items-center pl-3"
+              @click.capture="onCheckClick($event, rowIndex(entry))"
               @click.stop
             >
               <Checkbox
                 :model-value="selectedPaths.has(entry.path)"
                 binary
+                :tabindex="-1"
                 :aria-label="`Select ${entry.name}`"
                 @update:model-value="emit('toggle', entry)"
               />
             </span>
             <button
               type="button"
+              :data-row="rowIndex(entry)"
+              :tabindex="
+                rowIndex(entry) === tabStop(rows as FileEntry[]) ? 0 : -1
+              "
+              :aria-current="selectedPath === entry.path ? 'true' : undefined"
               class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
               :class="
                 selectedPath === entry.path
@@ -139,9 +271,8 @@ function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
               :title="entry.path"
               @click="entry.isDir ? emit('open', entry) : emit('select', entry)"
               @dblclick="emit('open', entry)"
-              @keydown.enter.prevent="emit('open', entry)"
-              @keydown.down="moveFocus($event, 1)"
-              @keydown.up="moveFocus($event, -1)"
+              @focus="setActive(rowIndex(entry))"
+              @keydown="onKeydown($event, rowIndex(entry))"
             >
               <AppIcon
                 :icon="{

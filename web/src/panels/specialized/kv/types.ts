@@ -41,3 +41,22 @@ export interface KVNewKey {
   type: string;
   value: string;
 }
+
+// JSON has no infinity, so ±inf scores arrive as text.
+export type KVScore = number | "inf" | "-inf";
+
+export interface KVMember {
+  member: string;
+  memberEncoding?: string;
+  value?: string;
+  valueEncoding?: string;
+  score?: KVScore;
+  index?: number;
+}
+
+export interface KVMemberPage {
+  type: string;
+  total: number;
+  items: KVMember[];
+  cursor?: string;
+}

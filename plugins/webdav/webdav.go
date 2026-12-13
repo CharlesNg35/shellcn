@@ -242,6 +242,9 @@ func (c *Client) MapError(err error) error {
 	if gowebdav.IsErrCode(err, http.StatusPreconditionFailed) {
 		return fmt.Errorf("%w: the destination already exists", plugin.ErrConflict)
 	}
+	if gowebdav.IsErrCode(err, http.StatusForbidden) {
+		return plugin.ErrForbidden
+	}
 	return nil
 }
 

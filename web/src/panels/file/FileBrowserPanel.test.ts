@@ -385,6 +385,71 @@ describe("FileBrowserPanel", () => {
     expect(w.text()).toContain("hosts");
   });
 
+  it("goes back up with Backspace and lands on the folder it left", async () => {
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: { pathParam: "path", routes: { read: "ssh.sftp.read" } },
+      },
+    });
+    await flushPromises();
+    await w.get('[aria-label="Open etc"]').trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(w.text()).toContain("hosts");
+    await w.get('[aria-label="Select hosts"]').trigger("keydown", {
+      key: "Backspace",
+    });
+    await flushPromises();
+    await nextTick();
+    expect(w.text()).toContain("README.md");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Open etc");
+    w.unmount();
+  });
+
+  it("deletes the focused row with the Delete key and puts focus on the next row", async () => {
+    let deleted = false;
+    vi.unstubAllGlobals();
+    installFetch((_url, init) => {
+      if (init?.method === "DELETE") {
+        deleted = true;
+        return { body: { ok: true } };
+      }
+      const items = [
+        ...rootEntries,
+        { name: "zz.txt", path: "/zz.txt", isDir: false, size: 1 },
+      ];
+      return {
+        body: {
+          items: deleted ? items.filter((e) => e.path !== "/README.md") : items,
+          nextCursor: "",
+        },
+      };
+    });
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    const readme = w.get('button[aria-label="Select README.md"]');
+    (readme.element as HTMLElement).focus();
+    await readme.trigger("keydown", { key: "Delete" });
+    await flushPromises();
+    bodyButton("Delete")!.click();
+    await flushPromises();
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Select zz.txt",
+      ),
+    );
+    w.unmount();
+  });
+
   it("keeps editing when directory navigation is canceled with unsaved file changes", async () => {
     const w = mountFileBrowserWithConfirm({
       connectionId: "c1",

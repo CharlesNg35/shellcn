@@ -54,7 +54,7 @@ func TestPodWriteFileDeliversFullStdin(t *testing.T) {
 		},
 	}
 
-	if _, err := podWriteFile(context.Background(), s, "default", "web-1", "app", "/tmp/x.zip", bytes.NewReader(payload)); err != nil {
+	if _, err := podWriteFile(context.Background(), s, "default", "web-1", "app", "/tmp/x.zip", bytes.NewReader(payload), int64(len(payload))); err != nil {
 		t.Fatalf("podWriteFile: %v", err)
 	}
 	if !gotSPDY {
@@ -63,14 +63,9 @@ func TestPodWriteFileDeliversFullStdin(t *testing.T) {
 	if len(gotStdin) != len(payload) || !bytes.Equal(gotStdin, payload) {
 		t.Fatalf("stdin truncated: delivered %d of %d bytes", len(gotStdin), len(payload))
 	}
-	want := []string{"sh", "-c", `cat > "$1"`, "sh", "/tmp/x.zip"}
-	if len(gotCommand) != len(want) {
-		t.Fatalf("command = %v", gotCommand)
-	}
-	for i := range want {
-		if gotCommand[i] != want[i] {
-			t.Fatalf("command = %v, want %v", gotCommand, want)
-		}
+	if len(gotCommand) != 8 || gotCommand[0] != "sh" || gotCommand[4] != "/tmp/x.zip" ||
+		gotCommand[6] != strconv.Itoa(len(payload)) || gotCommand[7] != "replace" {
+		t.Fatalf("command = %v, want the path, a temp id, the size and the link mode as arguments", gotCommand)
 	}
 }
 

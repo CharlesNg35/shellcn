@@ -2,6 +2,7 @@ package sshsftp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,8 +34,8 @@ func TestWriteNewRefusesAFileThatAlreadyExists(t *testing.T) {
 	if err := fs.WriteNew(ctx, p, strings.NewReader("first")); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.WriteNew(ctx, p, strings.NewReader("second")); err == nil {
-		t.Fatal("an exclusive create replaced an existing file")
+	if err := fs.WriteNew(ctx, p, strings.NewReader("second")); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("err = %v, want os.ErrExist so the race reports a conflict", err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != "first" {
 		t.Fatalf("content = %q", b)

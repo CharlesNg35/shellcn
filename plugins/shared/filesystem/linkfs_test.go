@@ -26,6 +26,9 @@ func (l *linkFS) resolve(p string) string {
 	for range 32 {
 		changed := false
 		for link, target := range l.links {
+			if !strings.HasPrefix(target, "/") {
+				target = path.Join(path.Dir(link), target)
+			}
 			if p == link {
 				p, changed = target, true
 			} else if strings.HasPrefix(p, link+"/") {
