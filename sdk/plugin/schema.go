@@ -133,9 +133,9 @@ type Field struct {
 	OptionsSource *DataSource `json:"optionsSource,omitempty"`
 	// OptionValue/OptionLabel name the source row keys used as an option's
 	// value and label; they default to value|name|key and label|name.
-	OptionValue string              `json:"optionValue,omitempty"`
-	OptionLabel string              `json:"optionLabel,omitempty"`
-	Probe       *FieldProbe         `json:"probe,omitempty"`
+	OptionValue string      `json:"optionValue,omitempty"`
+	OptionLabel string      `json:"optionLabel,omitempty"`
+	Probe       *FieldProbe `json:"probe,omitempty"`
 	// Pin marks a top-level, non-secret text field that stores a server
 	// identity the user accepts from a trust challenge (UntrustedError); a
 	// challenge may only write to such a field, through its validators.

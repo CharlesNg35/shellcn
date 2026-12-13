@@ -45,8 +45,10 @@ func (boundary) Manifest() plugin.Manifest {
 			}},
 		}}}},
 		Tabs: []plugin.Panel{
-			{Key: "items", Label: "Items", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "boundary.items"},
-				Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "name", Label: "Name"}}, ActionIDs: []string{"purge"}}},
+			{
+				Key: "items", Label: "Items", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "boundary.items"},
+				Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "name", Label: "Name"}}, ActionIDs: []string{"purge"}},
+			},
 			{Key: "logs", Label: "Logs", Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "boundary.logs"}},
 			{Key: "shell", Label: "Shell", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "boundary.shell"}},
 		},
@@ -63,8 +65,10 @@ func (boundary) Manifest() plugin.Manifest {
 }
 
 var purgeInput = &plugin.Schema{Groups: []plugin.Group{{Name: "Purge", Fields: []plugin.Field{
-	{Key: "ids", Label: "Key IDs", Type: plugin.FieldText, Placeholder: "user:1, user:2",
-		Help: "Comma-separated keys to delete."},
+	{
+		Key: "ids", Label: "Key IDs", Type: plugin.FieldText, Placeholder: "user:1, user:2",
+		Help: "Comma-separated keys to delete.",
+	},
 	{Key: "all", Label: "Purge every key", Type: plugin.FieldToggle},
 }}}}
 
