@@ -220,10 +220,15 @@ describe("confirm templates beyond the row", () => {
       requiresConfirm: true,
       criticalWhen: { allOf: [{ field: "all", op: "eq", value: true }] },
     };
-    const index = { resource: { kind: "index", name: "docs", uid: "i" }, record: null };
+    const index = {
+      resource: { kind: "index", name: "docs", uid: "i" },
+      record: null,
+    };
     expect(isCritical(purge, { all: false, ids: ["a"] })).toBe(false);
     expect(confirmPhrase(purge, [index], { input: { ids: ["a"] } })).toBe("");
     expect(isCritical(purge, { all: true })).toBe(true);
-    expect(confirmPhrase(purge, [index], { input: { all: true } })).toBe("docs");
+    expect(confirmPhrase(purge, [index], { input: { all: true } })).toBe(
+      "docs",
+    );
   });
 });

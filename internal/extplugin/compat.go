@@ -95,10 +95,14 @@ func sdkVersionOf(path string) string {
 		if dep.Path != sdkModule {
 			continue
 		}
-		if dep.Replace != nil && dep.Replace.Version != "" {
+		switch {
+		case dep.Replace == nil:
+			return dep.Version
+		case dep.Replace.Version != "":
 			return dep.Replace.Version
+		default:
+			return "from a local checkout (" + dep.Replace.Path + ")"
 		}
-		return dep.Version
 	}
 	return ""
 }
