@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -73,6 +74,16 @@ type Confirmation struct {
 	Count    int
 	// Targets names what will be acted on, at most ConfirmTargetsShown.
 	Targets []string
+	// Context is every route parameter of the request, path parameters first
+	// in path order, so a person sees the whole of what is affected (the
+	// schema of a table, the namespace of a resource), not only the phrase.
+	Context []ConfirmContext
+}
+
+// ConfirmContext is one route parameter a confirmation shows.
+type ConfirmContext struct {
+	Name  string
+	Value string
 }
 
 // ConfirmRequest is a critical request's values the confirmation is derived
@@ -90,6 +101,15 @@ func (r Route) ConfirmationFor(req ConfirmRequest) (Confirmation, error) {
 	if !r.IsCritical(input) {
 		return Confirmation{}, nil
 	}
+	need, err := r.targetConfirmation(req, input)
+	if err != nil {
+		return Confirmation{}, err
+	}
+	need.Context = r.confirmContext(req.Params)
+	return need, nil
+}
+
+func (r Route) targetConfirmation(req ConfirmRequest, input map[string]any) (Confirmation, error) {
 	t := r.confirmTarget()
 	switch {
 	case t.Connection:
@@ -97,9 +117,52 @@ func (r Route) ConfirmationFor(req ConfirmRequest) (Confirmation, error) {
 	case t.Param != "":
 		return named(req.Params[t.Param], fmt.Sprintf("parameter %q", t.Param))
 	case t.Field != "":
+		if err := r.checkTargetKeys(req.Input, t.Field); err != nil {
+			return Confirmation{}, err
+		}
 		return fieldConfirmation(input[t.Field], t.Field)
 	}
 	return Confirmation{}, fmt.Errorf("%w: route %s declares no confirmation target", ErrInvalidInput, r.ID)
+}
+
+// checkTargetKeys refuses a body whose keys could make the handler read a
+// different target than the confirmed one: a key equal to the target but for
+// case (a struct bind matches keys case-insensitively, the last one winning),
+// and, on a route with no input schema to reject unknown keys, any other key.
+func (r Route) checkTargetKeys(body map[string]any, field string) error {
+	for key := range body {
+		if key == field {
+			continue
+		}
+		if strings.EqualFold(key, field) {
+			return fmt.Errorf("%w: field %q differs from %q only by case", ErrInvalidInput, key, field)
+		}
+		if r.Input == nil {
+			return fmt.Errorf("%w: unknown field %q", ErrInvalidInput, key)
+		}
+	}
+	return nil
+}
+
+func (r Route) confirmContext(params map[string]string) []ConfirmContext {
+	if len(params) == 0 {
+		return nil
+	}
+	path := PathParams(r.Path)
+	rest := make([]string, 0, len(params))
+	for name := range params {
+		if !slices.Contains(path, name) {
+			rest = append(rest, name)
+		}
+	}
+	slices.Sort(rest)
+	var out []ConfirmContext
+	for _, name := range append(path, rest...) {
+		if v, ok := params[name]; ok && CanonicalPhrase(v) != "" {
+			out = append(out, ConfirmContext{Name: name, Value: v})
+		}
+	}
+	return out
 }
 
 // RequestConfirmation is ConfirmationFor over the request's own values.
@@ -126,7 +189,7 @@ func (r Route) confirmTarget() ConfirmTarget {
 }
 
 func named(value, what string) (Confirmation, error) {
-	if strings.TrimSpace(value) == "" {
+	if CanonicalPhrase(value) == "" {
 		return Confirmation{}, fmt.Errorf("%w: the request names no target in %s, so it cannot be confirmed", ErrInvalidInput, what)
 	}
 	return Confirmation{Required: true, Expected: value, Targets: []string{value}}, nil
@@ -153,11 +216,18 @@ func fieldConfirmation(v any, key string) (Confirmation, error) {
 	}
 	var names []string
 	for _, item := range items {
-		if text, ok := scalarText(item); ok && len(names) < ConfirmTargetsShown {
+		text, ok := scalarText(item)
+		if !ok {
+			continue
+		}
+		if CanonicalPhrase(text) == "" {
+			return Confirmation{}, fmt.Errorf("%w: %s names an empty target, so it cannot be confirmed", ErrInvalidInput, what)
+		}
+		if len(names) < ConfirmTargetsShown {
 			names = append(names, text)
 		}
 	}
-	if len(items) == 1 && len(names) == 1 && strings.TrimSpace(names[0]) != "" {
+	if len(items) == 1 && len(names) == 1 {
 		return Confirmation{Required: true, Expected: names[0], Targets: names}, nil
 	}
 	n := len(items)
@@ -239,7 +309,14 @@ func validateConfirmTarget(rt Route, add func(string, ...any)) {
 		}
 		return
 	}
-	if t.Field == "" || rt.Input == nil {
+	if t.Field == "" {
+		return
+	}
+	if rt.Input == nil {
+		// PreviewIDs reads exactly {"ids": [...]} and refuses any other key.
+		if t.Field != PreviewIDsKey {
+			add("route %q confirmTarget field %q needs an input schema that declares it", rt.ID, t.Field)
+		}
 		return
 	}
 	f, ok := rt.Input.topField(t.Field)

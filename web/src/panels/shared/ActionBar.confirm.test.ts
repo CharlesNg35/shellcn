@@ -31,6 +31,12 @@ function gateway(url: string, init?: RequestInit) {
         action: "Remove volume",
         targets: ids ?? [name],
         count: ids && ids.length > 1 ? ids.length : undefined,
+        context: ids
+          ? undefined
+          : [
+              { name: "pool", value: "fast" },
+              { name: "name", value: name },
+            ],
       },
     },
   };
@@ -86,6 +92,12 @@ describe("a critical action confirms with the gateway's phrase", () => {
     await flushPromises();
     expect(sent).toEqual([null]);
     expect(document.body.textContent).toContain("sales ü");
+    const context = document.body.querySelector(
+      '[role="dialog"] p[id$="-context"]',
+    );
+    expect(context?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Affects pool fast · name sales ü",
+    );
     expect(dialogButton("Remove volume")!.disabled).toBe(true);
 
     for (const wrong of ["x", "\u200b", "Sales ü", "sales"]) {

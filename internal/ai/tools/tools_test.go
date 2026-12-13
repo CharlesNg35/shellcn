@@ -3,6 +3,7 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -621,14 +622,21 @@ func TestExecuteSplitsPathParamsFromBody(t *testing.T) {
 	}
 }
 
+// recordingConfirmer approves or declines every call; an approving user types
+// the asked-for target unless typed overrides it.
 type recordingConfirmer struct {
 	approve bool
+	typed   *string
 	calls   []tools.ConfirmRequest
 }
 
-func (c *recordingConfirmer) Confirm(_ context.Context, req tools.ConfirmRequest) (bool, error) {
+func (c *recordingConfirmer) Confirm(_ context.Context, req tools.ConfirmRequest) (tools.Approval, error) {
 	c.calls = append(c.calls, req)
-	return c.approve, nil
+	typed := req.Target
+	if c.typed != nil {
+		typed = *c.typed
+	}
+	return tools.Approval{Approved: c.approve, Typed: typed}, nil
 }
 
 func containsString(values []string, want string) bool {
@@ -878,6 +886,19 @@ func TestCriticalConfirmationComesOnlyFromTheUser(t *testing.T) {
 	}
 	if inv.lastConfirmation != "prod-db" {
 		t.Fatalf("confirmation = %q, want the target the user was asked to type", inv.lastConfirmation)
+	}
+
+	for _, typed := range []string{"", "x", "Prod-db", "prod-db-2"} {
+		inv.lastConfirmation = ""
+		wrong := mustBuild(t, reg, all, inv).WithConfirmer(&recordingConfirmer{approve: true, typed: &typed})
+		before := inv.calls
+		out, err := wrong.Execute(context.Background(), engine.ToolCall{ID: "tc-w", Name: "demo_purge", Input: forged})
+		if err != nil {
+			t.Fatalf("approved with %q: %v", typed, err)
+		}
+		if inv.calls != before || !strings.Contains(fmt.Sprint(out), "did not match") {
+			t.Fatalf("an approval typed %q ran the critical call: %v", typed, out)
+		}
 	}
 
 	writes := mustBuild(t, reg, all, inv).WithAutoApprove()

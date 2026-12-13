@@ -40,6 +40,7 @@ const view = computed<ConfirmView | null>(() => {
       : `${label} acts on ${targets[0] ?? expected}.`,
     phrase: expected,
     held: true,
+    context: count ? [] : (h.prompt.context ?? []),
     targets: count ? targets : [],
     dangerous: true,
     critical: true,

@@ -45,11 +45,15 @@ function focusEntry(): void {
   target?.focus({ preventScroll: true });
 }
 
-async function resolveConfirm(ok: boolean, remember = false): Promise<void> {
+async function resolveConfirm(
+  ok: boolean,
+  remember = false,
+  phrase?: string,
+): Promise<void> {
   const fromPrompt = Boolean(
     document.activeElement?.closest("[data-ai-confirm]"),
   );
-  store.resolveConfirm(props.connectionId, ok, { remember });
+  store.resolveConfirm(props.connectionId, ok, { remember, phrase });
   if (!fromPrompt) return;
   await nextTick();
   focusEntry();
@@ -211,7 +215,9 @@ function currentWorkspaceContext(): { query: string } | undefined {
               <AiActionConfirm
                 v-if="st.pendingConfirm"
                 :pending="st.pendingConfirm"
-                @approve="(remember) => resolveConfirm(true, remember)"
+                @approve="
+                  (remember, phrase) => resolveConfirm(true, remember, phrase)
+                "
                 @reject="resolveConfirm(false)"
               />
               <AiQueuedMessages

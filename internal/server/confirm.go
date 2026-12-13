@@ -48,6 +48,9 @@ type confirmPrompt struct {
 	Action   string   `json:"action"`
 	Targets  []string `json:"targets,omitempty"`
 	Count    int      `json:"count,omitempty"`
+	// Context is every route parameter of the request, so the dialog shows
+	// the whole target (schema and table, namespace and name).
+	Context []promptContext `json:"context,omitempty"`
 }
 
 func (e *confirmationError) Error() string {
@@ -78,6 +81,7 @@ func checkConfirmation(need plugin.Confirmation, typed, action string) (string, 
 	if !need.Matches(typed) {
 		return "", &confirmationError{prompt: confirmPrompt{
 			Expected: need.Expected, Action: action, Targets: need.Targets, Count: need.Count,
+			Context: promptContextOf(need.Context),
 		}}
 	}
 	return need.Expected, nil
@@ -92,4 +96,17 @@ func actionLabel(p plugin.Plugin, routeID string) string {
 		}
 	}
 	return routeID
+}
+
+type promptContext struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func promptContextOf(in []plugin.ConfirmContext) []promptContext {
+	out := make([]promptContext, 0, len(in))
+	for _, c := range in {
+		out = append(out, promptContext(c))
+	}
+	return out
 }

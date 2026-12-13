@@ -53,10 +53,17 @@ type ConfirmRequest struct {
 	Body     map[string]any
 }
 
-// Confirmer asks the user to approve a mutation before it runs. It returns true
-// to proceed, false to decline. Reads never reach a confirmer.
+// Approval is the user's answer to a ConfirmRequest. Typed is what the user
+// typed to approve a critical call; it must match the call's phrase.
+type Approval struct {
+	Approved bool
+	Typed    string
+}
+
+// Confirmer asks the user to approve a mutation before it runs. Reads never
+// reach a confirmer.
 type Confirmer interface {
-	Confirm(ctx context.Context, req ConfirmRequest) (bool, error)
+	Confirm(ctx context.Context, req ConfirmRequest) (Approval, error)
 }
 
 // RouteSource enumerates a protocol's routes.
@@ -238,7 +245,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		if ts.confirmer == nil {
 			return nil, fmt.Errorf("tool %q requires user confirmation", call.Name)
 		}
-		ok, err := ts.confirmer.Confirm(ctx, ConfirmRequest{
+		answer, err := ts.confirmer.Confirm(ctx, ConfirmRequest{
 			ToolCallID:  call.ID,
 			ToolName:    call.Name,
 			RouteID:     b.routeID,
@@ -252,11 +259,14 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if !answer.Approved {
 			return map[string]any{"declined": true, "note": "The user declined this action; it was not performed."}, nil
 		}
 		if critical {
-			confirmation = need.Expected
+			if !need.Matches(answer.Typed) {
+				return map[string]any{"declined": true, "note": "The typed confirmation did not match; the action was not performed."}, nil
+			}
+			confirmation = answer.Typed
 		}
 	}
 

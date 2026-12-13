@@ -130,6 +130,9 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const typed = confirm.getByRole("textbox").last();
   await expect(typed).toBeFocused();
   await expect(confirm.locator("label strong")).toHaveText(table);
+  await expect(confirm.locator('p[id$="-context"]')).toContainText(
+    new RegExp(`schema\\s*public.*table\\s*${table}`),
+  );
   await expect(drop).toBeDisabled();
   await page.keyboard.press("Enter");
   await expect(confirm).toBeVisible();

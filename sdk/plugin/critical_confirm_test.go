@@ -3,6 +3,7 @@ package plugin
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,13 +19,13 @@ func TestConfirmationDerivesThePhraseFromTheRequest(t *testing.T) {
 		req   ConfirmRequest
 		want  Confirmation
 	}{
-		{"last path parameter", byPath, ConfirmRequest{Params: map[string]string{"schema": "public", "table": "orders"}}, Confirmation{Required: true, Expected: "orders", Targets: []string{"orders"}}},
-		{"declared parameter", byParam, ConfirmRequest{Params: map[string]string{"kind": "pods", "name": "web-1"}}, Confirmation{Required: true, Expected: "web-1", Targets: []string{"web-1"}}},
+		{"last path parameter", byPath, ConfirmRequest{Params: map[string]string{"schema": "public", "table": "orders"}}, Confirmation{Required: true, Expected: "orders", Targets: []string{"orders"}, Context: []ConfirmContext{{"schema", "public"}, {"table", "orders"}}}},
+		{"declared parameter", byParam, ConfirmRequest{Params: map[string]string{"kind": "pods", "name": "web-1"}}, Confirmation{Required: true, Expected: "web-1", Targets: []string{"web-1"}, Context: []ConfirmContext{{"kind", "pods"}, {"name", "web-1"}}}},
 		{"connection", byConn, ConfirmRequest{Connection: "prod db"}, Confirmation{Required: true, Expected: "prod db", Targets: []string{"prod db"}}},
 		{"scalar field", byField, ConfirmRequest{Input: map[string]any{"ids": "a,b,c"}}, Confirmation{Required: true, Expected: "a,b,c", Targets: []string{"a,b,c"}}},
 		{"number field", byField, ConfirmRequest{Input: map[string]any{"ids": float64(101)}}, Confirmation{Required: true, Expected: "101", Targets: []string{"101"}}},
 		{"one listed id", byField, ConfirmRequest{Input: map[string]any{"ids": []any{"vol-a"}}}, Confirmation{Required: true, Expected: "vol-a", Targets: []string{"vol-a"}}},
-		{"several ids", byField, ConfirmRequest{Input: map[string]any{"ids": []any{"a", "b", float64(3)}, "cols": []any{"x"}}}, Confirmation{Required: true, Expected: "3", Count: 3, Targets: []string{"a", "b", "3"}}},
+		{"several ids", byField, ConfirmRequest{Input: map[string]any{"ids": []any{"a", "b", float64(3)}}}, Confirmation{Required: true, Expected: "3", Count: 3, Targets: []string{"a", "b", "3"}}},
 		{"typed list", byField, ConfirmRequest{Input: map[string]any{"ids": []string{"a", "b"}}}, Confirmation{Required: true, Expected: "2", Count: 2, Targets: []string{"a", "b"}}},
 		{"one object", byField, ConfirmRequest{Input: map[string]any{"ids": []any{map[string]any{"id": "a"}}}}, Confirmation{Required: true, Expected: "1", Count: 1}},
 		{"objects", byField, ConfirmRequest{Input: map[string]any{"ids": []any{map[string]any{"id": "a"}, map[string]any{"id": "b"}}}}, Confirmation{Required: true, Expected: "2", Count: 2}},
@@ -105,6 +106,8 @@ func TestCriticalRoutesMustNameTheirConfirmTarget(t *testing.T) {
 		{Route{ID: "g", Path: "/x/{id}", Critical: true}, ""},
 		{Route{ID: "h", Critical: true, Input: text, ConfirmTarget: ConfirmField("ids")}, ""},
 		{Route{ID: "i", Critical: true, ConfirmTarget: ConfirmConnection}, ""},
+		{Route{ID: "j", Critical: true, ConfirmTarget: ConfirmField("names")}, "needs an input schema"},
+		{Route{ID: "k", Critical: true, ConfirmTarget: ConfirmField(PreviewIDsKey)}, ""},
 	} {
 		var msgs []string
 		validateConfirmTarget(tc.route, func(f string, _ ...any) { msgs = append(msgs, f) })
@@ -112,5 +115,61 @@ func TestCriticalRoutesMustNameTheirConfirmTarget(t *testing.T) {
 		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
 			t.Errorf("route %s: problems %q, want %q", tc.route.ID, got, tc.want)
 		}
+	}
+}
+
+func TestAFieldTargetIsReadOnlyFromItsExactKey(t *testing.T) {
+	schemaless := Route{ID: "p", Path: "/prune", Critical: true, ConfirmTarget: ConfirmField("ids")}
+	declared := Route{ID: "q", Path: "/sweep", Critical: true, ConfirmTarget: ConfirmField("ids"), Input: &Schema{Groups: []Group{{Fields: []Field{
+		{Key: "ids", Type: FieldArray, Item: &Field{Type: FieldText}},
+		{Key: "note", Type: FieldText},
+	}}}}}
+	for _, tc := range []struct {
+		route Route
+		body  map[string]any
+		ok    bool
+	}{
+		{schemaless, map[string]any{"ids": []any{"a"}, "IDS": []any{"a", "b", "c"}}, false},
+		{schemaless, map[string]any{"ids": []any{"a"}, "Ids": []any{"b"}}, false},
+		{schemaless, map[string]any{"ids": []any{"a"}, "other": []any{"b"}}, false},
+		{schemaless, map[string]any{"ids": []any{"a"}}, true},
+		{declared, map[string]any{"ids": []any{"a"}, "IDs": []any{"b"}}, false},
+		{declared, map[string]any{"ids": []any{"a"}, "note": "x"}, true},
+	} {
+		need, err := tc.route.ConfirmationFor(ConfirmRequest{Input: tc.body})
+		if tc.ok != (err == nil) {
+			t.Errorf("%s %v: err %v, want ok=%v", tc.route.ID, tc.body, err, tc.ok)
+		}
+		if err != nil && !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s %v: err %v, want ErrInvalidInput", tc.route.ID, tc.body, err)
+		}
+		if tc.ok && need.Expected != "a" {
+			t.Errorf("%s %v: expected %q", tc.route.ID, tc.body, need.Expected)
+		}
+	}
+}
+
+func TestATargetOfOnlyFormatCharactersCannotBeConfirmed(t *testing.T) {
+	r := Route{ID: "d", Path: "/drop/{name}", Critical: true}
+	for _, name := range []string{"\u200b", "\u200b\u200c", " \u00ad "} {
+		if _, err := r.ConfirmationFor(ConfirmRequest{Params: map[string]string{"name": name}}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("name %q: err %v, want ErrInvalidInput", name, err)
+		}
+	}
+	list := Route{ID: "p", Path: "/prune", Critical: true, ConfirmTarget: ConfirmField("ids")}
+	if _, err := list.ConfirmationFor(ConfirmRequest{Input: map[string]any{"ids": []any{"\u200b"}}}); err == nil {
+		t.Error("a one-item list of an invisible name was confirmable")
+	}
+}
+
+func TestConfirmationShowsEveryRouteParameter(t *testing.T) {
+	r := Route{ID: "t", Path: "/tables/{schema}/{table}", Critical: true}
+	need, err := r.ConfirmationFor(ConfirmRequest{Params: map[string]string{"table": "users", "schema": "audit", "uid": "7", "blank": " "}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ConfirmContext{{"schema", "audit"}, {"table", "users"}, {"uid", "7"}}
+	if !slices.Equal(need.Context, want) || need.Expected != "users" {
+		t.Fatalf("context %v expected %q, want %v and users", need.Context, need.Expected, want)
 	}
 }

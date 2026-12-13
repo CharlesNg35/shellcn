@@ -189,6 +189,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
       phrase: one ? one.expected : String(all.length),
       held: true,
+      context: one && !count ? (one.context ?? []) : [],
       targets: count ? names : [],
       dangerous: true,
       critical: true,

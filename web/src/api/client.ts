@@ -14,6 +14,9 @@ export interface ConfirmPrompt {
   action: string;
   targets?: string[];
   count?: number;
+  // context is every route parameter of the held request, so the dialog can
+  // show the whole target (schema and table, namespace and name).
+  context?: { name: string; value: string }[];
 }
 
 export class ApiError extends Error {

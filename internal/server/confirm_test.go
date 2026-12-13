@@ -49,6 +49,7 @@ type heldEnvelope struct {
 		Action   string
 		Targets  []string
 		Count    int
+		Context  []struct{ Name, Value string }
 	}
 }
 
@@ -71,6 +72,9 @@ func TestCriticalRouteWithoutConfirmationIsHeldWithItsPrompt(t *testing.T) {
 	if env.Confirmation.Expected != "orders" || env.Confirmation.Action != "tester.drop" || len(env.Confirmation.Targets) != 1 || env.Confirmation.Targets[0] != "orders" {
 		t.Fatalf("prompt %+v", *env.Confirmation)
 	}
+	if c := env.Confirmation.Context; len(c) != 1 || c[0].Name != "name" || c[0].Value != "orders" {
+		t.Fatalf("prompt context %+v, want the request's params", c)
+	}
 	if dropCalls.Load() != before {
 		t.Fatal("the handler ran without a confirmation")
 	}
@@ -88,8 +92,6 @@ func TestOnlyTheRequestsOwnPhraseConfirmsIt(t *testing.T) {
 		held(t, h.drop(t, typed, ""))
 	}
 	for _, tc := range []struct{ name, typed, body string }{
-		{"second list", "x", `{"ids":["a","b"],"cols":["c"]}`},
-		{"second list, its count", "1", `{"ids":["a","b"],"cols":["c"]}`},
 		{"comma string", "3", `{"ids":"a,b,c"}`},
 		{"comma string, one id", "a", `{"ids":"a,b,c"}`},
 		{"object items", "x", `{"ids":[{"id":"a"},{"id":"b"}]}`},
@@ -98,6 +100,13 @@ func TestOnlyTheRequestsOwnPhraseConfirmsIt(t *testing.T) {
 		{"several ids, a name", "a", `{"ids":["a","b","c"]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) { held(t, h.critical(t, "tester.prune", tc.typed, tc.body)) })
+	}
+	// A route with no input schema reads only its target, so a second list
+	// is refused outright.
+	for _, typed := range []string{"x", "1", "2", "3"} {
+		if resp := h.critical(t, "tester.prune", typed, `{"ids":["a","b"],"cols":["c"]}`); resp.Status != http.StatusBadRequest {
+			t.Fatalf("second list typed %q: status %d, want 400", typed, resp.Status)
+		}
 	}
 	if dropCalls.Load() != before {
 		t.Fatal("a probe ran the handler")
@@ -190,5 +199,40 @@ func TestNoDownloadTicketForACriticalRoute(t *testing.T) {
 	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.drop","params":{"name":"orders"}}`))
 	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "cannot carry its typed confirmation") {
 		t.Fatalf("status %d body %s", resp.Status, resp.Body)
+	}
+}
+
+// A struct bind matches JSON keys case-insensitively and keeps the last, so
+// a second key differing only by case could make the handler act on more
+// than the confirmed target; such a body is refused before anything runs.
+func TestABodyKeyDifferingOnlyByCaseCannotSteerTheTarget(t *testing.T) {
+	h := newHarness(t)
+	before := dropCalls.Load()
+	for _, body := range []string{
+		`{"ids":["a"],"IDS":["a","b","c"]}`,
+		`{"IDS":["a","b","c"],"ids":["a"]}`,
+		`{"ids":["a"],"Ids":["b"]}`,
+		`{"ids":["a"],"extra":["b"]}`,
+	} {
+		for _, typed := range []string{"a", "3", "1"} {
+			if resp := h.critical(t, "tester.prune", typed, body); resp.Status != http.StatusBadRequest {
+				t.Fatalf("%s typed %q: status %d %s, want 400", body, typed, resp.Status, resp.Body)
+			}
+		}
+	}
+	if dropCalls.Load() != before {
+		t.Fatal("a body with a case-variant target key ran")
+	}
+	if resp := h.critical(t, "tester.prune", "a", `{"ids":["a"]}`); resp.Status != http.StatusOK {
+		t.Fatalf("exact body: status %d %s", resp.Status, resp.Body)
+	}
+}
+
+func TestATargetOfOnlyInvisibleCharactersIsRefused(t *testing.T) {
+	h := newHarness(t)
+	for _, name := range []string{"%E2%80%8B", "%E2%80%8B%E2%80%8C", "%20"} {
+		if resp := h.critical(t, "tester.drop?p.name="+name, "x", ""); resp.Status != http.StatusBadRequest {
+			t.Fatalf("name %s: status %d %s, want 400", name, resp.Status, resp.Body)
+		}
 	}
 }

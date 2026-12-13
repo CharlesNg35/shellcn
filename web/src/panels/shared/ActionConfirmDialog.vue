@@ -28,6 +28,9 @@ export interface ConfirmView {
   // held is set when the phrase is the gateway's, from a held request; it is
   // then typed as given, never replaced by a preview's count.
   held?: boolean;
+  // context names the whole held target (each route parameter), shown above
+  // the phrase so a person sees exactly what is affected.
+  context?: { name: string; value: string }[];
   targets: string[];
   dangerous: boolean;
   // critical is the action's criticality for the input typed so far.
@@ -260,6 +263,18 @@ defineExpose({
 
       <div v-if="phrase && !blocked" class="flex min-w-0 flex-col gap-1.5">
         <Message severity="error">{{ warning }}</Message>
+        <p
+          v-if="view?.context?.length"
+          :id="`${typedId}-context`"
+          class="min-w-0 text-sm wrap-break-word text-surface-700 dark:text-surface-200"
+        >
+          <span class="text-muted-color">Affects</span>
+          <span v-for="(c, i) in view.context" :key="c.name">
+            {{ i ? " · " : " "
+            }}<span class="text-muted-color">{{ c.name }}</span> {{ " "
+            }}<strong class="font-mono">{{ c.value }}</strong>
+          </span>
+        </p>
         <label :for="typedId" :class="fieldLabel">
           Type <strong class="font-mono select-all">{{ phrase }}</strong> to
           confirm
@@ -269,7 +284,11 @@ defineExpose({
           v-model="typed"
           autocomplete="off"
           spellcheck="false"
-          :aria-describedby="`${typedId}-help`"
+          :aria-describedby="
+            view?.context?.length
+              ? `${typedId}-context ${typedId}-help`
+              : `${typedId}-help`
+          "
           @keydown.enter.prevent="confirm"
         />
         <p :id="`${typedId}-help`" :class="fieldHelp">
