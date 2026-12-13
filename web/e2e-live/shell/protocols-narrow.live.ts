@@ -20,6 +20,18 @@ for (const width of [600, 700, 768, 800]) {
       clientWidth: el.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+    const headers = main(page).getByRole("columnheader");
+    const stacked =
+      (await headers.filter({ hasText: /^Availability$/ }).count()) === 0;
+    await expect(
+      headers.filter({
+        hasText: stacked ? /^Capabilities and availability$/ : /^Capabilities$/,
+      }),
+    ).toHaveCount(1);
+    const rows = await main(page).locator("tbody tr").count();
+    await expect(
+      main(page).getByRole("combobox", { name: /^Availability for .+/ }),
+    ).toHaveCount(rows);
     const box = await select.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     await page.screenshot({
