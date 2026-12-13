@@ -28,6 +28,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import Button from "primevue/button";
 import { useMediaQuery } from "@vueuse/core";
+import { useShortViewport } from "@/composables/useShortViewport";
 import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
@@ -498,6 +499,13 @@ function onSelectList(kind: string, params?: Record<string, string>): void {
 
 // Below 1024px the tree floats over the content and closes after a pick.
 const narrow = useMediaQuery("(max-width: 1023.98px)");
+const short = useShortViewport();
+// On a short screen one open view is already named by its panel title.
+const showStrip = computed(
+  () => view.value.views.length > (short.value ? 1 : 0),
+);
+const treeHidden = computed(() => layout.value.treeSidebarWidth === 0);
+const treeKey = shortcutKeys().tree;
 const treeOverlay = ref(false);
 function closeOverlay(): void {
   if (narrow.value) treeOverlay.value = false;
@@ -642,7 +650,7 @@ onBeforeUnmount(() => {
       <div
         data-test="resource-sidebar"
         class="h-full min-h-0 overflow-hidden border-r border-surface-200 dark:border-surface-800"
-        :class="{ 'border-r-0': layout.treeSidebarWidth === 0 }"
+        :class="{ 'invisible border-r-0': treeHidden && !narrow }"
       >
         <ResourceTree
           ref="resourceTree"
@@ -680,10 +688,33 @@ onBeforeUnmount(() => {
     </div>
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
       <div
-        v-if="narrow"
-        class="flex shrink-0 items-center border-b border-surface-200 bg-surface-50 px-1 dark:border-surface-800 dark:bg-surface-900"
+        v-if="narrow || showStrip || treeHidden"
+        class="flex shrink-0 items-stretch border-b border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900"
       >
         <Button
+          v-if="!narrow"
+          class="mx-1 shrink-0 self-center"
+          text
+          rounded
+          size="small"
+          severity="secondary"
+          :aria-expanded="!treeHidden"
+          :aria-label="treeHidden ? 'Show resource tree' : 'Hide resource tree'"
+          :title="`${treeHidden ? 'Show' : 'Hide'} the resource tree (${treeKey})`"
+          data-test="resource-tree-collapse"
+          @click="ws.toggleTreeSidebar(connectionId)"
+        >
+          <AppIcon
+            :icon="{
+              type: 'lucide',
+              value: treeHidden ? 'panel-left-open' : 'panel-left-close',
+            }"
+            :size="15"
+          />
+        </Button>
+        <Button
+          v-if="narrow"
+          class="mx-1 shrink-0 self-center"
           text
           size="small"
           severity="secondary"
@@ -695,21 +726,22 @@ onBeforeUnmount(() => {
           <AppIcon :icon="{ type: 'lucide', value: 'list-tree' }" :size="15" />
           <span class="text-xs">Browse</span>
         </Button>
+        <WorkbenchTabStrip
+          v-if="showStrip"
+          class="min-w-0 flex-1 border-b-0!"
+          :connection-id="connectionId"
+          :views="view.views"
+          :active-id="view.activeViewId"
+          :is-live="liveView"
+          :controls="viewRegionId"
+          @activate="ws.activateView(connectionId, $event)"
+          @pin="ws.pinView(connectionId, $event)"
+          @toggle-pinned="ws.togglePinned(connectionId, $event)"
+          @close="closeViewTab"
+          @close-many="closeViewTabs"
+          @reorder="ws.setViews(connectionId, $event)"
+        />
       </div>
-      <WorkbenchTabStrip
-        v-if="view.views.length"
-        :connection-id="connectionId"
-        :views="view.views"
-        :active-id="view.activeViewId"
-        :is-live="liveView"
-        :controls="viewRegionId"
-        @activate="ws.activateView(connectionId, $event)"
-        @pin="ws.pinView(connectionId, $event)"
-        @toggle-pinned="ws.togglePinned(connectionId, $event)"
-        @close="closeViewTab"
-        @close-many="closeViewTabs"
-        @reorder="ws.setViews(connectionId, $event)"
-      />
 
       <div :id="viewRegionId" class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive

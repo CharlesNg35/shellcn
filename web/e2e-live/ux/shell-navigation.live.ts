@@ -567,6 +567,80 @@ for (const width of [1920, 1280, 1024, 390]) {
   });
 }
 
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 900],
+  [1024, 768],
+  [720, 450],
+]) {
+  test(`a connection workspace at ${width}x${height} keeps the panel readable`, async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("postgresql");
+    await expandTree(page, ["Databases", "shop", "public"]);
+    await openTreeItem(page, "customers");
+    await page.setViewportSize({ width, height });
+    const title = main(page).getByRole("heading", { level: 2 }).first();
+    await expect(title).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    const rows = await main(page)
+      .getByRole("grid")
+      .last()
+      .evaluate((grid) => {
+        const box = (
+          grid.closest('[data-pc-section="tablecontainer"]') ?? grid
+        ).getBoundingClientRect();
+        const bottom = Math.min(
+          box.bottom,
+          document.documentElement.clientHeight,
+        );
+        return [...grid.querySelectorAll("tbody tr")].filter((tr) => {
+          const r = tr.getBoundingClientRect();
+          return r.height > 0 && r.top >= box.top && r.bottom <= bottom;
+        }).length;
+      });
+    if (height <= 450) expect(rows).toBeGreaterThanOrEqual(6);
+    test
+      .info()
+      .annotations.push({ type: "visible-rows", description: String(rows) });
+    console.log(`visible rows at ${width}x${height}: ${rows}`);
+    await snap(page, `workspace-${width}x${height}`);
+
+    const tree = main(page).getByRole("tree").first();
+    const hide = page.getByRole("button", { name: "Hide resource tree" });
+    if (await hide.isVisible()) {
+      await hide.click();
+      await expect(tree).toBeHidden();
+      await page.keyboard.press("Alt+Backslash");
+      await expect(tree).toBeVisible();
+    }
+  });
+}
+
+test("the sidebar stays open below 1280px once pinned, across reloads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: "Pin sidebar open" }).click();
+  await page.reload();
+  const sidebar = page.locator('[data-test="app-sidebar"]');
+  await expect(
+    page.getByRole("button", { name: "Unpin sidebar" }),
+  ).toBeVisible();
+  expect((await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
+  await snap(page, "sidebar-pinned-1100");
+  await page.getByRole("button", { name: "Unpin sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Expand sidebar" }),
+  ).toBeVisible();
+});
+
 test("Settings density and page size change an open table", async ({
   page,
 }) => {

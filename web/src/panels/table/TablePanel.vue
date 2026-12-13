@@ -156,7 +156,8 @@ function countOf(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 const workspace = useWorkspaceStore();
-const { density, defaultPageSize, toggleDensity } = useTablePreferences();
+const { density, densityLocked, defaultPageSize, toggleDensity } =
+  useTablePreferences();
 
 // The grid's own row identity lives in the NUL-prefixed envelope space, so it
 // never shadows a user column.
@@ -2069,7 +2070,8 @@ onUnmounted(() => {
       v-if="toolbarNeeded"
       ref="toolbar"
       data-test="table-toolbar"
-      class="flex items-center gap-3 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      class="flex items-center gap-3 border-b border-surface-200 px-4 dark:border-surface-800"
+      :class="densityLocked ? 'py-1' : 'py-2'"
       :data-compact="compact || undefined"
     >
       <div v-if="!compact" class="max-w-72 min-w-36 flex-1">
@@ -2133,6 +2135,7 @@ onUnmounted(() => {
         :layout="layout"
         :show-columns="columns.length > 1"
         :density="density"
+        :density-locked="densityLocked"
         :loading="loading"
         :exportable="canExport"
         :export-name="source?.routeId ?? 'export'"

@@ -26,12 +26,15 @@ withDefaults(
     collapsed: boolean;
     error: string | null;
     canCollapse?: boolean;
+    pinnable?: boolean;
+    pinned?: boolean;
   }>(),
-  { canCollapse: true },
+  { canCollapse: true, pinnable: false, pinned: false },
 );
 
 const emit = defineEmits<{
   "update:collapsed": [value: boolean];
+  "update:pinned": [value: boolean];
   palette: [];
 }>();
 
@@ -121,6 +124,27 @@ function setCollapsed(value: boolean): void {
       <div class="flex items-center gap-1" :class="collapsed ? 'flex-col' : ''">
         <NotificationCenter size="small" :icon-size="16" />
         <ThemeToggle size="small" :icon-size="16" />
+        <Button
+          v-if="pinnable && !collapsed"
+          text
+          rounded
+          severity="secondary"
+          size="small"
+          :title="
+            pinned
+              ? 'Fold the sidebar on small screens'
+              : 'Keep the sidebar open'
+          "
+          :aria-label="pinned ? 'Unpin sidebar' : 'Pin sidebar open'"
+          :aria-pressed="pinned"
+          data-test="sidebar-pin"
+          @click="emit('update:pinned', !pinned)"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: pinned ? 'pin-off' : 'pin' }"
+            :size="16"
+          />
+        </Button>
         <Button
           v-if="canCollapse"
           text

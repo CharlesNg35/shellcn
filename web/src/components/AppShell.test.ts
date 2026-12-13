@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFetch } from "../test/fetchMock";
 import { useDesktopViewport } from "../test/viewport";
 import { useAuthStore } from "../stores/auth";
+import { usePreferencesState } from "../stores/preferences";
 import AppShell from "./AppShell.vue";
 
 beforeEach(() => {
@@ -52,6 +53,47 @@ describe("AppShell", () => {
     expect(wrapper.find('button[aria-label="Collapse sidebar"]').exists()).toBe(
       true,
     );
+  });
+
+  it("rails the sidebar below 1280px unless it is pinned open", async () => {
+    useDesktopViewport(1100);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: "/",
+          component: AppShell,
+          children: [{ path: "", component: { template: "<div />" } }],
+        },
+      ],
+    });
+    await router.push("/");
+    await router.isReady();
+    const wrapper = mount(
+      { template: "<RouterView />" },
+      { global: { plugins: [router] } },
+    );
+    await flushPromises();
+
+    expect(wrapper.find('button[aria-label="Expand sidebar"]').exists()).toBe(
+      true,
+    );
+    await wrapper.get('button[aria-label="Expand sidebar"]').trigger("click");
+    await wrapper.get('[data-test="sidebar-pin"]').trigger("click");
+    expect(usePreferencesState().values.value.sidebarPinned).toBe(true);
+    expect(wrapper.get('[data-test="app-sidebar"]').classes()).toContain(
+      "w-64",
+    );
+    expect(wrapper.get('[data-test="app-sidebar"]').classes()).not.toContain(
+      "absolute",
+    );
+
+    await wrapper.get('[data-test="sidebar-pin"]').trigger("click");
+    expect(usePreferencesState().values.value.sidebarPinned).toBe(false);
+    expect(wrapper.get('[data-test="app-sidebar"]').classes()).toContain(
+      "w-14",
+    );
+    wrapper.unmount();
   });
 
   it("does not remount the active workspace on query-only navigation", async () => {
