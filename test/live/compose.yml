@@ -189,6 +189,7 @@ services:
     entrypoint: ["/seed/containers.sh", "docker"]
     environment:
       DOCKER_TLS_CERTDIR: ""
+      LIVE_REGISTRY_MIRROR: ${LIVE_REGISTRY_MIRROR:-}
     volumes:
       - ./seed/containers.sh:/seed/containers.sh:ro
       - docker-run:/var/run
@@ -206,6 +207,7 @@ services:
     # The image defaults to fuse-overlayfs; vfs needs neither FUSE nor nested overlay.
     environment:
       CONTAINERS_STORAGE_CONF: /etc/containers/storage.conf
+      LIVE_REGISTRY_MIRROR: ${LIVE_REGISTRY_MIRROR:-}
     volumes:
       - ./seed/containers.sh:/seed/containers.sh:ro
       - ./seed/podman-storage.conf:/etc/containers/storage.conf:ro
@@ -255,6 +257,10 @@ services:
       - -c
       - |
         [ -e /dev/kmsg ] || ln -s /dev/null /dev/kmsg
+        if [ -n "$${LIVE_REGISTRY_MIRROR:-}" ]; then
+          mkdir -p /etc/rancher/k3s
+          printf 'mirrors:\n  docker.io:\n    endpoint: ["%s"]\n' "$$LIVE_REGISTRY_MIRROR" > /etc/rancher/k3s/registries.yaml
+        fi
         if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
           mkdir -p /sys/fs/cgroup/init
           xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || :
@@ -262,6 +268,8 @@ services:
         fi
         exec /bin/k3s server --disable=traefik --tls-san=127.0.0.1 --write-kubeconfig-mode=644 \
           --kubelet-arg=feature-gates=KubeletInUserNamespace=true
+    environment:
+      LIVE_REGISTRY_MIRROR: ${LIVE_REGISTRY_MIRROR:-}
     tmpfs: ["/run", "/var/run"]
     ports: ["127.0.0.1:${LIVE_K8S_PORT:-6443}:6443"]
     volumes:

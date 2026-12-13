@@ -6,11 +6,21 @@ engine=$1
 marker=/var/lib/live-seed-done
 image=docker.io/library/alpine:3.20
 
+# LIVE_REGISTRY_MIRROR (CI) sends Docker Hub pulls through a pull-through
+# mirror; both engines fall back to Docker Hub for anything it lacks.
+mirror=${LIVE_REGISTRY_MIRROR:-}
+
 case $engine in
   docker)
-    dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+    dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock \
+      ${mirror:+--registry-mirror="$mirror"} >/var/log/dockerd.log 2>&1 &
     ;;
   podman)
+    if [ -n "$mirror" ]; then
+      mkdir -p /etc/containers/registries.conf.d
+      printf '[[registry]]\nlocation = "docker.io"\n[[registry.mirror]]\nlocation = "%s"\n' \
+        "${mirror#https://}" >/etc/containers/registries.conf.d/50-live-mirror.conf
+    fi
     mkdir -p /run/podman
     podman system service --time=0 unix:///run/podman/podman.sock >/var/log/podman.log 2>&1 &
     ;;

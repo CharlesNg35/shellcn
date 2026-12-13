@@ -80,6 +80,10 @@ jobs:
       LIVE_WAIT_TIMEOUT: "900"
       LIVE_KEEP: "1"
       LIVE_BLOB_NAME: ${{ matrix.profile }}-${{ matrix.shard }}
+      # Anonymous Docker Hub pulls from shared runner IPs hit "toomanyrequests";
+      # Google's public pull-through cache serves the same images, and every
+      # daemon falls back to Docker Hub for anything it does not hold.
+      LIVE_REGISTRY_MIRROR: https://mirror.gcr.io
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v6
@@ -91,6 +95,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
+      - name: Pull Docker Hub images through the mirror
+        run: sudo test/live/registry-mirror.sh enable "$LIVE_REGISTRY_MIRROR"
       - name: Install browser and pull target images in parallel
         run: |
           (docker compose -f test/live/compose.yml --profile "${{ matrix.profile }}" pull --ignore-buildable --quiet &&
@@ -98,6 +104,9 @@ jobs:
           pull=$!
           pnpm -C web exec playwright install --with-deps chromium
           wait "$pull"
+          echo "::group::Pull endpoints"
+          sudo test/live/registry-mirror.sh pulls
+          echo "::endgroup::"
       - uses: actions/download-artifact@v5
         with:
           name: live-binaries
@@ -105,6 +114,13 @@ jobs:
       - run: chmod +x bin/*
       - name: Run live e2e (${{ matrix.profile }} ${{ matrix.shard }}/${{ matrix.shards }})
         run: test/live/run.sh 0 "${{ matrix.profile }}" --shard=${{ matrix.shard }}/${{ matrix.shards }}
+      - name: Pull endpoints (images built and pulled during the run)
+        if: always()
+        run: |
+          sudo test/live/registry-mirror.sh pulls
+          for c in $(docker ps -q --filter label=com.docker.compose.project=shellcn-live-0 --filter label=com.docker.compose.service=docker); do
+            docker exec "$c" docker info --format 'nested dockerd mirrors: {{.RegistryConfig.Mirrors}}' || true
+          done
       - name: Collect target logs
         if: failure()
         run: |
