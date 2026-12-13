@@ -32,10 +32,10 @@ func TestTerminalControlSizeClamps(t *testing.T) {
 	}
 }
 
-func TestCopyTerminalInputKeepsLoneNUL(t *testing.T) {
+func TestTerminalBridgeKeepsLoneNUL(t *testing.T) {
 	ch := &recordingChannel{}
 	client := &scriptedClient{frames: [][]byte{{0}, []byte("a")}}
-	if err := plugin.CopyTerminalInput(ch, client); err != io.EOF {
+	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); err != io.EOF {
 		t.Fatalf("copy: %v", err)
 	}
 	if got := string(ch.wrote); got != "\x00a" {
@@ -184,6 +184,49 @@ func TestServeTerminalReturnsNilOnUpstreamEOF(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("ServeTerminal did not return on upstream EOF")
+	}
+}
+
+// halfCloseChannel answers only once its write side is closed, like a shell
+// that prints a farewell after its input ends.
+type halfCloseChannel struct {
+	recordingChannel
+	out  *io.PipeReader
+	outW *io.PipeWriter
+}
+
+func (c *halfCloseChannel) Read(p []byte) (int, error) { return c.out.Read(p) }
+
+func (c *halfCloseChannel) CloseWrite() error {
+	go func() {
+		_, _ = c.outW.Write([]byte("logout\r\n"))
+		_ = c.outW.Close()
+	}()
+	return nil
+}
+
+func TestServeTerminalDrainsOutputAfterInputEnds(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	r, w := io.Pipe()
+	ch := &halfCloseChannel{out: r, outW: w}
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeTerminal(client, ch) }()
+	client.send(t, "exit\r")
+	_ = client.inW.Close()
+	select {
+	case got := <-client.out:
+		if string(got) != "logout\r\n" {
+			t.Fatalf("output after input EOF = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("upstream output after input EOF was dropped")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("ServeTerminal = %v, want nil", err)
+	}
+	if string(ch.wrote) != "exit\r" {
+		t.Fatalf("keystrokes = %q", ch.wrote)
 	}
 }
 

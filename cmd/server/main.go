@@ -196,7 +196,13 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 				})
 			}))
 		if err := extPlugins.LoadAll(context.Background(), reg); err != nil {
-			logger.Warn("load external plugins", "dir", cfg.Plugins.Dir, "err", err)
+			failures := extPlugins.Failures()
+			if len(failures) == 0 {
+				logger.Warn("load external plugins", "dir", cfg.Plugins.Dir, "err", err)
+			}
+			for _, f := range failures {
+				logger.Warn("external plugin not loaded", "dir", cfg.Plugins.Dir, "file", f.File, "err", f.Error)
+			}
 		}
 		defer extPlugins.Close()
 	}

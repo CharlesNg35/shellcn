@@ -17,6 +17,14 @@ const protocolAvailabilityEvent = "protocol.availability"
 type protocolListDTO struct {
 	Dir       string             `json:"dir"`
 	Protocols []protocolAdminDTO `json:"protocols"`
+	Failed    []pluginFailureDTO `json:"failed"`
+}
+
+// pluginFailureDTO is a plugin binary in the plugins directory that could not
+// be loaded, with the reason an admin can act on.
+type pluginFailureDTO struct {
+	File  string `json:"file"`
+	Error string `json:"error"`
 }
 
 type protocolAdminDTO struct {
@@ -63,9 +71,13 @@ func (s *Server) handleAdminListProtocols(w http.ResponseWriter, r *http.Request
 	}
 
 	external := map[string]extplugin.Loaded{}
+	failed := []pluginFailureDTO{}
 	if s.deps.ExtPlugins != nil {
 		for _, l := range s.deps.ExtPlugins.Loaded() {
 			external[l.Name] = l
+		}
+		for _, f := range s.deps.ExtPlugins.Failures() {
+			failed = append(failed, pluginFailureDTO{File: f.File, Error: f.Error})
 		}
 	}
 
@@ -96,7 +108,7 @@ func (s *Server) handleAdminListProtocols(w http.ResponseWriter, r *http.Request
 		}
 		out = append(out, dto)
 	}
-	writeJSON(w, http.StatusOK, protocolListDTO{Dir: s.deps.PluginsDir, Protocols: out})
+	writeJSON(w, http.StatusOK, protocolListDTO{Dir: s.deps.PluginsDir, Protocols: out, Failed: failed})
 }
 
 func (s *Server) handleAdminSetProtocolAvailability(w http.ResponseWriter, r *http.Request) {

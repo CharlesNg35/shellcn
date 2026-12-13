@@ -22,7 +22,7 @@ import type {
 describe("projection contract", () => {
   it("accepts a representative projection (type-level)", () => {
     const projection: PluginProjection = {
-      apiVersion: 1,
+      apiVersion: 2,
       name: "ssh",
       version: "0.1.0",
       title: "SSH",

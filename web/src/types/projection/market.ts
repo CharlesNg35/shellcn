@@ -23,10 +23,18 @@ export interface ProtocolAdminItem {
   availability: ProtocolAvailability;
 }
 
+// PluginLoadFailure is a plugin binary the server found but refused to load,
+// e.g. one built against an incompatible SDK.
+export interface PluginLoadFailure {
+  file: string;
+  error: string;
+}
+
 export interface ProtocolAdminList {
   // dir is the server-configured external-plugin directory; empty when disabled.
   dir: string;
   protocols: ProtocolAdminItem[];
+  failed?: PluginLoadFailure[];
 }
 
 export interface MarketVersion {

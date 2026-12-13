@@ -10,7 +10,7 @@ import (
 )
 
 // CurrentAPIVersion is the plugin contract version this core supports.
-const CurrentAPIVersion = 1
+const CurrentAPIVersion = 2
 
 var validRisks = map[RiskLevel]bool{
 	RiskSafe: true, RiskWrite: true, RiskDestructive: true, RiskPrivileged: true,

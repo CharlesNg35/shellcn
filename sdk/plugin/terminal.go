@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 )
 
 // Resizer is implemented by channels whose upstream can change terminal size.
@@ -363,30 +364,55 @@ func channelResizer(ch Channel) func(cols, rows int) {
 	return func(cols, rows int) { _ = r.Resize(cols, rows) }
 }
 
-// CopyTerminalInput forwards browser keystrokes from client to ch, applying
-// resize control frames to ch when it implements Resizer.
-func CopyTerminalInput(ch Channel, client ClientStream) error {
-	return NewTerminalBridge(client, channelResizer(ch)).CopyInput(ch)
-}
+// TerminalDrainGrace bounds how long ServeTerminal keeps relaying upstream
+// output after the client's input ends, so a reply already on its way (the
+// output of a last command) still reaches the client.
+const TerminalDrainGrace = 2 * time.Second
 
 // ServeTerminal bridges an interactive channel to the terminal panel in both
-// directions until either side ends. A clean upstream EOF or a client
-// disconnect returns nil.
+// directions until either side ends, applying the panel's resize and flow
+// control. It is the one way to serve a terminal from a Channel; use
+// NewTerminalBridge for an upstream that is not a Channel. When input ends
+// first, the upstream's write side is closed if it supports CloseWrite and its
+// output is drained for up to TerminalDrainGrace. A clean upstream EOF or a
+// client disconnect returns nil.
 func ServeTerminal(client ClientStream, ch Channel) error {
 	bridge := NewTerminalBridge(client, channelResizer(ch))
-	errc := make(chan error, 2)
+	output := make(chan error, 1)
+	input := make(chan error, 1)
 	go func() {
 		_, err := io.Copy(bridge.Output(), ch)
-		errc <- err
+		output <- err
 	}()
-	go func() { errc <- bridge.CopyInput(ch) }()
+	go func() { input <- bridge.CopyInput(ch) }()
+	ctx := client.Context()
 	select {
-	case <-client.Context().Done():
+	case <-ctx.Done():
 		return nil
-	case err := <-errc:
-		if err == nil || errors.Is(err, io.EOF) || client.Context().Err() != nil {
-			return nil
+	case err := <-output:
+		return terminalResult(ctx, err)
+	case err := <-input:
+		if err != nil && !errors.Is(err, io.EOF) {
+			return terminalResult(ctx, err)
 		}
-		return err
+		if cw, ok := ch.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		grace := time.NewTimer(TerminalDrainGrace)
+		defer grace.Stop()
+		select {
+		case err := <-output:
+			return terminalResult(ctx, err)
+		case <-ctx.Done():
+		case <-grace.C:
+		}
+		return nil
 	}
+}
+
+func terminalResult(ctx context.Context, err error) error {
+	if err == nil || errors.Is(err, io.EOF) || ctx.Err() != nil {
+		return nil
+	}
+	return err
 }

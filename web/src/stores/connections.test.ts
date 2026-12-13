@@ -35,7 +35,7 @@ const plugins = [
   },
 ];
 const sshProjection = {
-  apiVersion: 1,
+  apiVersion: 2,
   name: "ssh",
   version: "0.1.0",
   title: "SSH",
