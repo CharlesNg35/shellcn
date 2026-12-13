@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface ChatRequestBody {
@@ -9,8 +9,52 @@ export interface ChatRequestBody {
 export type Reply =
   | { kind: "answer"; text: string }
   | { kind: "status"; status: number; message: string }
-  // Calls the first offered tool whose name matches.
-  | { kind: "tool"; name: RegExp; args: Record<string, unknown> };
+  // Calls the first offered tool whose name matches, after delayMs.
+  | {
+      kind: "tool";
+      name: RegExp;
+      args: Record<string, unknown>;
+      delayMs?: number;
+    };
+
+function chunk(delta: object, finish: string | null): string {
+  return `data: ${JSON.stringify({
+    id: "c",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "fake-model",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  })}\n\n`;
+}
+
+function callTool(
+  res: ServerResponse,
+  body: ChatRequestBody,
+  reply: Extract<Reply, { kind: "tool" }>,
+  callId: string,
+): void {
+  const name =
+    body.tools?.map((t) => t.function.name).find((n) => reply.name.test(n)) ??
+    "missing_tool";
+  res.write(
+    chunk(
+      {
+        role: "assistant",
+        tool_calls: [
+          {
+            index: 0,
+            id: callId,
+            type: "function",
+            function: { name, arguments: JSON.stringify(reply.args) },
+          },
+        ],
+      },
+      null,
+    ),
+  );
+  res.write(chunk({}, "tool_calls"));
+  res.end("data: [DONE]\n\n");
+}
 
 // A minimal OpenAI-compatible endpoint: it answers each chat completion with
 // the next scripted reply and records what the model was sent.
@@ -26,7 +70,7 @@ export class FakeProvider {
   async start(): Promise<string> {
     this.server = createServer((req, res) => {
       let raw = "";
-      req.on("data", (chunk: Buffer) => (raw += chunk.toString()));
+      req.on("data", (data: Buffer) => (raw += data.toString()));
       req.on("end", () => {
         if (req.method === "GET" && req.url?.endsWith("/models")) {
           res.writeHead(200, { "Content-Type": "application/json" });
@@ -38,45 +82,24 @@ export class FakeProvider {
           return;
         }
         const body = JSON.parse(raw) as ChatRequestBody;
-        this.requests.push(body);
-        const reply = this.replies.shift() ?? { kind: "answer", text: "ok" };
+        if (body.tools?.length) this.requests.push(body);
+        // A request that offers no tools is a side call (the conversation
+        // title); it must not take a reply scripted for the chat.
+        const reply: Reply = body.tools?.length
+          ? (this.replies.shift() ?? { kind: "answer", text: "ok" })
+          : { kind: "answer", text: "Fake title" };
         if (reply.kind === "status") {
           res.writeHead(reply.status, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: { message: reply.message } }));
           return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
-        const chunk = (delta: object, finish: string | null) =>
-          `data: ${JSON.stringify({
-            id: "c",
-            object: "chat.completion.chunk",
-            created: 0,
-            model: "fake-model",
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          })}\n\n`;
         if (reply.kind === "tool") {
-          const name =
-            body.tools
-              ?.map((t) => t.function.name)
-              .find((n) => reply.name.test(n)) ?? "missing_tool";
-          res.write(
-            chunk(
-              {
-                role: "assistant",
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: `call_${this.requests.length}`,
-                    type: "function",
-                    function: { name, arguments: JSON.stringify(reply.args) },
-                  },
-                ],
-              },
-              null,
-            ),
+          const callId = `call_${this.requests.length}`;
+          setTimeout(
+            () => callTool(res, body, reply, callId),
+            reply.delayMs ?? 0,
           );
-          res.write(chunk({}, "tool_calls"));
-          res.end("data: [DONE]\n\n");
           return;
         }
         res.write(chunk({ role: "assistant", content: reply.text }, null));

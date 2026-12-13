@@ -198,8 +198,14 @@ function currentWorkspaceContext(): { query: string } | undefined {
           @retry="(id) => store.retry(connectionId, id)"
         >
           <template #footer>
+            <p v-if="st.pendingConfirm" class="sr-only">
+              Action waiting for approval: {{ st.pendingConfirm.routeId }}
+            </p>
+            <!-- The conversation log announces the line above; reading the
+                 prompt itself would recite every button in it. -->
             <div
               v-if="st.pendingConfirm || st.queue.length"
+              aria-live="off"
               class="sticky bottom-0 z-10 -mx-4 flex flex-col gap-3 bg-surface-0/95 px-4 pt-2 backdrop-blur-sm dark:bg-surface-900/95"
             >
               <AiActionConfirm

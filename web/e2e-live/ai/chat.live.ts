@@ -183,7 +183,7 @@ test("ai chat: the assistant opens on the composer, an action prompt takes focus
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await expect(
-      page.getByText("Assistant action still waiting"),
+      page.getByText("Assistant action waiting for approval").first(),
     ).toBeVisible();
     const waiting = page.getByRole("button", {
       name: "Open AI assistant, an action is waiting for approval",
@@ -196,6 +196,34 @@ test("ai chat: the assistant opens on the composer, an action prompt takes focus
     await prompt.getByRole("button", { name: "Approve" }).click();
     await expect(drawer.getByText("Done")).toBeVisible();
     await expect(composer).toBeFocused();
+
+    // An action that arrives after the drawer was closed is announced, and
+    // the toast opens the assistant on it.
+    provider.script(
+      {
+        kind: "tool",
+        name: /snippet_create$/,
+        args: { name: "live-late", body: "uptime" },
+        delayMs: 1500,
+      },
+      { kind: "answer", text: "Late done" },
+    );
+    await composer.fill(`Save another ${Date.now().toString(36)}`);
+    await composer.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    const toast = page
+      .getByRole("alert")
+      .filter({ hasText: "Assistant action waiting for approval" })
+      .last();
+    await expect(toast).toBeVisible();
+    await expect(waiting).toBeVisible();
+    await page.waitForTimeout(600);
+    await liveShot(page, "ai-confirm-arrived-closed");
+    await toast.getByRole("button", { name: "Open assistant" }).click();
+    await expect(prompt).toBeFocused();
+    await prompt.getByRole("button", { name: "Approve" }).click();
+    await expect(drawer.getByText("Late done")).toBeVisible();
   } finally {
     await removeProvider(page, providerId);
   }

@@ -15,7 +15,8 @@ import { drawerRoot } from "../primevue/preset";
 import { useAiChatStore } from "../stores/aiChat";
 import { useAiProvidersStore } from "../stores/aiProviders";
 import { registerConnectionCleanup } from "../stores/connectionCleanup";
-import { useNotify } from "../composables/useNotify";
+import { useToast } from "primevue/usetoast";
+import { withAction } from "../composables/toastAction";
 
 const props = defineProps<{
   connectionId: string;
@@ -41,17 +42,42 @@ const launcherLabel = computed(() => {
     ? "Open AI assistant, an action is waiting for approval"
     : "Open AI assistant";
 });
+const launcherTitle = computed(() =>
+  awaitingApproval.value && !open.value ? launcherLabel.value : "AI assistant",
+);
 const panel = ref<{ focusEntry: () => void } | null>(null);
-const notify = useNotify();
+const toast = useToast();
 
-// Closing the drawer keeps a pending action pending (the turn waits on it),
-// so say so and keep a marker on the launcher until it is answered.
-function onHide(): void {
-  if (!awaitingApproval.value) return;
-  notify.warn(
-    "Assistant action still waiting",
-    "The assistant is paused until you approve or reject it. Reopen the assistant to answer.",
-  );
+// A pending action holds the turn until it is answered. Whenever one waits
+// with the drawer closed (it arrived while closed, or the drawer was closed on
+// it), say so once per action and keep a marker on the launcher.
+let announcedToolId = "";
+watch(
+  () =>
+    awaitingApproval.value && !open.value
+      ? (chatState.value.pendingConfirm?.toolId ?? "")
+      : "",
+  (toolId) => {
+    if (!toolId || toolId === announcedToolId) return;
+    announcedToolId = toolId;
+    toast.add(
+      withAction(
+        {
+          severity: "warn",
+          summary: "Assistant action waiting for approval",
+          detail:
+            "The assistant is paused until you approve or reject the action.",
+          life: 10_000,
+        },
+        { label: "Open assistant", run: openAssistant },
+      ),
+    );
+  },
+);
+
+function openAssistant(): void {
+  open.value = true;
+  opened.value = true;
 }
 
 const drawerDismissable = computed(
@@ -138,7 +164,7 @@ watch(visible, (next) => {
     text
     rounded
     severity="secondary"
-    title="AI assistant"
+    :title="launcherTitle"
     class="relative"
     :aria-label="launcherLabel"
     @click="toggle"
@@ -163,7 +189,6 @@ watch(visible, (next) => {
       content: 'flex min-h-0 flex-1 flex-col p-0',
     }"
     @after-show="panel?.focusEntry()"
-    @hide="onHide"
   >
     <AiChatPanel
       v-if="opened"
