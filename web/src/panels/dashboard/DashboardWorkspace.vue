@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import DashboardGrid from "./DashboardGrid.vue";
+import { useDashboardLayoutId } from "./dashboardLayoutId";
 import type {
   Action,
   DashboardCell,
@@ -23,6 +25,12 @@ const emit = defineEmits<{
   select: [row: Row];
 }>();
 
+const layoutId = useDashboardLayoutId(
+  () => props.connectionId,
+  () => null,
+  computed(() => props.tabs),
+);
+
 function resolveCellConfig(cell: DashboardCell): Record<string, unknown> {
   return props.resolveConfig(cell as TabDef);
 }
@@ -39,6 +47,7 @@ function resolveCellPanel(cell: DashboardCell): TabDef["panel"] {
     :actions="props.actions"
     :resolve-config="resolveCellConfig"
     :resolve-panel="resolveCellPanel"
+    :layout-id="layoutId"
     @action-done="(action, result) => emit('actionDone', action, result)"
     @select="(row) => emit('select', row)"
   />

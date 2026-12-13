@@ -52,6 +52,7 @@
     "asciinema-player": "^3.19.0",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.1",
+    "gridstack": "^14.1.1",
     "highlight.js": "^11.12.0",
     "markdown-it": "^15.0.3",
     "pinia": "^4.1.0",

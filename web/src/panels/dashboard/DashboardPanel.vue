@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import DashboardGrid from "./DashboardGrid.vue";
+import { useDashboardLayoutId } from "./dashboardLayoutId";
 import type { PanelProps } from "../core/types";
 import type {
   Action,
@@ -19,6 +20,11 @@ const emit = defineEmits<{
 
 const cells = computed<DashboardCell[]>(
   () => (props.config as DashboardPanelConfig | undefined)?.cells ?? [],
+);
+const layoutId = useDashboardLayoutId(
+  () => props.connectionId,
+  () => props.resource?.kind ?? null,
+  cells,
 );
 const variantData = computed<Record<string, unknown>>(() => {
   if (props.record) {
@@ -39,6 +45,7 @@ const variantData = computed<Record<string, unknown>>(() => {
     :variant-data="variantData"
     :resource="props.resource"
     :record="props.record"
+    :layout-id="layoutId"
     @action-done="(action, result) => emit('actionDone', action, result)"
     @select="(row) => emit('select', row)"
   />

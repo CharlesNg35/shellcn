@@ -7,6 +7,7 @@ import Skeleton from "primevue/skeleton";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelHost from "../core/PanelHost.vue";
 import { provideEmbedded } from "../core/embedded";
+import { CONTENT_SIZED } from "./contentSized";
 import type {
   Action,
   DashboardCell,
@@ -23,10 +24,15 @@ const props = defineProps<{
   actions: Action[];
   resource: ResourceIdentity | null;
   record: Row | null;
+  // Set when the card sits in a fixed-height slot it should fill.
+  fill?: boolean;
+  // Shows the handle that drags the card, and moves or resizes it by keyboard.
+  movable?: boolean;
 }>();
 const emit = defineEmits<{
   actionDone: [action: Action, result?: Record<string, unknown>];
   select: [row: Row];
+  arrange: [event: KeyboardEvent];
 }>();
 
 // A cell mounts its panel (and opens its streams and fetches) only once it
@@ -56,9 +62,6 @@ const SELF_REFRESHING = new Set<PanelType>([
 ]);
 const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
 
-// These panels are as tall as their content; the others scroll inside a
-// fixed-height card.
-const CONTENT_SIZED = new Set<PanelType>(["metrics", "object_detail"]);
 const contentSized = computed(
   () => mounted.value && CONTENT_SIZED.has(props.panel),
 );
@@ -75,6 +78,7 @@ function reload(): void {
   <section
     ref="root"
     class="flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+    :class="{ 'h-full': fill && !contentSized }"
     :aria-label="cell.label ?? cell.key"
     data-test="dashboard-cell"
     :data-mounted="mounted || undefined"
@@ -82,6 +86,28 @@ function reload(): void {
     <header
       class="flex items-center gap-2 border-b border-surface-200 py-1 pr-1 pl-3 text-sm font-medium text-surface-700 dark:border-surface-800 dark:text-surface-200"
     >
+      <Button
+        v-if="movable"
+        type="button"
+        size="small"
+        severity="secondary"
+        text
+        class="-ml-2 cursor-grab"
+        data-dashboard-drag
+        :aria-label="`Arrange ${cell.label ?? 'panel'}`"
+        aria-description="Drag to move, or use arrow keys to move and Shift with arrow keys to resize."
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown"
+        title="Drag to move · arrow keys move · Shift+arrows resize"
+        data-test="dashboard-cell-arrange"
+        @keydown="emit('arrange', $event)"
+      >
+        <template #icon>
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'grip-vertical' }"
+            :size="14"
+          />
+        </template>
+      </Button>
       <AppIcon v-if="cell.icon" :icon="cell.icon" :size="15" />
       <h2 class="min-w-0 flex-1 truncate text-sm font-medium">
         {{ cell.label }}
@@ -104,7 +130,7 @@ function reload(): void {
     </header>
     <div
       class="min-w-0 flex-1"
-      :class="contentSized ? 'min-h-0' : 'min-h-80'"
+      :class="contentSized || fill ? 'min-h-0' : 'min-h-80'"
       data-test="dashboard-cell-body"
     >
       <PanelHost

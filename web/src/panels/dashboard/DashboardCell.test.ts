@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, inject } from "vue";
+import { createPinia, setActivePinia } from "pinia";
 import { STREAM_RELOAD } from "@/composables/useStream";
 import { flushPromises, mount } from "@vue/test-utils";
 import DashboardGrid from "./DashboardGrid.vue";
@@ -61,6 +62,7 @@ const cells: DashboardCell[] = [
 ];
 
 beforeEach(() => {
+  setActivePinia(createPinia());
   observers.length = 0;
   mounts = 0;
   reloadsSeen = [];

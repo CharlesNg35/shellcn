@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
 import DashboardPanel from "./DashboardPanel.vue";
 import PanelHost from "../core/PanelHost.vue";
@@ -23,6 +24,8 @@ const config: DashboardPanelConfig = {
 };
 
 describe("DashboardPanel", () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
   it("renders each cell as a card and honors span hints", () => {
     const wrapper = mount(DashboardPanel, {
       props: {
