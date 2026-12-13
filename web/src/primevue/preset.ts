@@ -580,7 +580,8 @@ export const primeVuePassthrough = {
 
   fileupload: {
     root: "inline-flex items-center",
-    input: "sr-only",
+    // The choose button is the control; the native input only receives files.
+    input: { class: "sr-only", tabindex: "-1", "aria-hidden": "true" },
     basicContent: "inline-flex items-center gap-2",
     pcChooseButton: {
       root: cn(
