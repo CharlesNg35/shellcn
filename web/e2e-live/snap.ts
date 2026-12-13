@@ -54,6 +54,21 @@ export async function snap(page: Page, name: string): Promise<void> {
   await setTheme(page, original);
 }
 
+// Runs snap at each viewport width (as <name>-<width>), then restores the
+// original viewport, to review a layout on a wide and a narrow screen.
+export async function snapAtWidths(
+  page: Page,
+  name: string,
+  widths: readonly number[] = [1440, 1024],
+): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await snap(page, `${name}-${width}`);
+  }
+  if (original) await page.setViewportSize(original);
+}
+
 // Saves the current state in the current theme only, for states such as an
 // open modal that cover the theme toggle.
 export async function snapCurrent(page: Page, name: string): Promise<void> {

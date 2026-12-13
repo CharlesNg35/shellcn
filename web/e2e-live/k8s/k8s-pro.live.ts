@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { fieldControl, uniqueName } from "../fixtures";
-import { snap, snapCurrent } from "../snap";
+import { snap, snapAtWidths, snapCurrent } from "../snap";
 import {
   expandTree,
   expect,
@@ -107,7 +107,7 @@ test.describe("kubernetes pro", () => {
     await openTreeItem(page, "Pods");
     await expectRow(page, "live-web");
     await expect(row(page, "coredns")).toBeHidden();
-    await snap(page, "pods-scoped-to-live");
+    await snapAtWidths(page, "pods-scoped-to-live");
   });
 
   test("rollout history, roll back to a revision, pause and resume", async ({
@@ -124,7 +124,7 @@ test.describe("kubernetes pro", () => {
     await tab(page, "History");
     await expect(row(page, "bump to 1.27")).toContainText("nginx:1.27");
     await expect(row(page, "nginx:1.27-alpine")).toBeVisible();
-    await snap(page, "deployment-history");
+    await snapAtWidths(page, "deployment-history");
 
     await row(page, "nginx:1.27-alpine").click();
     await main(page)
@@ -191,7 +191,7 @@ test.describe("kubernetes pro", () => {
       .click();
     await main(page).getByRole("button", { name: "Refresh" }).first().click();
     await expect(row(page, `${cron}-manual`)).toBeVisible({ timeout: 30_000 });
-    await snap(page, "cronjob-jobs");
+    await snapAtWidths(page, "cronjob-jobs");
 
     await main(page).getByRole("button", { name: "Suspend" }).click();
     await page
@@ -220,7 +220,10 @@ test.describe("kubernetes pro", () => {
     await tab(page, "Data");
     await expect(row(page, "password")).toBeVisible();
     await expect(main(page)).not.toContainText("s3cret-value");
-    await snap(page, "secret-data-hidden");
+    await expect(main(page).locator('[data-test="table-note"]')).toContainText(
+      "audit log",
+    );
+    await snapAtWidths(page, "secret-data-hidden");
 
     await row(page, "password").click();
     await main(page).getByRole("button", { name: "Reveal value" }).click();
@@ -316,13 +319,13 @@ test.describe("kubernetes pro", () => {
     await openRow(page, "live-web");
     await tab(page, "Containers");
     await expect(row(page, "nginx:1.27-alpine")).toContainText("Running");
-    await snap(page, "pod-containers");
+    await snapAtWidths(page, "pod-containers");
     await openTreeItem(page, "Nodes");
     await expect(grid(page).getByRole("row").nth(1)).toBeVisible();
-    await snap(page, "nodes-list");
+    await snapAtWidths(page, "nodes-list");
     await grid(page).getByRole("row").nth(1).click();
     await tab(page, "Conditions");
     await expect(row(page, "Ready")).toContainText("Healthy");
-    await snap(page, "node-conditions");
+    await snapAtWidths(page, "node-conditions");
   });
 });
