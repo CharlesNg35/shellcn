@@ -1,5 +1,8 @@
 name: shellcn-live-${LIVE_SLOT:-0}
 
+# Targets must never use FUSE (fuse-overlayfs, sshfs, rclone mount, ...): the
+# host takes snapshot backups that freeze this machine, and a frozen FUSE
+# daemon blocks the freeze itself.
 x-target: &target
   restart: "no"
   networks: [live]
@@ -200,8 +203,12 @@ services:
     privileged: true
     init: true
     entrypoint: ["/seed/containers.sh", "podman"]
+    # The image defaults to fuse-overlayfs; vfs needs neither FUSE nor nested overlay.
+    environment:
+      CONTAINERS_STORAGE_CONF: /etc/containers/storage.conf
     volumes:
       - ./seed/containers.sh:/seed/containers.sh:ro
+      - ./seed/podman-storage.conf:/etc/containers/storage.conf:ro
       - podman-run:/run/podman
     healthcheck:
       <<: *health
