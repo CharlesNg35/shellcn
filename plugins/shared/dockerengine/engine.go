@@ -1,6 +1,7 @@
 package dockerengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -883,7 +884,7 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 		Follow:     boolParam(params, "follow", true),
 		Timestamps: boolParam(params, "timestamps", true),
 		Since:      params["since"],
-		Tail:       stringDefault(params["tail"], "200"),
+		Tail:       cmp.Or(params["tail"], "200"),
 	})
 	if err != nil {
 		return nil, DockerErr(err)
@@ -1630,13 +1631,6 @@ func portMap(ports network.PortMap) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, ", ")
-}
-
-func stringDefault(s, fallback string) string {
-	if s == "" {
-		return fallback
-	}
-	return s
 }
 
 func boolParam(params map[string]string, key string, fallback bool) bool {

@@ -117,6 +117,12 @@ manifest, but they are listed with each field.
 - **Bad cursors.** `OffsetCursor` answers `ErrInvalidCursor` ("invalid
   cursor", still `ErrInvalidInput`) instead of "cursor must be an offset", and
   ignores surrounding spaces.
+- **Empty lists and objects for scalar fields.** Schema validation (the route
+  gate and the connection form) now refuses `[]` and `{}` for a toggle, text or
+  number field ("Must be true or false.", "Must be text.") instead of treating
+  them as blank. An empty `[]` for a multi-select is still blank. Input keys
+  must match a field key exactly: `ALL`, `ſelector` or a Kelvin-sign `K` are
+  refused as unknown, although `encoding/json` would bind them to the field.
 
 ### New APIs
 

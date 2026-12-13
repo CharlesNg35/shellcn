@@ -3,6 +3,7 @@ package dockerengine
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -118,7 +119,7 @@ func PushImage(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	ref := strings.TrimSpace(stringDefault(strings.TrimSpace(req.Image), strings.TrimSpace(rc.Param("id"))))
+	ref := strings.TrimSpace(cmp.Or(strings.TrimSpace(req.Image), strings.TrimSpace(rc.Param("id"))))
 	if ref == "" {
 		return nil, fmt.Errorf("%w: image reference is required", plugin.ErrInvalidInput)
 	}
