@@ -326,7 +326,6 @@ test.describe("kubernetes pro", () => {
     await (await fieldControl(form, "key")).fill("token");
     await (await fieldControl(form, "value")).fill("t0ken");
     await form.getByRole("button", { name: "Add key" }).click();
-    await confirmTypedName(page);
     await expect(row(page, "token")).toBeVisible({ timeout: 20_000 });
     expect(
       Buffer.from(
