@@ -46,15 +46,5 @@ func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Ch
 func (s *Session) Close() error { return nil }
 
 func sess(rc *plugin.RequestContext) (*Session, error) {
-	s, ok := rc.Session.(*Session)
-	if ok {
-		return s, nil
-	}
-	type sessionGetter interface{ Session() plugin.Session }
-	if h, ok := rc.Session.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: server monitor session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](rc.Session, fmt.Errorf("%w: server monitor session unavailable", plugin.ErrUnavailable))
 }

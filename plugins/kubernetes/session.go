@@ -252,14 +252,5 @@ func (s *Session) DefaultNamespace() string { return s.defaultNS }
 // Unwrap recovers the concrete Session from a plugin.Session, looking through a
 // wrapper (e.g. the recording layer) that exposes Session().
 func Unwrap(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	type sessionGetter interface{ Session() plugin.Session }
-	if h, ok := sess.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: Kubernetes session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: Kubernetes session unavailable", plugin.ErrUnavailable))
 }

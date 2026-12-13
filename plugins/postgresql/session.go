@@ -45,18 +45,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 }
 
 func unwrap(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	type sessionGetter interface {
-		Session() plugin.Session
-	}
-	if h, ok := sess.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: PostgreSQL session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: PostgreSQL session unavailable", plugin.ErrUnavailable))
 }
 
 // poolFor returns the pool for the named database, opening and caching it on

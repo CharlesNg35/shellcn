@@ -90,7 +90,10 @@ func (demo) Routes() []plugin.Route {
 
 // fetch reaches an HTTP target through the core's L7 transport.
 func fetch(rc *plugin.RequestContext) (any, error) {
-	s := rc.Session.(*demoSession)
+	s, err := plugin.SessionAs[*demoSession](rc.Session, nil)
+	if err != nil {
+		return nil, err
+	}
 	base, rt, ok := s.transport.HTTP()
 	if !ok {
 		return nil, fmt.Errorf("%w: no L7 transport", plugin.ErrUnavailable)
@@ -110,7 +113,10 @@ func fetch(rc *plugin.RequestContext) (any, error) {
 // echo dials the configured target through the core-provided transport and
 // returns its echo, exercising brokered egress.
 func echo(rc *plugin.RequestContext) (any, error) {
-	s := rc.Session.(*demoSession)
+	s, err := plugin.SessionAs[*demoSession](rc.Session, nil)
+	if err != nil {
+		return nil, err
+	}
 	if s.transport == nil {
 		return nil, fmt.Errorf("%w: no transport", plugin.ErrUnavailable)
 	}
