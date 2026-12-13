@@ -1,5 +1,6 @@
 import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
+import { BOTTOM_DOCK_ATTR } from "../composables/useDockedBand";
 
 const invalidSurface =
   "aria-invalid:border-rose-500 aria-invalid:hover:border-rose-600 aria-invalid:focus:ring-rose-500/30 has-[[aria-invalid=true]]:border-rose-500 dark:aria-invalid:border-rose-500 dark:has-[[aria-invalid=true]]:border-rose-500";
@@ -425,7 +426,11 @@ function messageRoot(options: SeverityOptions): string {
 const paginatorButton =
   "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 text-sm text-surface-600 transition-colors hover:bg-surface-100 disabled:pointer-events-none disabled:opacity-40 data-[p-active=true]:bg-primary-600 data-[p-active=true]:font-medium data-[p-active=true]:text-white data-[p-active=true]:hover:bg-primary-700 dark:text-surface-300 dark:hover:bg-surface-800 dark:data-[p-active=true]:bg-primary-500 dark:data-[p-active=true]:text-white dark:data-[p-active=true]:hover:bg-primary-400";
 const paginator = {
-  root: "flex flex-wrap items-center justify-end gap-2 border-t border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950",
+  root: {
+    class:
+      "flex flex-wrap items-center justify-end gap-2 border-t border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950",
+    [BOTTOM_DOCK_ATTR]: "",
+  },
   content: "flex flex-wrap items-center gap-1",
   pages: "flex items-center gap-1",
   first: paginatorButton,

@@ -17,6 +17,7 @@ import { useConnectionDialogsStore } from "../stores/connectionDialogs";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useLiveSessionLifecycle } from "../composables/useLiveSessionLifecycle";
 import { useToastClearance } from "../composables/useToastClearance";
+import { useDockedBand } from "../composables/useDockedBand";
 import { useRecentConnections } from "../composables/useRecentConnections";
 import { useKeymap } from "../composables/useKeymap";
 import { useTheme } from "../composables/useTheme";
@@ -100,8 +101,10 @@ watch(
 const { paletteOpen, shortcutsOpen } = usePaletteState();
 
 // Toasts rise above the bottom row of every page, where pagers, status bars
-// and panel footers sit, so none of them needs to register on its own.
-useToastClearance(useTemplateRef<HTMLElement>("content"), { band: 48 });
+// and panel footers sit, so none of them needs to register on its own. The
+// row is measured from the open panel's docked controls, which grow with zoom.
+const content = useTemplateRef<HTMLElement>("content");
+useToastClearance(content, { band: useDockedBand(content, 48) });
 
 useKeymap({
   palette: () => (paletteOpen.value = !paletteOpen.value),
