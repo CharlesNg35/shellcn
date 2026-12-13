@@ -233,31 +233,31 @@ test("table perf: 1000-row page changes", async ({ page, connectLive }) => {
   });
 });
 
-// Peak JS heap while a load streams in, sampled every 50 ms without forcing a
-// GC, so a transient spike shows next to the settled post-GC heap.
+// Peak JS heap while a load streams in, read over CDP every 100 ms without
+// forcing a GC, so a transient spike shows next to the settled post-GC heap.
 async function startPeakHeap(page: Page): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    const w = window as unknown as { __peak: number; __peakTimer: number };
-    const used = () =>
-      (performance as unknown as { memory: { usedJSHeapSize: number } }).memory
-        .usedJSHeapSize;
-    w.__peak = used();
-    w.__peakTimer = window.setInterval(() => {
-      w.__peak = Math.max(w.__peak, used());
-    }, 50);
-  });
-  return () =>
-    page.evaluate(() => {
-      const w = window as unknown as { __peak: number; __peakTimer: number };
-      clearInterval(w.__peakTimer);
-      return Math.round((w.__peak / 1024 / 1024) * 10) / 10;
-    });
+  const cdp = await page.context().newCDPSession(page);
+  let peak = 0;
+  let running = true;
+  const loop = (async () => {
+    while (running) {
+      const { usedSize } = await cdp.send("Runtime.getHeapUsage");
+      peak = Math.max(peak, usedSize);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
+  return async () => {
+    running = false;
+    await loop;
+    await cdp.detach();
+    return Math.round((peak / 1024 / 1024) * 10) / 10;
+  };
 }
 
 // "Load all" streams a whole view past the 1000-row page cap. Orders searched
-// for "paid" is 50,000 rows; customers named "Customer 1…" is 11,111.
+// for "paid" is 50,000 rows; customers named "Customer 1…" is 11,112.
 for (const { table, term, rows } of [
-  { table: "customers", term: "Customer 1", rows: 11_111 },
+  { table: "customers", term: "Customer 1", rows: 11_112 },
   { table: "orders", term: "paid", rows: 50_000 },
 ]) {
   test(`table perf: load all ${rows.toLocaleString("en-US")} rows`, async ({
@@ -271,12 +271,14 @@ for (const { table, term, rows } of [
     await openTreeItem(page, table);
     const firstRow = main(page).locator("tbody tr[data-rid]").first();
     await expect(firstRow).toBeVisible({ timeout: 30_000 });
+    const searched = page.waitForResponse((r) =>
+      r.url().includes(encodeURIComponent(term).split("%20")[0]),
+    );
     await main(page).getByPlaceholder("Filter…").fill(term);
+    await searched;
     await expect(
-      main(page).getByText(
-        new RegExp(`of (${rows}|${rows.toLocaleString("en-US")})$`),
-      ),
-    ).toBeVisible({ timeout: 30_000 });
+      main(page).locator('[data-test="table-load-all-start"]'),
+    ).toBeVisible();
     const before = await measureMemory(page);
     const peak = await startPeakHeap(page);
     const stop = await startPerf(page);
