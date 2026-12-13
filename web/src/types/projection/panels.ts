@@ -154,6 +154,7 @@ export interface TablePanelConfig {
   update?: DataSource;
   delete?: DataSource;
   emptyText?: string;
+  note?: string;
   stagedEdits?: boolean;
   sqlCopy?: SQLCopy;
   hiddenColumns?: string[];

@@ -304,6 +304,7 @@ const menuActions = computed(() => {
   );
 });
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
+const note = computed(() => tableConfig.value?.note ?? "");
 
 // --- columns -----------------------------------------------------------------
 
@@ -2047,6 +2048,18 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <p
+      v-if="note"
+      class="flex items-center gap-1.5 border-b border-surface-200 px-4 py-1.5 text-xs text-surface-500 dark:border-surface-800 dark:text-surface-400"
+      data-test="table-note"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'info' }"
+        :size="12"
+        class="shrink-0"
+      />
+      <span class="min-w-0">{{ note }}</span>
+    </p>
     <div
       role="status"
       aria-live="polite"

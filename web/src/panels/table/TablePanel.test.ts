@@ -106,6 +106,32 @@ describe("TablePanel", () => {
     expect(w.text()).toContain("gamma");
   });
 
+  it("shows the table's note above the rows", async () => {
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns, note: "Values stay hidden until revealed." },
+      },
+    });
+    await flushPromises();
+    expect(w.get('[data-test="table-note"]').text()).toBe(
+      "Values stay hidden until revealed.",
+    );
+  });
+
+  it("shows no note line when none is declared", async () => {
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns },
+      },
+    });
+    await flushPromises();
+    expect(w.find('[data-test="table-note"]').exists()).toBe(false);
+  });
+
   it("uses the previous page nextCursor instead of treating cursor as an offset", async () => {
     const cursors: Array<string | null> = [];
     vi.unstubAllGlobals();

@@ -215,6 +215,9 @@ type TableConfig struct {
 	Update    *DataSource `json:"update,omitempty"`
 	Delete    *DataSource `json:"delete,omitempty"`
 	EmptyText string      `json:"emptyText,omitempty"`
+	// Note is a short, quiet line shown above the rows (what the table hides,
+	// what an action records).
+	Note string `json:"note,omitempty"`
 
 	// StagedEdits batches local row edits until the user commits or discards them.
 	StagedEdits bool `json:"stagedEdits,omitempty"`
