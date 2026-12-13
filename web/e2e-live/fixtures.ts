@@ -111,10 +111,13 @@ export async function selectConnection(
 ): Promise<void> {
   if (goto) await page.goto("/");
   const search = page.getByRole("searchbox", { name: "Filter connections" });
-  // Below 1280px the sidebar is a rail without the filter; open it first.
-  const expand = page.getByRole("button", { name: "Expand sidebar" });
-  await expect(search.or(expand).first()).toBeVisible();
-  if (!(await search.isVisible())) await expand.click();
+  // Below 1280px the sidebar is a rail without the filter, and below 768px it
+  // is a drawer behind "Open navigation"; open whichever is there first.
+  const opener = page
+    .getByRole("button", { name: "Expand sidebar" })
+    .or(page.getByRole("button", { name: "Open navigation" }));
+  await expect(search.or(opener).first()).toBeVisible();
+  if (!(await search.isVisible())) await opener.first().click();
   await search.fill(name);
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   await page

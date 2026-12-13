@@ -117,13 +117,15 @@ func commandSeverities() map[string]plugin.Severity {
 	}
 }
 
+// processColumns keeps what a thread is doing (command, time, state) ahead of
+// its query text, which yields width first on a narrow panel.
 func processColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "6rem"},
 		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: commandSeverities(), Width: "8rem"},
 		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "7rem"},
-		{Key: "query", Label: "Query", Width: "28rem"},
 		{Key: "state", Label: "State", Sortable: true, Filterable: true, Width: "12rem"},
+		{Key: "query", Label: "Query", Width: "28rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger, trxNeedsProcess: plugin.SeveritySecondary}, Width: "9rem"},
 		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "9rem"},
 		{Key: "user", Label: "User", Sortable: true, Filterable: true, Width: "9rem"},

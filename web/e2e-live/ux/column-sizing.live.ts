@@ -103,7 +103,7 @@ test("column sizing: mysql processlist keeps State on screen", async ({
   await expectRow(page, "Daemon");
   // State is the column a reader scans; long Query text must not push it off.
   const state = grid(page).locator('thead th[data-col-head="state"]');
-  for (const width of WIDTHS.slice(1)) {
+  for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await expect(state).toBeInViewport({ ratio: 1 });
   }

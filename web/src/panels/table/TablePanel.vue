@@ -10,6 +10,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  toRaw,
   useTemplateRef,
   watch as vueWatch,
 } from "vue";
@@ -849,7 +850,20 @@ function cellClass(row: Row, col: ColumnSpec): string {
 const colByKey = computed(
   () => new Map(columns.value.map((c) => [c.key, c] as const)),
 );
-const rowByRid = computed(() => new Map(rows.value.map((r) => [rid(r), r])));
+// Indexed over the raw rows so a 1000-row page is not proxied row by row;
+// a lookup returns the reactive row, which edits write through. Rows are
+// always replaced, never spliced, so tracking the ref is enough.
+const ridIndex = computed(() => {
+  const index = new Map<string, number>();
+  toRaw(rows.value).forEach((r, i) => index.set(rid(r), i));
+  return index;
+});
+const rowByRid = computed(() => ({
+  get: (id: string): Row | undefined => {
+    const i = ridIndex.value.get(id);
+    return i === undefined ? undefined : rows.value[i];
+  },
+}));
 
 // One delegated listener titles a cell only while its text is cut off, so the
 // grid carries no per-cell tooltip state and hovering costs one lookup.
@@ -2265,7 +2279,10 @@ onUnmounted(() => {
       <div v-if="rows.length || (!loading && !error)" :class="gridClasses.root">
         <div
           ref="scroller"
-          :class="gridClasses.tableContainer"
+          :class="[
+            gridClasses.tableContainer,
+            scrollRight && !compact && 'pb-10',
+          ]"
           data-test="grid-scroller"
           @click="onBodyClick"
           @contextmenu="onBodyContextMenu"
@@ -2357,10 +2374,11 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(
             compact ? 'bottom-2' : 'bottom-14',
-            'absolute right-3 z-20 flex items-center gap-1 border border-surface-200 bg-surface-0/90 px-2.5 py-1 text-xs font-medium text-surface-600 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300 motion-safe:transition-opacity',
+            'absolute z-20 flex items-center gap-1 border border-surface-200 bg-surface-0/90 px-2.5 py-1 text-xs font-medium text-surface-600 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300 motion-safe:transition-opacity',
           ),
         }"
         @click="scrollByPage(1)"
