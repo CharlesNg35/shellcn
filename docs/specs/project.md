@@ -1376,7 +1376,54 @@ Masking applies to HTTP and AI tool results, a write echoing the mask is
 refused, a redacting route may only feed read-only panels and never a stream, a
 detail field marked `Redacted` needs an unconditional `Redact` path, and
 `ObjectDetailField.Reveal` names an audited, privileged route that returns one
-value on request.
+value on request. A table `Column.Reveal` does the same for one cell: the grid
+shows the mask with a Reveal button, calls the route with `RevealParams`
+interpolated against the row, and drops revealed values whenever the rows
+reload.
+
+Some secrets sit inside a value that should stay readable. `Route.RedactCredentials`
+lists paths (the same syntax) whose strings keep their text but lose their
+embedded secrets (`plugin.MaskSecretValue`): a PEM private key block; the
+password of a URL's userinfo (`postgres://app:********@db/prod`); password, token, key, secret and
+signature values in a connection string, query string, env line or JSON, also
+under a prefix (`PGPASSWORD=`, `AWS_SECRET_ACCESS_KEY=`, `X-Amz-Signature=`);
+a secret command-line flag (`--password …`); and an authorization header's
+credentials (`Bearer …`). The user name stays visible. The same route restrictions apply, and a write echoing the masked
+text is refused.
+
+Result columns known only at run time (a query editor, a data grid) are masked
+by name with a `plugin.ColumnMask`: regular expressions over column names,
+`DefaultColumnMask` when the connection names none. `ParseColumnMask` rejects a
+pattern that does not compile, and a mask built from one masks every column, so
+a typo never turns masking off. A masked column cannot be sorted, filtered or
+searched, and a table whose primary key is masked stays read-only. Where the
+driver reports the table column a result column reads (PostgreSQL), the mask
+also applies by that source, so an alias (`select api_token as t`) is masked.
+
+This is display masking, not access control. It keeps secrets out of grids,
+filters, copies, exports and query results, but an ad-hoc query can still read
+a value through an expression (`upper(api_token)`), through an alias where the
+driver reports no source column (MySQL), or through an error message. Someone
+who may run SQL can read what the database lets them read: deny access with
+database grants.
+
+`plugin.IsSecretKey` is the one predicate for names that mark a secret,
+compared word by word whatever the case or separator (`dbPassword`,
+`DB_PASSWORD`, `redis.auth.pass`, `s3.accessKey`, `GITHUB_TOKEN`), while
+`public_key`, `key_id` and `primary_key` stay readable. `DefaultColumnMask` is
+that predicate (`@secret-keys` keeps it beside a connection's own patterns),
+`MaskSecretValue` masks keyed values by it, and a plugin masking by name
+(configuration values, env pairs) calls it rather than keeping a list.
+
+A secret a write creates (an API key, a token, recovery codes) is shown once:
+`Route.ShowOnce` lists its result paths. The renderer lifts those values out of
+the result before anything else sees it and shows them in one dialog with copy
+buttons and a warning that they cannot be retrieved again; closing it drops
+them. The response is sent with `Cache-Control: no-store`, the AI is never
+offered the route, and the core audits request parameters only, so the value
+stays out of the audit as long as the plugin keeps it out of its audit details.
+Only a non-GET, non-stream route may show a secret once, and its actions cannot
+be bulk.
 
 A trust challenge (`UntrustedError`) may only write to a config field the
 plugin marks `Pin: true` (top-level, non-secret text), and the accepted value

@@ -11,7 +11,6 @@ import (
 	mysqldriver "github.com/go-sql-driver/mysql"
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
@@ -43,7 +42,7 @@ type options struct {
 	QueryTimeout      time.Duration
 	RowLimit          int
 	MaxConns          int
-	RedactPatterns    []string
+	MaskedColumns     plugin.ColumnMask
 }
 
 func configSchema() plugin.Schema {
@@ -73,7 +72,7 @@ func configSchema() plugin.Schema {
 			fields.Timeout("query_timeout", "Query timeout", defaultTimeout),
 			fields.Limit("row_limit", "Row limit", defaultRowLimit, plugin.MaxPageLimit),
 			fields.Limit("max_connections", "Pool size", defaultMaxConns, 20),
-			{Key: "redact_columns", Label: "Redacted columns", Type: plugin.FieldTextarea, Help: "Comma or newline separated regular expressions for result columns that must be masked."},
+			{Key: "redact_columns", Label: "Redacted columns", Type: plugin.FieldTextarea, Help: "Comma or newline separated regular expressions for result columns that must be masked; empty masks the usual secret names, and @secret-keys keeps them alongside your own."},
 		}},
 	}}
 }
@@ -102,6 +101,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	clientCertificate := dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate
 	rowLimit := cfg.IntIn("row_limit", defaultRowLimit, 1, plugin.MaxPageLimit)
 	maxConns := cfg.IntIn("max_connections", defaultMaxConns, 1, 20)
+	masked, err := plugin.ParseColumnMask(cfg.String("redact_columns"))
+	if err != nil {
+		return options{}, err
+	}
 	return options{
 		Host:              host,
 		Port:              port,
@@ -116,7 +119,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		QueryTimeout:      cfg.Duration("query_timeout", defaultTimeout),
 		RowLimit:          rowLimit,
 		MaxConns:          maxConns,
-		RedactPatterns:    sqldb.ParsePatterns(cfg.String("redact_columns"), sqldb.DefaultRedactColumnPatterns()),
+		MaskedColumns:     masked,
 	}, nil
 }
 

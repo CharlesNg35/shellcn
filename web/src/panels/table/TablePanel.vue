@@ -148,6 +148,7 @@ import { useAnnouncer } from "./selection/useAnnouncer";
 import GridBody from "./grid/GridBody.vue";
 import GridHead from "./grid/GridHead.vue";
 import { provideGrid } from "./grid/gridContext";
+import { useCellReveal } from "./cells/useCellReveal";
 import { useCellEditor } from "./grid/useCellEditor";
 
 const props = defineProps<PanelProps>();
@@ -1084,6 +1085,12 @@ provideGrid({
   onRowMenuButton,
   toggleInSelection,
   editor: cellEditor,
+  reveal: useCellReveal({
+    connectionId: () => props.connectionId,
+    context: resolveContext,
+    rid,
+    rows,
+  }),
 });
 
 const tableStyle = computed(() => ({
