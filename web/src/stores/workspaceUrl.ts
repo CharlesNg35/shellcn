@@ -12,6 +12,7 @@ import type { OpenView } from "./workspace";
 // percent-encoded, so the `:` `,` `=` delimiters never collide with a value.
 
 const enc = encodeURIComponent;
+const LIST_PARAM = "p.";
 const dec = decodeURIComponent;
 
 function paramSuffix(params?: Record<string, string>): string {
@@ -45,6 +46,9 @@ export function serializeView(view: OpenView): string {
     if (r.name) extras.push(`n=${enc(r.name)}`);
     if (r.namespace) extras.push(`ns=${enc(r.namespace)}`);
     if (r.scope) extras.push(`sc=${enc(r.scope)}`);
+    // The list it came from, so a pasted link refetches its row in scope.
+    for (const [k, val] of Object.entries(view.listParams ?? {}))
+      extras.push(`${LIST_PARAM}${enc(k)}=${enc(val)}`);
     const tail = extras.length ? `:${extras.join(",")}` : "";
     return `detail:${enc(r.kind)}:${enc(r.uid)}${tail}`;
   }
@@ -110,6 +114,10 @@ export function parseView(
     const uid = dec(segments[2] ?? "");
     if (!kind || !uid || !resources.some((r) => r.kind === kind)) return null;
     const extras = segments[3] ? parsePairs(segments[3]) : {};
+    const listParams: Record<string, string> = {};
+    for (const [k, val] of Object.entries(extras))
+      if (k.startsWith(LIST_PARAM))
+        listParams[k.slice(LIST_PARAM.length)] = val;
     const ref: ResourceIdentity = {
       kind,
       uid,
@@ -123,6 +131,7 @@ export function parseView(
       subtitle: refSubtitle(ref),
       kind: "detail",
       ref,
+      listParams: Object.keys(listParams).length ? listParams : undefined,
       restored: true,
       row: {
         [ROW_REF]: ref,

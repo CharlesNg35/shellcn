@@ -57,6 +57,21 @@ describe("workspaceUrl codec", () => {
     expect(back.params).toEqual({ namespace: "default" });
   });
 
+  it("carries a detail's list params, so a pasted link refetches its row in scope", () => {
+    const v: OpenView = {
+      id: "detail:abc",
+      title: "web",
+      kind: "detail",
+      ref: { kind: "container", uid: "abc", name: "web" },
+      listParams: { schema: "sales,eu", database: "app=1" },
+    };
+    const s = serializeView(v);
+    const back = parseView(s, resources, tree)!;
+    expect(back.listParams).toEqual(v.listParams);
+    expect(back.ref?.name).toBe("web");
+    expect(serializeView(back)).toBe(s);
+  });
+
   it("round-trips a detail view carrying its ref", () => {
     const v: OpenView = {
       id: "detail:abc",
