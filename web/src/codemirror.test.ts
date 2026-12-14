@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   darkPalette,
   darkTokens,
+  foldMarker,
   lightPalette,
   lightTokens,
   markLayers,
@@ -238,5 +239,18 @@ describe("editor theme variables", () => {
     expect(
       document.querySelectorAll("style#shellcn-codemirror-theme"),
     ).toHaveLength(1);
+  });
+});
+
+describe("fold markers", () => {
+  it.each([
+    [true, "Fold line"],
+    [false, "Unfold line"],
+  ])("draw an SVG chevron with a label (open %s)", (open, label) => {
+    const el = foldMarker(open);
+    expect(el.getAttribute("aria-label")).toBe(label);
+    expect(el.getAttribute("role")).toBe("img");
+    expect(el.querySelector("svg path")).not.toBeNull();
+    expect(el.textContent).toBe("");
   });
 });

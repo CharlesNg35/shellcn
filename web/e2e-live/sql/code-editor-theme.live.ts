@@ -31,6 +31,24 @@ async function expectFollowsTheme(page: Page, editor: Locator, name: string) {
   await snapOverlay(page, name);
 }
 
+// Fold markers draw an SVG chevron, never a character the font may lack.
+async function expectFoldMarkers(editor: Locator) {
+  await expect(editor.locator(".cm-foldGutter")).toHaveText("");
+  const markers = editor
+    .locator(".cm-foldGutter .cm-shellcn-fold-marker")
+    .filter({ visible: true });
+  await expect(markers).toHaveCount(4);
+  for (const marker of await markers.all()) {
+    await expect(marker).toHaveAttribute("aria-label", /^(Fold|Unfold) line$/);
+    await expect(marker).toHaveText("");
+    const svg = marker.locator("svg");
+    await expect(svg).toHaveCount(1);
+    const box = await svg.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(0);
+    expect(box?.height ?? 0).toBeGreaterThan(0);
+  }
+}
+
 async function runSql(page: Page, sql: string) {
   await main(page).getByRole("tab", { name: "SQL" }).click();
   await main(page).getByRole("textbox", { name: "SQL editor" }).click();
@@ -76,6 +94,9 @@ test("code editor: follows the theme in the JSON cell dialog, JSON results and r
     page,
     main(page).locator(".shellcn-codemirror-host").last().locator(".."),
     "query-result-json",
+  );
+  await expectFoldMarkers(
+    main(page).locator(".shellcn-codemirror-host").last(),
   );
 
   await main(page).getByRole("button", { name: "Explain" }).click();

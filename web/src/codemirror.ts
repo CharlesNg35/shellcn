@@ -799,12 +799,52 @@ function editorCompletions(
   });
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// An SVG chevron: the default ⌄/› characters are missing from common
+// monospace fonts and render as a fallback box.
+export function foldMarker(open: boolean): HTMLElement {
+  const label = open ? "Fold line" : "Unfold line";
+  const span = document.createElement("span");
+  span.className = "cm-shellcn-fold-marker";
+  span.setAttribute("role", "img");
+  span.setAttribute("aria-label", label);
+  span.title = label;
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6");
+  svg.append(path);
+  span.append(svg);
+  return span;
+}
+
+const foldMarkers = () => foldGutter({ markerDOM: foldMarker });
+
+const foldMarkerTheme = EditorView.baseTheme({
+  ".cm-shellcn-fold-marker": {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "100%",
+    cursor: "pointer",
+  },
+});
+
 const authoringSetup: Extension = [
   EditorState.allowMultipleSelections.of(true),
   rectangularSelection(),
   crosshairCursor(),
   closeBrackets(),
-  foldGutter(),
+  foldMarkers(),
+  foldMarkerTheme,
   lintGutter(),
   keymap.of([...closeBracketsKeymap, ...foldKeymap, indentWithTab]),
 ];
@@ -835,7 +875,7 @@ export function createCodeMirrorEditor(
       }),
       options.authoring ? authoringSetup : [],
       options.folding && !options.authoring
-        ? [foldGutter(), keymap.of(foldKeymap)]
+        ? [foldMarkers(), foldMarkerTheme, keymap.of(foldKeymap)]
         : [],
       language.of(languageExtension(options.language)),
       readOnly.of(readOnlyExtension(options.readOnly === true)),
