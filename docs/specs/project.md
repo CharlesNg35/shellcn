@@ -1084,7 +1084,10 @@ check closes it instead. For the same reason, a stream still opening when a
 save both changes how its connection is reached and takes its user's access
 away is checked before it would close with the retryable "settings changed"
 status, and closes with the access verdict instead (4403, or 4401 if its
-browser session ended). Signing out ends the streams that browser session
+browser session ended), whether it is still opening or registers just after
+the save's scan. Every external end of a stream picks its close code and audit
+result from the reason in one place, so each of these paths gets the same
+4401/4403 and `ended`/`denied` split. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
