@@ -27,6 +27,61 @@ async function order(page: Page): Promise<string[]> {
   );
 }
 
+// The card's name, as its handle gives it to screen readers.
+async function labelOf(page: Page, key: string): Promise<string> {
+  const name = (await handle(page, key).getAttribute("aria-label")) ?? "";
+  return name.replace(/^Move or resize /, "").replace(/, position .*$/, "");
+}
+
+async function widthOf(page: Page, key: string): Promise<number> {
+  return (await cell(page, key).boundingBox())!.width;
+}
+
+async function heightOf(page: Page, key: string): Promise<number> {
+  return (await cell(page, key).boundingBox())!.height;
+}
+
+// Drags a card by its handle onto the first card, the way a user does.
+async function dragToFirst(page: Page, key: string): Promise<void> {
+  await handle(page, key).scrollIntoViewIfNeeded();
+  const target = (await cells(page).first().boundingBox())!;
+  const from = (await handle(page, key).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 15; i++) {
+    await page.mouse.move(
+      from.x + (target.x + 60 - from.x) * (i / 15),
+      from.y + (target.y + 20 - from.y) * (i / 15),
+    );
+    await page.waitForTimeout(40);
+  }
+  await page.mouse.up();
+}
+
+// Counts the inline transitions Sortable sets on cards while it animates them.
+async function watchTransitions(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __cardTransitions: number };
+    w.__cardTransitions = 0;
+    const grid = document.querySelector("[data-dashboard-grid]")!;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const t = (r.target as HTMLElement).style.transition;
+        if (t && t !== "none" && !/^0s/.test(t)) w.__cardTransitions++;
+      }
+    }).observe(grid, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  });
+  return () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __cardTransitions: number }).__cardTransitions,
+    );
+}
+
 async function openOverview(page: Page): Promise<void> {
   await openTreeItem(page, "Overview");
   await expect(main(page).getByText("Environment").first()).toBeVisible({
@@ -69,6 +124,12 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
   const start = await order(page);
   expect(start.length).toBeGreaterThan(2);
   const announcer = main(page).locator("[data-test=dashboard-announcer]");
+  const fullWidth = await widthOf(page, start[0]);
+  let layoutWrites = 0;
+  page.on("request", (req) => {
+    if (req.method() === "PUT" && /\/preferences\/dashboard\./.test(req.url()))
+      layoutWrites++;
+  });
 
   await test.step("arrange mode toggles", async () => {
     const arrange = main(page).getByRole("button", { name: "Arrange" });
@@ -93,6 +154,7 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
     );
     await page.keyboard.press("Shift+ArrowLeft");
     await expect(announcer).toContainText("half width");
+    await expect.poll(() => widthOf(page, first)).toBeLessThan(fullWidth * 0.6);
     await page.keyboard.press("Shift+ArrowDown");
     await expect(announcer).toContainText("rows tall");
     await expect(cell(page, first)).toHaveAttribute("style", /height: \d+rem/);
@@ -102,6 +164,11 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
     await page.keyboard.press("Enter");
     const moveFirst = page.getByRole("menuitem", { name: "Move first" });
     await expect(moveFirst).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(moveFirst).toBeHidden();
+    await expect(handle(page, start[0])).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(moveFirst).toBeVisible();
     await snapOverlay(page, "arrange-menu");
     await moveFirst.click();
     await expect.poll(() => order(page)).toEqual(start);
@@ -109,27 +176,19 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
 
   await test.step("the mouse drags a card by its handle", async () => {
     const dragged = start[1];
-    await handle(page, dragged).scrollIntoViewIfNeeded();
-    const target = (await cells(page).first().boundingBox())!;
-    const from = (await handle(page, dragged).boundingBox())!;
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-    await page.mouse.down();
-    for (let i = 1; i <= 15; i++) {
-      await page.mouse.move(
-        from.x + (target.x + 60 - from.x) * (i / 15),
-        from.y + (target.y + 20 - from.y) * (i / 15),
-      );
-      await page.waitForTimeout(40);
-    }
-    await page.mouse.up();
+    const name = await labelOf(page, dragged);
+    expect(name).not.toBe("");
+    await dragToFirst(page, dragged);
     await expect
       .poll(() => order(page))
       .toEqual([dragged, start[0], ...start.slice(2)]);
-    await expect(announcer).toContainText("moved to position 1");
+    await expect(announcer).toContainText(`${name} moved to position 1`);
   });
 
   await test.step("the grip resizes a card's height", async () => {
-    const key = (await order(page))[1];
+    const key = start[2];
+    await expect(cell(page, key)).not.toHaveAttribute("style", /height:/);
+    const before = await heightOf(page, key);
     const grip = cell(page, key).locator("[data-test=dashboard-cell-resize]");
     await grip.scrollIntoViewIfNeeded();
     const box = (await grip.boundingBox())!;
@@ -139,11 +198,14 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
     await page.mouse.move(box.x + 5, box.y + 200, { steps: 8 });
     await page.mouse.up();
     await expect(cell(page, key)).toHaveAttribute("style", /height: \d+rem/);
+    expect(await heightOf(page, key)).toBeGreaterThan(before + 100);
     await snap(page, "arranged");
   });
 
-  await test.step("the layout is saved on the server and survives a reload", async () => {
+  await test.step("the layout is saved once, on Done, and survives a reload", async () => {
     const arranged = await order(page);
+    expect(layoutWrites).toBe(0);
+    await main(page).getByRole("button", { name: "Done" }).click();
     await expect
       .poll(async () =>
         (await savedLayout(page, conn.name)).map((p) =>
@@ -151,6 +213,7 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
         ),
       )
       .toEqual([arranged.join(",")]);
+    expect(layoutWrites).toBe(1);
     await reopen(page);
     await expect.poll(() => order(page)).toEqual(arranged);
   });
@@ -163,18 +226,30 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
       main(page).getByRole("button", { name: "Reset layout" }),
     ).toHaveCount(0);
     await expect.poll(() => savedLayout(page, conn.name)).toEqual([]);
+    for (const key of [start[0], start[2]])
+      await expect(cell(page, key)).not.toHaveAttribute("style", /height:/);
+    await expect
+      .poll(() => widthOf(page, start[0]))
+      .toBeGreaterThan(fullWidth * 0.95);
     await reopen(page);
     await expect.poll(() => order(page)).toEqual(start);
   });
 
-  await test.step("arranging works with reduced motion", async () => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  await test.step("reduced motion drops the drag animation", async () => {
     await main(page).getByRole("button", { name: "Arrange" }).click();
-    await handle(page, start[0]).focus();
-    await page.keyboard.press("End");
-    await expect.poll(() => order(page)).toEqual([...start.slice(1), start[0]]);
-    await main(page).getByRole("button", { name: "Reset layout" }).click();
-    await main(page).getByRole("button", { name: "Done" }).click();
+    // A drag with motion on shows the probe sees Sortable's animation.
+    let transitions = await watchTransitions(page);
+    await dragToFirst(page, start[1]);
+    await expect
+      .poll(() => order(page))
+      .toEqual([start[1], start[0], ...start.slice(2)]);
+    expect(await transitions()).toBeGreaterThan(0);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    transitions = await watchTransitions(page);
+    await dragToFirst(page, start[0]);
     await expect.poll(() => order(page)).toEqual(start);
+    expect(await transitions()).toBe(0);
+    await main(page).getByRole("button", { name: "Done" }).click();
   });
 });
