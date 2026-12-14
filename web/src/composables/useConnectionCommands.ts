@@ -56,7 +56,9 @@ export function useConnectionCommands() {
       message: `Delete “${c.name}”? This cannot be undone.`,
       accept: async () => {
         try {
-          await connectionsApi.remove(c.id);
+          await sessions.deleteConnection(c.id, () =>
+            connectionsApi.remove(c.id),
+          );
           clearGraphPositions(c.id);
           await conns.refresh();
           notify.success("Connection deleted", c.name);

@@ -31,6 +31,9 @@ type QueryRequest struct {
 	// ManualCommit opens a transaction before the first statement when none
 	// is open, so changes wait for an explicit COMMIT or ROLLBACK.
 	ManualCommit bool `json:"manualCommit,omitempty"`
+	// FetchMore asks for the next page of the result whose Cursor it names,
+	// instead of running a query.
+	FetchMore string `json:"fetchMore,omitempty"`
 }
 
 type QueryResult struct {
@@ -45,6 +48,9 @@ type QueryResult struct {
 	Truncated   bool              `json:"truncated,omitempty"`
 	RowLimit    int               `json:"rowLimit,omitempty"`
 	Statements  []StatementResult `json:"statements,omitempty"`
+	// FetchMore echoes the cursor a fetch-more request read from; the one
+	// statement result holds the next page.
+	FetchMore string `json:"fetchMore,omitempty"`
 	// Plan answers an explain request.
 	Plan *Plan `json:"plan,omitempty"`
 	// InTransaction reports a transaction left open on the tab's connection.
@@ -75,6 +81,12 @@ type StatementResult struct {
 	RowLimit  int  `json:"rowLimit,omitempty"`
 	// Range is where the statement sits in the request query.
 	Range *TextRange `json:"range,omitempty"`
+	// Warning reports a failure the statement ran despite, such as the rest
+	// of an earlier paged read failing before a COMMIT.
+	Warning string `json:"warning,omitempty"`
+	// Cursor names the server-side cursor holding the rows past RowLimit, set
+	// while more can be fetched with QueryRequest.FetchMore.
+	Cursor string `json:"cursor,omitempty"`
 }
 
 type ColumnSpec struct {

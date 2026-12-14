@@ -123,6 +123,24 @@ export const useConnectionSessionsStore = defineStore(
       if (connectedIds().length === 0) stopHeartbeat();
     }
 
+    // Deleting a connection ends its streams for lost access while the delete
+    // is still in flight; asking the server about a connection that is being
+    // deleted only earns a 404, so those streams are not rechecked.
+    const deleting = new Set<string>();
+
+    async function deleteConnection(
+      connectionId: string,
+      remove: () => Promise<unknown>,
+    ): Promise<void> {
+      deleting.add(connectionId);
+      try {
+        await remove();
+        forget(connectionId);
+      } finally {
+        deleting.delete(connectionId);
+      }
+    }
+
     async function closeLiveSession(connectionId: string): Promise<void> {
       forget(connectionId);
       await closeConnectionSession(connectionId);
@@ -225,6 +243,7 @@ export const useConnectionSessionsStore = defineStore(
     async function recheckAfterAccessLoss(key: string): Promise<void> {
       const connectionId = key.slice(0, key.indexOf(":"));
       if (!connectionId || !ws.isConnected(connectionId)) return;
+      if (deleting.has(connectionId)) return;
       try {
         applyBackendSession(
           connectionId,
@@ -242,6 +261,7 @@ export const useConnectionSessionsStore = defineStore(
     return {
       connect,
       disconnect,
+      deleteConnection,
       forget,
       connectedIds,
       keepAlive,

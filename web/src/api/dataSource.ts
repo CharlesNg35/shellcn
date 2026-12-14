@@ -7,6 +7,7 @@ import {
   type ConfirmPrompt,
   getCsrfToken,
   reportApiError,
+  type RequestOptions,
 } from "./client";
 import {
   isFinalCloseCode,
@@ -227,8 +228,12 @@ export function routeURL(
   return withQuery(routePath(connectionId, routeId), queryParams(resolved));
 }
 
-async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await apiFetch(url, { signal });
+async function getJSON<T>(
+  url: string,
+  signal?: AbortSignal,
+  options?: RequestOptions,
+): Promise<T> {
+  const res = await apiFetch(url, { signal }, options);
   return (await res.json()) as T;
 }
 
@@ -238,13 +243,17 @@ export async function fetchPage<T = unknown>(
   ctx: ResolveContext = {},
   page?: PageRequest,
   signal?: AbortSignal,
+  options?: RequestOptions,
 ): Promise<Page<T>> {
   const params = withScope(connectionId, resolveParams(ds.params, ctx));
   const url = withQuery(
     routePath(connectionId, ds.routeId),
     queryParams(params, page),
   );
-  const result = await track(connectionId, getJSON<Page<T>>(url, signal));
+  const result = await track(
+    connectionId,
+    getJSON<Page<T>>(url, signal, options),
+  );
   return { ...result, items: result.items ?? [] };
 }
 
@@ -252,13 +261,14 @@ export async function fetchDoc<T = unknown>(
   connectionId: string,
   ds: DataSource,
   ctx: ResolveContext = {},
+  options?: RequestOptions,
 ): Promise<T> {
   const params = withScope(connectionId, resolveParams(ds.params, ctx));
   const url = withQuery(
     routePath(connectionId, ds.routeId),
     queryParams(params),
   );
-  return track(connectionId, getJSON<T>(url));
+  return track(connectionId, getJSON<T>(url, undefined, options));
 }
 
 export interface ActionResult {

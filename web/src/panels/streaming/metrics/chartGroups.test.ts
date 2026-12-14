@@ -34,7 +34,11 @@ describe("chartGroups", () => {
     const [group] = chartGroups([memory], (k) =>
       k === "memLimit" ? 1000 : undefined,
     );
-    expect(group.lines[0]).toMatchObject({ warnAt: 800, criticalAt: 950 });
+    expect(group.lines[0]).toMatchObject({
+      warnAt: 800,
+      criticalAt: 950,
+      limit: { value: 1000, warnPct: 80, criticalPct: 95 },
+    });
   });
 
   it("draws no relative thresholds without a positive base", () => {
@@ -48,5 +52,6 @@ describe("chartGroups", () => {
   it("keeps absolute thresholds as declared", () => {
     const [group] = chartGroups([{ key: "cpu", unit: "%", warnAt: 0 }]);
     expect(group.lines[0].warnAt).toBe(0);
+    expect(group.lines[0].limit).toBeUndefined();
   });
 });

@@ -136,6 +136,26 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
     /^(just now|\d+s)$/,
   );
   await snap(page, "tunnels-list");
+  // The inline button's column fits its label at desktop and laptop widths.
+  const open = row.getByRole("button", { name: "Open Loopback app" });
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(open).toHaveText("Open");
+    expect(
+      await open.evaluate((b) => {
+        const label = b.querySelector<HTMLElement>('[data-pc-section="label"]');
+        const cell = b.closest("td")!.getBoundingClientRect();
+        const box = b.getBoundingClientRect();
+        return (
+          (!label || label.scrollWidth <= label.clientWidth) &&
+          box.right <= cell.right &&
+          box.left >= cell.left
+        );
+      }),
+      `inline action fits at ${width}`,
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await row.getByRole("button", { name: "Open Loopback app" }).click();
   const confirm = page.getByRole("dialog");

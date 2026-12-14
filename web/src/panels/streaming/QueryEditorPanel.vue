@@ -415,6 +415,7 @@ watch(
       :label="`${editorLabel} results`"
       :empty-text="emptyText"
       @locate="runner.locateError"
+      @fetch-more="runner.fetchMore"
       @export="runExport"
     >
       <template #empty-hint>
@@ -443,7 +444,11 @@ watch(
       @use="useQueryText"
       @remove="saving.removeHistory"
       @clear="saving.clearHistory"
-      @load-more="history.loadMore"
+      @load-more="
+        history.loadMore((e) =>
+          notify.error('Could not load more history', e.message),
+        )
+      "
       @save-history="(item) => saving.openSave(item.query)"
       @overwrite="saving.overwriteSaved"
       @unsave="saving.unsave"

@@ -116,6 +116,9 @@ const listing = useDirectoryListing({
       routes.ctx.value,
       { cursor, limit: PAGE_SIZE },
       signal,
+      // A failed listing shows in place; a failed "load more" or refresh page
+      // has its own toast.
+      { inlineErrors: true },
     ) as Promise<FileListPage>,
   onReset: () => {
     transfers.warning.value = "";

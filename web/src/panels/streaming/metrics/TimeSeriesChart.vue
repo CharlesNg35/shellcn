@@ -8,10 +8,19 @@ import {
   formatMetricText,
   hasThreshold,
   thresholdColor,
+  thresholdLabelColor,
   unitKind,
 } from "./units";
 import { formatChartTime } from "./chartTime";
 import MetricLegend, { type LegendItem } from "./MetricLegend.vue";
+import {
+  overlaps,
+  placeLabel,
+  seriesCrosses,
+  thresholdText,
+  usageOfLimit,
+  type Box,
+} from "./thresholdLabels";
 import { withGaps, type SeriesWindow } from "./seriesBuffer";
 
 export interface ChartLine {
@@ -20,6 +29,8 @@ export interface ChartLine {
   color: string;
   warnAt?: number;
   criticalAt?: number;
+  // Set when the thresholds are shares of a limit read from the samples.
+  limit?: { value: number; warnPct?: number; criticalPct?: number };
 }
 
 const props = defineProps<{
@@ -73,37 +84,90 @@ function thresholdLine(): ChartLine | null {
   return declaring.length === 1 ? declaring[0] : null;
 }
 
+// Canvas points of every visible series, for keeping labels off the lines.
+function visiblePaths(u: uPlot): { xs: number[]; ys: (number | null)[] }[] {
+  const xs = Array.from(u.data[0], (x) => u.valToPos(x, "x", true));
+  return props.lines.flatMap((l, i) =>
+    hidden.value.has(l.key)
+      ? []
+      : [
+          {
+            xs,
+            ys: Array.from(u.data[i + 1], (y) =>
+              y === null || y === undefined ? null : u.valToPos(y, "y", true),
+            ),
+          },
+        ],
+  );
+}
+
 function drawThresholds(u: uPlot): void {
   const line = thresholdLine();
   if (!line) return;
   const { ctx, bbox } = u;
-  ctx.save();
-  ctx.lineWidth = devicePixelRatio;
-  ctx.globalAlpha = 0.7;
-  ctx.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio]);
-  for (const [value, level] of [
-    [line.warnAt, "warn"],
-    [line.criticalAt, "critical"],
-  ] as const) {
-    if (!hasThreshold(value)) continue;
+  const dpr = devicePixelRatio;
+  const marks = (
+    [
+      ["critical", line.criticalAt, line.limit?.criticalPct],
+      ["warn", line.warnAt, line.limit?.warnPct],
+    ] as const
+  ).flatMap(([level, value, percent]) => {
+    if (!hasThreshold(value)) return [];
     const y = Math.round(u.valToPos(value, "y", true));
-    if (y < bbox.top || y > bbox.top + bbox.height) continue;
-    ctx.strokeStyle = thresholdColor[level]!;
+    if (y < bbox.top || y > bbox.top + bbox.height) return [];
+    return [{ level, value, percent: line.limit ? percent : undefined, y }];
+  });
+  if (!marks.length) return;
+  ctx.save();
+  ctx.lineWidth = dpr;
+  ctx.globalAlpha = 0.7;
+  ctx.setLineDash([6 * dpr, 4 * dpr]);
+  for (const m of marks) {
+    ctx.strokeStyle = thresholdColor[m.level]!;
     ctx.beginPath();
-    ctx.moveTo(bbox.left, y);
-    ctx.lineTo(bbox.left + bbox.width, y);
+    ctx.moveTo(bbox.left, m.y);
+    ctx.lineTo(bbox.left + bbox.width, m.y);
     ctx.stroke();
-    // Name whose threshold it is, so a shared chart never reads it as another
-    // line's.
-    ctx.fillStyle = thresholdColor[level]!;
-    ctx.font = `${10 * devicePixelRatio}px ui-sans-serif, system-ui, sans-serif`;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(
-      `${line.label} ${formatMetricText(value, props.unit)}`,
-      bbox.left + bbox.width - 4 * devicePixelRatio,
-      y - 2 * devicePixelRatio,
+  }
+  const owner =
+    props.lines.filter((l) => !hidden.value.has(l.key)).length > 1
+      ? line.label
+      : undefined;
+  const paths = visiblePaths(u);
+  // A lone series is drawn with its area filled (see `options`).
+  const filled = props.lines.length === 1;
+  const taken: Box[] = marks.map((m) => ({
+    x: bbox.left,
+    y: m.y - dpr,
+    w: bbox.width,
+    h: 2 * dpr,
+  }));
+  ctx.globalAlpha = 1;
+  ctx.font = `${10 * dpr}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  for (const m of marks) {
+    const text = thresholdText(m, props.unit, owner);
+    const box = placeLabel(
+      m.y,
+      { w: ctx.measureText(text).width, h: 11 * dpr },
+      bbox,
+      3 * dpr,
+      // Crossing a line is worst, then sitting in a filled area, then
+      // touching another threshold's mark.
+      (b) => {
+        const pad = 3 * dpr;
+        if (paths.some((p) => seriesCrosses(p.xs, p.ys, b, { pad }))) return 4;
+        const inFill =
+          filled &&
+          paths.some((p) => seriesCrosses(p.xs, p.ys, b, { pad, filled }));
+        return (inFill ? 2 : 0) + (taken.some((t) => overlaps(t, b)) ? 1 : 0);
+      },
     );
+    taken.push(box);
+    ctx.fillStyle =
+      thresholdLabelColor[isDark.value ? "dark" : "light"][m.level]!;
+    ctx.fillText(text, box.x, box.y);
   }
   ctx.restore();
 }
@@ -224,7 +288,9 @@ const legendItems = computed<LegendItem[]>(() => {
       key: line.key,
       label: line.label,
       color: line.color,
-      value: formatMetricText(value, props.unit),
+      value: line.limit
+        ? usageOfLimit(value, line.limit.value, props.unit)
+        : formatMetricText(value, props.unit),
       hidden: hidden.value.has(line.key),
     };
   });
@@ -246,9 +312,29 @@ function toggle(key: string): void {
   hidden.value = next;
 }
 
-const summary = computed(() =>
-  legendItems.value.map((i) => `${i.label}: ${i.value}`).join("; "),
-);
+// The level a line's latest value has reached, for readers who cannot see
+// the threshold marks.
+function levelOf(line: ChartLine): "warning" | "critical" | null {
+  const value = latest(plotted.value.y[line.key]);
+  if (value === null) return null;
+  if (hasThreshold(line.criticalAt) && value >= line.criticalAt)
+    return "critical";
+  if (hasThreshold(line.warnAt) && value >= line.warnAt) return "warning";
+  return null;
+}
+
+const accessibleName = computed(() => {
+  const parts = props.lines.map((line, i) => {
+    const item = legendItems.value[i];
+    const level = levelOf(line);
+    const named =
+      props.lines.length === 1 && line.label === props.title
+        ? item.value
+        : `${item.label}: ${item.value}`;
+    return level ? `${named}, past the ${level} threshold` : named;
+  });
+  return `${props.title}. ${parts.join("; ")}`;
+});
 </script>
 
 <template>
@@ -280,7 +366,7 @@ const summary = computed(() =>
         ref="host"
         class="h-full w-full"
         role="img"
-        :aria-label="`${title}. ${summary}`"
+        :aria-label="accessibleName"
       />
       <div
         v-if="!hasPoints"

@@ -1,3 +1,4 @@
+import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
@@ -179,6 +180,51 @@ describe("connection sessions store", () => {
           (r.init?.method ?? "GET") === "GET",
       ),
     ).toBe(true);
+  });
+
+  it("does not ask about a connection whose delete ended its streams", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    const streams = useStreamChannelsStore();
+    store.start();
+    await store.connect("c1");
+    installFetch((url, init) => {
+      requests.push({ url, init });
+      return { body: { state: "idle", channels: 0, streams: 0 } };
+    });
+    const socket = new AccessSocket();
+    streams.ensure("c1:shell", () => socket);
+    socket.emit("open");
+    const before = requests.length;
+    await store.deleteConnection("c1", async () => {
+      socket.emit("close", {
+        code: 4403,
+        reason: "Your access to this connection has ended.",
+      });
+      await flushPromises();
+    });
+    await flushPromises();
+    expect(ws.isConnected("c1")).toBe(false);
+    expect(
+      requests
+        .slice(before)
+        .filter(
+          (r) =>
+            r.url === "/api/connections/c1/session" &&
+            (r.init?.method ?? "GET") === "GET",
+        ),
+    ).toEqual([]);
+  });
+
+  it("forgets nothing when the delete fails", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    store.start();
+    await store.connect("c1");
+    await expect(
+      store.deleteConnection("c1", () => Promise.reject(new Error("in use"))),
+    ).rejects.toThrow("in use");
+    expect(ws.isConnected("c1")).toBe(true);
   });
 
   it("leaves the connection alone when a stream ends for another reason", async () => {

@@ -261,3 +261,41 @@ test("unsharing a credential ends the shell that signed in with it", async ({
   await liveShot(holder.page, "access-loss-credential-unshared");
   await holder.context.close();
 });
+
+test("deleting an open connection ends its shell without asking about the gone session", async ({
+  page,
+  connectLive,
+}) => {
+  test.setTimeout(180_000);
+  const conn = await connectLive("ssh");
+  await waitForPrompt(page);
+  const asked: string[] = [];
+  page.on("request", (req) => {
+    if (
+      req.method() === "GET" &&
+      /\/api\/connections\/[^/]+\/session$/.test(req.url())
+    )
+      asked.push(req.url());
+  });
+  const deleted = page.waitForResponse(
+    (res) =>
+      res.request().method() === "DELETE" &&
+      /\/api\/connections\/[^/]+$/.test(res.url()),
+  );
+
+  await main(page).getByRole("button", { name: "Delete connection" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  expect((await deleted).status()).toBeLessThan(300);
+  await expect(page.getByText("Connection deleted")).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("treeitem", { name: conn.name, exact: false }),
+  ).toHaveCount(0);
+  // Give a late recheck the time it would take to fire.
+  await page.waitForTimeout(1_500);
+  expect(asked).toEqual([]);
+  await liveShot(page, "delete-open-connection");
+});

@@ -4,10 +4,48 @@ import type { Column as ColumnSpec } from "@/types/projection";
 export const SELECT_COL_PX = 44;
 export const ACTION_COL_PX = 44;
 
-// inlineActionPx is room for one small labeled button: padding, an optional
-// icon and its label at the small text size, so a longer label still fits.
+// A small button (preset buttonSize.small): px-2.5 and a 1px border a side,
+// a 14px icon with gap-1.5, and its label in text-xs medium.
+const SMALL_BUTTON_CHROME_PX = 22;
+const SMALL_BUTTON_ICON_PX = 20;
+// The inline-action cell keeps its own padding, so the grid density (which
+// sets every other cell's) never eats into the buttons.
+export const INLINE_CELL_PAD_PX = 8;
+const INLINE_GAP_PX = 4;
+
+let measureCtx: OffscreenCanvasRenderingContext2D | null | undefined;
+
+// The rendered width of a small button's label. Browsers measure it in the
+// button's own font; without a canvas (tests) a generous per-character width.
+export function labelPx(label: string): number {
+  if (measureCtx === undefined) {
+    measureCtx =
+      typeof OffscreenCanvas === "function"
+        ? new OffscreenCanvas(1, 1).getContext("2d")
+        : null;
+  }
+  if (!measureCtx) return label.length * 7.5;
+  const root = getComputedStyle(document.documentElement);
+  const size = parseFloat(root.fontSize || "16") * 0.75;
+  measureCtx.font = `500 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+  return measureCtx.measureText(label).width;
+}
+
+// inlineActionPx is the width of one small labeled button, sized to its label.
 export function inlineActionPx(label: string, icon: boolean): number {
-  return Math.ceil(26 + (icon ? 20 : 0) + label.length * 7.5);
+  return Math.ceil(
+    SMALL_BUTTON_CHROME_PX + (icon ? SMALL_BUTTON_ICON_PX : 0) + labelPx(label),
+  );
+}
+
+// The inline-action column: its buttons side by side plus the cell padding.
+export function inlineColumnPx(buttonWidths: number[]): number {
+  if (!buttonWidths.length) return 0;
+  return (
+    buttonWidths.reduce((sum, w) => sum + w, 0) +
+    INLINE_GAP_PX * (buttonWidths.length - 1) +
+    2 * INLINE_CELL_PAD_PX
+  );
 }
 
 export interface ColumnBinding {
@@ -86,11 +124,9 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     };
   });
 
-  const inlineWidth = computed(() => {
-    const widths = o.inlineActionWidths.value;
-    if (!widths.length) return 0;
-    return widths.reduce((sum, w) => sum + w, 0) + 4 * (widths.length - 1) + 16;
-  });
+  const inlineWidth = computed(() =>
+    inlineColumnPx(o.inlineActionWidths.value),
+  );
 
   const extraWidth = computed(
     () =>
@@ -126,11 +162,20 @@ export function useColumnBindings(o: ColumnBindingOptions) {
       cell: { class: "text-right" },
     }),
   );
-  const inlineBinding = computed(() =>
-    fixedBinding(inlineWidth.value, null, trailingIndex.value.inline, {
-      cell: { class: "text-right" },
-    }),
-  );
+  const inlineBinding = computed(() => {
+    const b = fixedBinding(
+      inlineWidth.value,
+      null,
+      trailingIndex.value.inline,
+      {
+        cell: { class: "text-right" },
+      },
+    );
+    const pad = `${INLINE_CELL_PAD_PX}px`;
+    b.style.paddingLeft = pad;
+    b.style.paddingRight = pad;
+    return b;
+  });
   const menuBinding = computed(() =>
     fixedBinding(ACTION_COL_PX, "right", trailingIndex.value.menu, {
       head: { class: "p-0" },

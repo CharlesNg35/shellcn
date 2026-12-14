@@ -61,6 +61,7 @@ describe("ObjectDetailPanel", () => {
       "c1",
       { routeId: "x.object" },
       { resource: undefined },
+      { inlineErrors: true },
     );
     expect(wrapper.text()).toContain("Summary");
     expect(wrapper.text()).toContain("api");

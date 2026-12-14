@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   darkPalette,
   darkTokens,
+  foldMarker,
   lightPalette,
   lightTokens,
   markLayers,
+  themeVariablesCss,
 } from "./codemirror";
 import {
   buildSqlSchema,
@@ -212,5 +214,43 @@ describe("statementTables", () => {
     ]);
     expect(statementTables("UPDATE accounts SET ")).toEqual(["accounts"]);
     expect(statementTables("INSERT INTO `logs` (")).toEqual(["logs"]);
+  });
+});
+
+describe("editor theme variables", () => {
+  it("sets every color for both themes on the root, the dark set under .dark", () => {
+    const [light, dark] = themeVariablesCss().split("\n");
+    expect(light).toMatch(/^:root \{/);
+    expect(dark).toMatch(/^:root\.dark \{/);
+    expect(light).toContain(`--cm-background: ${lightPalette.background};`);
+    expect(dark).toContain(`--cm-background: ${darkPalette.background};`);
+    expect(dark).toContain(`--cm-tok-keyword: ${darkTokens.keyword};`);
+    expect(light).toContain(
+      `--cm-active-line-gutter-background: ${lightPalette.activeLineGutterBackground};`,
+    );
+    const count = (css: string) => css.match(/--cm-/g)?.length;
+    expect(count(light)).toBe(
+      Object.keys(lightPalette).length + Object.keys(lightTokens).length,
+    );
+    expect(count(dark)).toBe(count(light));
+  });
+
+  it("installs them once in the document", () => {
+    expect(
+      document.querySelectorAll("style#shellcn-codemirror-theme"),
+    ).toHaveLength(1);
+  });
+});
+
+describe("fold markers", () => {
+  it.each([
+    [true, "Fold line"],
+    [false, "Unfold line"],
+  ])("draw an SVG chevron with a label (open %s)", (open, label) => {
+    const el = foldMarker(open);
+    expect(el.getAttribute("aria-label")).toBe(label);
+    expect(el.getAttribute("role")).toBe("img");
+    expect(el.querySelector("svg path")).not.toBeNull();
+    expect(el.textContent).toBe("");
   });
 });

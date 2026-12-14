@@ -306,6 +306,31 @@ test.describe("PostgreSQL", () => {
     ).toContainText("first 50 rows");
   });
 
+  test("a read inside a transaction pages past the row limit", async ({
+    page,
+  }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(page, "BEGIN");
+    await runSql(page, "SELECT g FROM generate_series(1, 120) g");
+    const more = page.locator('[data-test="query-result-more"]');
+    const summary = page.locator('[data-test="query-result-summary"]');
+    await expect(more).toContainText("first 50 rows");
+    await expect(summary).toContainText("first 50 rows");
+    const load = page.locator('[data-test="query-result-load-more"]');
+    await expect(load).toHaveText("Load 50 more");
+    await load.click();
+    await expect(more).toContainText("first 100 rows");
+    await expect(summary).toContainText("first 100 rows");
+    await snap(page, "paging a read in a transaction");
+    await load.click();
+    await expect(more).toBeHidden();
+    await expect(summary).toContainText("120 rows");
+    await expect(
+      page.locator('[data-test="query-result-limited"]'),
+    ).toHaveCount(0);
+    await runSql(page, "ROLLBACK");
+  });
+
   test("a writable read past the row limit shows its first rows while the rest is discarded", async ({
     page,
   }) => {

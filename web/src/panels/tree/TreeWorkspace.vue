@@ -34,7 +34,11 @@ import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
 import { refSubtitle, viewForGroup } from "./treeNavigation";
 import { useTabHost } from "@/composables/useTabHost";
-import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
+import {
+  detailListParams,
+  lookupDetailRow,
+  refetchDetailRow,
+} from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import WatchEndedBar from "../shared/WatchEndedBar.vue";
@@ -184,6 +188,29 @@ function resourceKey(ref: ResourceIdentity | undefined | null): string {
   return ref ? `${ref.kind}:${ref.uid}` : "";
 }
 
+// Lookups of one resource can overlap (two quick actions); only the newest
+// may merge, so a slower earlier answer never puts a stale row back.
+const detailLookups = new Map<string, number>();
+
+async function fetchLatestDetailRow(
+  resource: ResourceType,
+  ref: ResourceIdentity,
+  listParams?: Record<string, string>,
+): Promise<{ row?: Row; latest: boolean }> {
+  const key = resourceKey(ref);
+  const mine = (detailLookups.get(key) ?? 0) + 1;
+  detailLookups.set(key, mine);
+  const row = await refetchDetailRow(
+    props.connectionId,
+    resource,
+    ref,
+    listParams,
+  );
+  const latest = detailLookups.get(key) === mine;
+  if (row && latest) mergeLiveDetailRow(row);
+  return { row, latest };
+}
+
 function mergeLiveDetailRow(row: Row): void {
   const key = resourceKey(rowRef(row));
   if (!key) return;
@@ -219,17 +246,15 @@ async function refreshRestoredDetail(v: OpenView): Promise<void> {
     return;
   }
   refreshingDetails.value = { ...refreshingDetails.value, [v.id]: true };
-  const row = await refetchDetailRow(
-    props.connectionId,
+  const { row, latest } = await fetchLatestDetailRow(
     resource,
     v.ref,
     v.listParams,
   );
-  if (row) mergeLiveDetailRow(row);
   ws.markRefreshed(
     props.connectionId,
     v.id,
-    row,
+    latest ? row : undefined,
     detailGateFields(resource, props.actions),
   );
   const next = { ...refreshingDetails.value };
@@ -265,7 +290,7 @@ function openDetail(
     kind: "detail",
     ref,
     row,
-    listParams: from?.kind === "list" ? from.params : parentParams,
+    listParams: detailListParams(from, ref, parentParams),
   });
   ws.markRefreshed(
     props.connectionId,
@@ -484,13 +509,7 @@ async function refetchActiveDetailRow(): Promise<void> {
   const v = activeView.value;
   const resource = activeDetailResource.value;
   if (v?.kind !== "detail" || !v.ref || !resource || resource.watch) return;
-  const row = await refetchDetailRow(
-    props.connectionId,
-    resource,
-    v.ref,
-    v.listParams,
-  );
-  if (row) mergeLiveDetailRow(row);
+  await fetchLatestDetailRow(resource, v.ref, v.listParams);
 }
 
 function onDetailActionDone(action: Action): void {

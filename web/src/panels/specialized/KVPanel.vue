@@ -133,6 +133,9 @@ const keys = useKVKeys({
         cursor: from,
         limit: PAGE_SIZE,
       },
+      undefined,
+      // A failed scan shows in place; a failed "load more" has its own toast.
+      { inlineErrors: true },
     );
   },
   onAdded: (added) => tree.insert(added),

@@ -136,6 +136,20 @@ describe("useLogBuffer", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("counts arrivals with the published lines, not the re-issued ids", async () => {
+    const { api } = harness(100);
+    api().append("[a] 2026-12-12T10:00:04Z a4");
+    api().append("[a] 2026-12-12T10:00:05Z a5");
+    expect(api().received.value).toBe(0);
+    await nextAnimationFrame();
+    expect(api().received.value).toBe(2);
+    api().append("[b] 2026-12-12T10:00:00Z b0\n[b] 2026-12-12T10:00:01Z b1");
+    await nextAnimationFrame();
+    expect(api().received.value).toBe(4);
+    const shown = api().lines.value;
+    expect(shown[shown.length - 1].id).toBeGreaterThan(4);
+  });
+
   it("puts lines older than the reorder window at its start", async () => {
     const { api } = harness(REORDER_WINDOW * 2);
     for (let i = 0; i < REORDER_WINDOW + 10; i += 1) {

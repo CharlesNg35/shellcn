@@ -13,7 +13,8 @@ function setup(initial: string[] = []) {
     buildMatcher({ text: "", regex: false, caseSensitive: false, levels: [] }),
   );
   const following = ref(true);
-  const view = useLogView(lines, matcher, following);
+  const received = ref(initial.length);
+  const view = useLogView(lines, matcher, following, received);
   return {
     lines,
     matcher,
@@ -24,6 +25,13 @@ function setup(initial: string[] = []) {
         ...lines.value,
         ...texts.map((t) => parseLogLine(seq++, t)),
       ];
+      received.value += texts.length;
+    },
+    // What the buffer does when a late line is merged: the tail gets new ids.
+    reissue(from: number) {
+      lines.value = lines.value.map((l, i) =>
+        i < from ? l : { ...l, id: seq++ },
+      );
     },
     roll(keep: number) {
       lines.value = lines.value.slice(-keep);
@@ -110,6 +118,16 @@ describe("useLogView", () => {
     await nextTick();
     expect(s.view.visible.value.map((l) => l.text)).toEqual(["l3", "l4", "l5"]);
     expect(s.view.newLines.value).toBe(0);
+  });
+
+  it("does not count a re-issued tail as new lines while paused", async () => {
+    const s = setup(["l1", "l2", "l3"]);
+    s.following.value = false;
+    await nextTick();
+    s.push("l4");
+    for (let i = 0; i < 5; i += 1) s.reissue(0);
+    await nextTick();
+    expect(s.view.newLines.value).toBe(1);
   });
 
   it("applies a filter change to the frozen rows", async () => {
