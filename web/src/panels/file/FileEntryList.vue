@@ -3,6 +3,7 @@ import { computed, nextTick, ref, toRef, watch } from "vue";
 import { useElementSize } from "@vueuse/core";
 import VirtualScroller from "primevue/virtualscroller";
 import SkeletonList from "@/components/SkeletonList.vue";
+import { useSlowFlag } from "@/composables/useSlowFlag";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
 import type { FileSortKey } from "./fileTypes";
@@ -56,6 +57,7 @@ const props = withDefaults(
     dragScope: "",
   },
 );
+const slowLoad = useSlowFlag(() => props.loading);
 const emit = defineEmits<{
   select: [entry: FileEntry];
   open: [entry: FileEntry];
@@ -264,6 +266,18 @@ function onCheckClick(event: MouseEvent, index: number): void {
     class="flex h-full min-h-0 flex-col outline-none"
     :style="{ '--file-cols': cols.template.value }"
   >
+    <p
+      v-if="loading"
+      role="status"
+      class="px-4 text-xs text-muted-color empty:hidden"
+      :class="slowLoad ? 'pt-3' : ''"
+      data-test="file-list-slow"
+    >
+      <template v-if="slowLoad"
+        >Still waiting for the server. Some take a few seconds to
+        connect.</template
+      >
+    </p>
     <SkeletonList v-if="loading" />
     <PanelError
       v-else-if="error"
@@ -318,6 +332,18 @@ function onCheckClick(event: MouseEvent, index: number): void {
             <FileEntryRow
               v-for="entry in rows as FileEntry[]"
               :key="entry.path"
+              v-memo="[
+                entry,
+                rowIndex(entry),
+                rowIndex(entry) === tabStop(rows as FileEntry[]),
+                selectedPath === entry.path,
+                selectedPaths.has(entry.path),
+                selectable,
+                drag.over.value === entry.path,
+                drag.draggable(entry),
+                cols.columns.value,
+                virtualized,
+              ]"
               :entry="entry"
               :index="rowIndex(entry)"
               :columns="cols.columns.value"

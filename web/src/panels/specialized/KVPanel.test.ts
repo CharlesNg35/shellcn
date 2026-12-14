@@ -274,7 +274,7 @@ describe("KVPanel", () => {
 
     await w
       .findAll("button")
-      .find((button) => button.text().includes("Refresh"))!
+      .find((button) => button.attributes("aria-label") === "Refresh keys")!
       .trigger("click");
     await flushPromises();
     await loadMore(w)!.trigger("click");

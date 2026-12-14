@@ -15,13 +15,13 @@ import {
   useDebounceFn,
   useElementSize,
   useElementVisibility,
-  useTimeoutFn,
 } from "@vueuse/core";
 import ContextMenu from "primevue/contextmenu";
 import Message from "primevue/message";
 import Select from "primevue/select";
 import type { MenuItem } from "primevue/menuitem";
 import { useStream } from "@/composables/useStream";
+import { useSlowFlag } from "@/composables/useSlowFlag";
 import ActionConfirmDialog from "../../shared/ActionConfirmDialog.vue";
 import { TERMINAL_CONFIRM_OSC, useTerminalConfirm } from "./useTerminalConfirm";
 import { useTheme } from "@/composables/useTheme";
@@ -319,21 +319,9 @@ const state = computed(() =>
 const hadSession = ref(false);
 // A quick first connect should not flash a notice; a slow one gets feedback
 // inside the terminal rather than only in the toolbar.
-const slowOpen = ref(false);
-const openingTimer = useTimeoutFn(() => (slowOpen.value = true), 500, {
-  immediate: false,
-});
-watch(
+const slowOpen = useSlowFlag(
   () => status.value === "connecting" && !hadSession.value,
-  (waiting) => {
-    if (waiting) {
-      openingTimer.start();
-      return;
-    }
-    openingTimer.stop();
-    slowOpen.value = false;
-  },
-  { immediate: true },
+  500,
 );
 
 async function reconnectStream(): Promise<void> {
