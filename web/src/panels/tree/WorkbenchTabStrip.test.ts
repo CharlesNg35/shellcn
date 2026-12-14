@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
 import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
+import { useEndedWatchesStore } from "@/stores/endedWatches";
 import type { OpenView } from "@/stores/workspace";
 
 const views: OpenView[] = [
@@ -62,6 +63,25 @@ describe("WorkbenchTabStrip", () => {
     expect(w.findAll('[data-test="tab-dirty"]')).toHaveLength(1);
     expect(w.findAll('[data-test="tab-live"]')).toHaveLength(1);
     expect(w.find('[aria-current="page"]').text()).toContain("Alpha");
+    w.unmount();
+  });
+});
+
+describe("WorkbenchTabStrip live dot", () => {
+  it("greys a live tab whose watch ended, and turns green again once it runs", async () => {
+    const ended = useEndedWatchesStore();
+    ended.set(closeScope("view", "c1", "c"), "w", "Live updates stopped.");
+    const w = mountStrip();
+    expect(w.findAll('[data-test="tab-live"]')).toHaveLength(0);
+    const stopped = w.findAll('[data-test="tab-live-stopped"]');
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]!.attributes("title")).toBe("Live updates stopped");
+    expect(w.text()).toContain("(live updates stopped)");
+
+    ended.set(closeScope("view", "c1", "c"), "w", null);
+    await flushPromises();
+    expect(w.findAll('[data-test="tab-live"]')).toHaveLength(1);
+    expect(w.findAll('[data-test="tab-live-stopped"]')).toHaveLength(0);
     w.unmount();
   });
 });

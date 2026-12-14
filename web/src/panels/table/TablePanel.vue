@@ -147,6 +147,7 @@ import { targetOf } from "../shared/useActionRunner";
 import { recordIdentity } from "../shared/actionTarget";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
+import { useReportWatchEnded } from "@/panels/core/watchEnded";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useAnnouncer } from "./selection/useAnnouncer";
 import GridBody from "./grid/GridBody.vue";
@@ -2128,6 +2129,7 @@ function flushEvents(): void {
 
 let stopWatch: (() => void) | undefined;
 const watchEnded = ref<string | null>(null);
+useReportWatchEnded(() => watchEnded.value);
 function stopResourceWatch(): void {
   stopWatch?.();
   stopWatch = undefined;

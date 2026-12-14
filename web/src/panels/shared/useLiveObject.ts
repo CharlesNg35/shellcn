@@ -6,6 +6,7 @@ import {
   type RefreshableSource,
 } from "./useRefreshableSource";
 import { useConnectionInvalidationRefresh } from "./useConnectionInvalidationRefresh";
+import { useReportWatchEnded } from "../core/watchEnded";
 
 interface LiveObjectOptions<T> {
   initialValue: () => T;
@@ -42,6 +43,7 @@ export function useLiveObject<T>(
   const externalChanged = ref(false);
   const deleted = ref(false);
   const watchEnded = ref<string | null>(null);
+  useReportWatchEnded(() => watchEnded.value);
   let pending: T | null = null;
   const accept = options.accept ?? (() => true);
 
