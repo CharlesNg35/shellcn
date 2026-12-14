@@ -116,6 +116,31 @@ describe("a critical action confirms with the gateway's phrase", () => {
     w.unmount();
   });
 
+  it("keeps the action's confirm note on the held prompt", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [
+          {
+            ...remove,
+            confirmNotes: [
+              { when: { allOf: [] }, text: "Its snapshots go with it." },
+            ],
+          },
+        ],
+        records: [{ name: "sales" }],
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(sent).toEqual([null]);
+    expect(
+      document.body.querySelector('[role="dialog"]')!.textContent,
+    ).toContain("Its snapshots go with it. This cannot be undone.");
+    w.unmount();
+  });
+
   it("asks a held selection for its count and sends each target its own phrase", async () => {
     const w = mount(ActionBar, {
       attachTo: document.body,

@@ -205,6 +205,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         ? `${label} acts on ${count} targets.`
         : confirmMessage(action, list, ctx) ||
           `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
+      consequence: confirmConsequence(action, list, ctx),
       phrase: one ? one.expected : String(all.length),
       held: true,
       context:
