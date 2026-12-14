@@ -35,6 +35,7 @@ type Server struct {
 	overrides *http.ServeMux
 	mu        sync.Mutex
 	calls     []Call
+	consoles  tickets
 }
 
 // Option configures a Server.
