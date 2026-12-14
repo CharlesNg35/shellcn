@@ -2,9 +2,12 @@ package mysql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +69,13 @@ func runningQueries(ctx context.Context, t *testing.T, s *Session, marker string
 		t.Fatal(err)
 	}
 	return n
+}
+
+func killTarget(ctx context.Context, t *testing.T, s *Session, marker string) int64 {
+	t.Helper()
+	var id int64
+	_ = s.db.QueryRowContext(ctx, `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE CONCAT('%', ?, '%') AND ID <> CONNECTION_ID() LIMIT 1`, marker).Scan(&id)
+	return id
 }
 
 func waitNotRunning(ctx context.Context, t *testing.T, s *Session, marker string) {
@@ -293,6 +303,117 @@ INSERT INTO %[1]s VALUES
 		}
 		if n := firstCell(mustRun(t, openEditor(ctx, t, s, ""), "SELECT COUNT(*) FROM "+logTable)); fmt.Sprint(n) != "2" {
 			t.Fatalf("procedure rows written = %v, want 2", n)
+		}
+	})
+
+	t.Run("a procedure shows every result set it returns", func(t *testing.T) {
+		proc := "it_sets_" + suffix
+		t.Cleanup(func() { _, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+proc) })
+		editor := openEditor(ctx, t, s, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+proc+"() BEGIN SELECT 1 AS first_set; SELECT 'two' AS second_set, 2 AS n UNION ALL SELECT 'three', 3; END")
+		frame := mustRun(t, editor, "CALL "+proc+"()")
+		statements, _ := frame["statements"].([]any)
+		if len(statements) != 1 {
+			t.Fatalf("statements = %#v", frame["statements"])
+		}
+		first := statements[0].(map[string]any)
+		more, _ := first["more"].([]any)
+		if fmt.Sprint(first["columns"]) != "[first_set]" || len(more) != 1 {
+			t.Fatalf("first = %#v", first)
+		}
+		second := more[0].(map[string]any)
+		if fmt.Sprint(second["columns"]) != "[second_set n]" || fmt.Sprint(second["rows"]) != "[[two 2] [three 3]]" || fmt.Sprint(second["rowCount"]) != "2" {
+			t.Fatalf("second = %#v", second)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+	})
+
+	t.Run("a procedure that swallows KILL QUERY still ends within its timeout and the grace", func(t *testing.T) {
+		procs := map[string]string{
+			"it_hand_" + suffix:   "BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END; WHILE 1 DO SELECT 1 AS n; DO SLEEP(0.001); END WHILE; END",
+			"it_hsleep_" + suffix: "BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END; WHILE 1 DO SELECT SLEEP(0.2) AS n; END WHILE; END",
+		}
+		setup := openEditor(ctx, t, s, "")
+		for name, body := range procs {
+			mustRun(t, setup, "CREATE PROCEDURE "+name+"() "+body)
+			t.Cleanup(func() { _, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+name) })
+		}
+		ends := func(t *testing.T, sess *Session, editor *plugintest.StreamClient, name, want string, cancelAfter, within time.Duration) {
+			t.Helper()
+			editor.Send(sqldb.QueryRequest{Query: "CALL " + name + "()", RequestID: name, Confirm: true})
+			if cancelAfter > 0 {
+				time.Sleep(cancelAfter)
+				sess.requests.Cancel(name)
+			}
+			answered := make(chan map[string]any, 1)
+			go func() {
+				frame := editor.Next()
+				for frame["requestId"] != name {
+					frame = editor.Next()
+				}
+				answered <- frame
+			}()
+			var frame map[string]any
+			select {
+			case frame = <-answered:
+			case <-time.After(within):
+				_, _ = s.db.ExecContext(context.Background(), "KILL "+strconv.FormatInt(killTarget(ctx, t, s, "CALL "+name), 10))
+				t.Fatalf("CALL %s is still running %s after it started", name, within)
+			}
+			if !strings.Contains(fmt.Sprint(frame["error"]), want) {
+				t.Fatalf("CALL %s answered %#v, want %q", name, frame, want)
+			}
+			waitNotRunning(ctx, t, s, "CALL "+name)
+			if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+				t.Fatalf("the console does not run after the kill: %v", n)
+			}
+		}
+		timed := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "3s"})
+		for name := range procs {
+			ends(t, timed, openEditor(ctx, t, timed, base), name, "timed out", 0, 3*time.Second+cancelGracePeriod+3*time.Second)
+		}
+		patient := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "60s"})
+		for name := range procs {
+			ends(t, patient, openEditor(ctx, t, patient, base), name, "cancelled", time.Second, time.Second+cancelGracePeriod+3*time.Second)
+		}
+	})
+
+	t.Run("a procedure keeps a bounded number of result sets and rows", func(t *testing.T) {
+		many, wide := "it_many_"+suffix, "it_wide_"+suffix
+		t.Cleanup(func() {
+			_, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+many)
+			_, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+wide)
+		})
+		editor := openEditor(ctx, t, s, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+many+"() BEGIN DECLARE i INT DEFAULT 0; WHILE i < 30 DO SELECT i AS n; SET i = i + 1; END WHILE; END")
+		first := mustRun(t, editor, "CALL "+many+"()")["statements"].([]any)[0].(map[string]any)
+		if more := first["more"].([]any); len(more) != sqldb.MaxResultSets-1 || fmt.Sprint(first["omittedSets"]) != "10" {
+			t.Fatalf("kept %d sets, omitted %v; want %d and 10", len(more)+1, first["omittedSets"], sqldb.MaxResultSets)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+
+		big := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "row_limit": 1000, "query_timeout": "20s"})
+		editor = openEditor(ctx, t, big, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+wide+"() BEGIN DECLARE i INT DEFAULT 0; WHILE i < 100 DO WITH RECURSIVE s (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 1000) SELECT REPEAT('x', 200) AS pad, n FROM s; SET i = i + 1; END WHILE; END")
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		frame := mustRun(t, editor, "CALL "+wide+"()")
+		runtime.ReadMemStats(&after)
+		raw, _ := json.Marshal(frame)
+		head := frame["statements"].([]any)[0].(map[string]any)
+		if len(head["rows"].([]any)) != 1000 || head["more"] != nil || fmt.Sprint(head["omittedSets"]) != "99" {
+			t.Fatalf("rows %d, more %v, omitted %v", len(head["rows"].([]any)), head["more"] != nil, head["omittedSets"])
+		}
+		if len(raw) > 1<<20 {
+			t.Fatalf("the answer is %d bytes; the row limit holds across result sets", len(raw))
+		}
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > 64<<20 {
+			t.Fatalf("the call allocated %d MiB; discarded result sets must not be kept", grew>>20)
 		}
 	})
 

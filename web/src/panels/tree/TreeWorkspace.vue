@@ -493,19 +493,26 @@ async function refetchActiveDetailRow(): Promise<void> {
   if (row) mergeLiveDetailRow(row);
 }
 
-function onDetailActionDone(action: Action): void {
+// detailDoneFor binds a detail view's id when it renders, so an action that
+// finishes after the user switched tabs still closes the view it ran from.
+function detailDoneFor(viewId: string): (action: Action) => void {
+  return (action) => onDetailActionDone(action, viewId);
+}
+
+function onDetailActionDone(action: Action, viewId: string): void {
   // A changing action already invalidated the workspace, which refreshes the tree.
   if (!invalidatesWorkspace(action)) refreshTree();
   if (action.onSuccess?.navigate !== "list") {
-    void refetchActiveDetailRow();
+    if (activeView.value?.id === viewId) void refetchActiveDetailRow();
     return;
   }
-  const v = activeView.value;
+  const v = ws.view(props.connectionId).views.find((x) => x.id === viewId);
   if (v?.kind !== "detail" || !v.ref) return;
   const kind = v.ref.kind;
   void confirmClose(closeScope("view", props.connectionId, v.id), () => {
+    const wasActive = activeView.value?.id === v.id;
     ws.closeView(props.connectionId, v.id);
-    if (resourceByKind.value.has(kind)) onSelectList(kind);
+    if (wasActive && resourceByKind.value.has(kind)) onSelectList(kind);
   });
 }
 
@@ -835,8 +842,8 @@ onBeforeUnmount(() => {
             :row="activeDetailRow"
             :actions="actions"
             :gone="activeDetailGone"
+            v-on="{ actionDone: detailDoneFor(activeView.id) }"
             @select="openDetail"
-            @action-done="onDetailActionDone"
           />
           <PanelHost
             v-else-if="activeListResource && activeListSource"

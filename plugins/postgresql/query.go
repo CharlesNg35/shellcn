@@ -3,10 +3,12 @@ package postgresql
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -52,6 +54,11 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 // transaction or session settings never leak into other tabs or grid reads.
 type queryConn struct {
 	conn *pgx.Conn
+	cfg  *pgx.ConnConfig
+	// runMu guards running, so Terminate never ends a connection that has
+	// gone back to idle.
+	runMu   sync.Mutex
+	running bool
 	// attnames caches table columns by relation OID and attribute number,
 	// to name the source column of an aliased result column.
 	attnames map[uint32]map[uint16]string
@@ -70,6 +77,11 @@ func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*
 	if err != nil {
 		return nil, err
 	}
+	// The socket deadline only backs up Terminate, which ends the backend
+	// itself; a dropped socket alone would leave it running.
+	cfg.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: conn, DeadlineDelay: 2 * cancelGracePeriod}
+	}
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, connectError("open PostgreSQL query connection", err)
@@ -80,7 +92,7 @@ func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*
 			return nil, pgErr(err)
 		}
 	}
-	return &queryConn{conn: conn}, nil
+	return &queryConn{conn: conn, cfg: cfg}, nil
 }
 
 // setSearchPath puts the chosen schema first and keeps the default path's
@@ -90,6 +102,30 @@ const setSearchPath = `SELECT set_config('search_path',
 	false)`
 
 func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
+
+// Terminate ends the backend of a statement that ignored its cancel request
+// (a function catching query_canceled), from a side connection.
+func (c *queryConn) Terminate() {
+	c.runMu.Lock()
+	defer c.runMu.Unlock()
+	if !c.running {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cancelGracePeriod)
+	defer cancel()
+	side, err := pgx.ConnectConfig(ctx, c.cfg)
+	if err != nil {
+		return
+	}
+	defer func() { _ = side.Close(ctx) }()
+	_, _ = side.Exec(ctx, "SELECT pg_terminate_backend($1)", c.conn.PgConn().PID())
+}
+
+func (c *queryConn) setRunning(running bool) {
+	c.runMu.Lock()
+	c.running = running
+	c.runMu.Unlock()
+}
 
 func (c *queryConn) InTransaction() bool { return c.conn.PgConn().TxStatus() != 'I' }
 
@@ -127,6 +163,8 @@ func (c *queryConn) Close() error {
 // guarantees it wrote nothing. Any other statement is drained, because a
 // function it calls may write and a cancel would undo that.
 func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
+	c.setRunning(true)
+	defer c.setRunning(false)
 	start := time.Now()
 	stmtCtx, stop := context.WithCancel(ctx)
 	defer stop()

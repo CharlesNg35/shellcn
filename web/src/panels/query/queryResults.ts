@@ -36,6 +36,12 @@ export interface StatementResult {
   truncated?: boolean;
   rowLimit?: number;
   range?: TextRange;
+  // Further result sets of the same statement, e.g. a procedure call.
+  more?: StatementResult[];
+  // Result sets past the kept ones, read and discarded by the server.
+  omittedSets?: number;
+  // Where a result sits among the sets of one statement, once flattened.
+  set?: { index: number; count: number };
 }
 
 // What the stream's session allows, sent once when it opens.
@@ -80,7 +86,19 @@ export function answersRequest(
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
   if (frame.statements?.length) {
-    return frame.statements.map((s) => ({ ...s, rows: s.rows ?? [] }));
+    return frame.statements.flatMap(({ more, omittedSets, ...s }) => {
+      const sets = [
+        s,
+        ...(more ?? []).map((m) => ({ ...m, range: m.range ?? s.range })),
+      ];
+      const grouped = sets.length > 1 || Boolean(omittedSets);
+      return sets.map((r, j) => ({
+        ...r,
+        rows: r.rows ?? [],
+        ...(grouped ? { set: { index: j + 1, count: sets.length } } : {}),
+        ...(omittedSets && j === sets.length - 1 ? { omittedSets } : {}),
+      }));
+    });
   }
   return [
     {
@@ -96,6 +114,17 @@ export function statementResults(frame: QueryFrame): StatementResult[] {
       range: frame.range,
     },
   ];
+}
+
+// resultIndex is where a statement's first result sits among the flattened
+// results, after the extra result sets of the statements before it.
+export function resultIndex(
+  statements: StatementResult[] | undefined,
+  statement: number,
+): number {
+  return (statements ?? [])
+    .slice(0, statement)
+    .reduce((n, s) => n + 1 + (s.more?.length ?? 0), 0);
 }
 
 const WRITE_TAG =

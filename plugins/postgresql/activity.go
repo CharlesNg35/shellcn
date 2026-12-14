@@ -44,7 +44,7 @@ func activityActions() []plugin.Action {
 	sessionTarget := "${record.pid} (${record.user})"
 	return []plugin.Action{
 		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: plugin.Lucide("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Open transactions are rolled back; sessions stay connected.", ConfirmTextOne: "Its open transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}, Verb: "Cancel the running query of", SuccessText: "Query canceled"},
-		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: plugin.Lucide("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Backends are killed, open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "The backend is killed, its open transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: plugin.Lucide("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Backends are killed, open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "The backend is killed, its open transaction is rolled back and the client is disconnected.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}},
 	}
 }
 

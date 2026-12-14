@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,43 @@ type QueryConn interface {
 	// Broken reports a connection that can no longer run statements.
 	Broken() bool
 	Close() error
+}
+
+// Terminator is implemented by connections that can be ended from outside.
+// A statement still running terminateGrace after its cancel or timeout
+// ignored the cancel (a procedure's exception handler can swallow it), so its
+// connection is ended: the statement stops on the server, Run returns, and
+// the next statement opens a new connection. Terminate can race with Run
+// returning, so it must do nothing when no statement is running.
+type Terminator interface {
+	Terminate()
+}
+
+var terminateGrace = 5 * time.Second
+
+// watchCancel terminates conn when the statement run under ctx outlives its
+// cancellation by terminateGrace; the returned func ends the watch.
+func watchCancel(ctx context.Context, conn QueryConn) func() {
+	t, ok := conn.(Terminator)
+	if !ok {
+		return func() {}
+	}
+	finished := make(chan struct{})
+	plugin.Go("sql statement terminate", func() {
+		select {
+		case <-ctx.Done():
+		case <-finished:
+			return
+		}
+		grace := time.NewTimer(terminateGrace)
+		defer grace.Stop()
+		select {
+		case <-grace.C:
+			t.Terminate()
+		case <-finished:
+		}
+	})
+	return sync.OnceFunc(func() { close(finished) })
 }
 
 // TransactionState is implemented by connections that know whether a
@@ -390,6 +428,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	ctx, release := q.Requests.begin(parent, timeout, req.RequestID)
 	defer release()
 	run := func(st string) (StatementResult, error) {
+		defer watchCancel(ctx, conn)()
 		if !scoped {
 			return conn.Run(ctx, st, q.RowLimit)
 		}
@@ -428,7 +467,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			partial := res.Truncated && len(res.Rows) > 0
 			tail := ""
 			if partial {
-				res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+				maskResult(&res, q.MaskedColumns)
 				results = append(results, res)
 				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
 			}
@@ -440,7 +479,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			}
 			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
 		}
-		res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+		maskResult(&res, q.MaskedColumns)
 		results = append(results, res)
 	}
 	out := QueryResult{RequestID: req.RequestID, Statements: results}
@@ -455,6 +494,13 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	out.Truncated = last.Truncated
 	out.RowLimit = last.RowLimit
 	return out, nil
+}
+
+func maskResult(res *StatementResult, mask plugin.ColumnMask) {
+	res.Rows = mask.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+	for i := range res.More {
+		maskResult(&res.More[i], mask)
+	}
 }
 
 // opensTransaction reports a manual-commit request that needs a transaction

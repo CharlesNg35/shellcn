@@ -135,7 +135,15 @@ func (c *queryConn) Close() error {
 // with the same credentials, so it works even after the session's pool closed.
 // A broken connection is never killed: its thread id may belong to someone
 // else by now.
-func (c *queryConn) kill() {
+func (c *queryConn) kill() { c.killWith("KILL QUERY ", false) }
+
+// Terminate ends the whole connection, for a statement that outlived its
+// KILL QUERY: a procedure with an exception handler swallows that and keeps
+// sending results the driver would drain forever. The connection is broken
+// afterwards and the next statement opens a new one.
+func (c *queryConn) Terminate() { c.killWith("KILL CONNECTION ", true) }
+
+func (c *queryConn) killWith(command string, breaks bool) {
 	c.killMu.Lock()
 	defer c.killMu.Unlock()
 	if !c.running || c.broken {
@@ -145,7 +153,18 @@ func (c *queryConn) kill() {
 	defer cancel()
 	admin := sql.OpenDB(c.connector)
 	defer func() { _ = admin.Close() }()
-	_, _ = admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
+	_, _ = admin.ExecContext(ctx, command+strconv.FormatInt(c.id, 10))
+	if breaks {
+		c.broken = true
+	}
+}
+
+// forgetTransactionIfKilled runs once the statement ended: a killed
+// connection took its transaction with it.
+func (c *queryConn) forgetTransactionIfKilled() {
+	if c.Broken() {
+		c.inTx, c.prepared = false, false
+	}
 }
 
 func (c *queryConn) setRunning(running bool) {
@@ -177,42 +196,46 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	})
 	c.setRunning(true)
 	defer close(done)
+	defer c.forgetTransactionIfKilled()
 	defer c.setRunning(false)
 	rows, err := c.conn.QueryContext(context.WithoutCancel(ctx), statement)
 	if err != nil {
 		c.trackFailure(err)
 		return sqldb.StatementResult{}, c.fail(err)
 	}
-	out := sqldb.StatementResult{Statement: statement, RowLimit: limit}
-	columns, err := rows.Columns()
+	out, limitStop, err := c.readResultSet(ctx, rows, statement, limit, stop, true)
 	if err != nil {
 		_ = rows.Close()
 		return sqldb.StatementResult{}, c.fail(err)
 	}
-	out.Columns = columns
-	out.ColumnTypes = databaseTypes(rows)
-	limitStop := false
-	var drain *sqldb.Drain
-	for rows.Next() {
-		if len(out.Rows) >= limit {
-			out.Truncated = true
-			if c.readOnly {
-				limitStop = true
-				stop()
-				break
+	columns := out.Columns
+	keptRows := len(out.Rows)
+	for !limitStop && ctx.Err() == nil && rows.NextResultSet() {
+		budget := limit - keptRows
+		if budget <= 0 || len(out.More) >= sqldb.MaxResultSets-1 {
+			seen, stopped, err := c.discardResultSet(rows, stop)
+			if err != nil {
+				_ = rows.Close()
+				return sqldb.StatementResult{}, c.fail(err)
 			}
-			if drain == nil {
-				drain = sqldb.StartDrain(ctx, out)
+			limitStop = stopped
+			if seen {
+				out.OmittedSets++
 			}
-			drain.Row()
 			continue
 		}
-		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
+		next, stopped, err := c.readResultSet(ctx, rows, statement, budget, stop, false)
 		if err != nil {
 			_ = rows.Close()
 			return sqldb.StatementResult{}, c.fail(err)
 		}
-		out.Rows = append(out.Rows, values)
+		limitStop = stopped
+		// A procedure call ends with a status result that has no columns.
+		if len(next.Columns) > 0 {
+			next.RowCount = int64(len(next.Rows))
+			keptRows += len(next.Rows)
+			out.More = append(out.More, next)
+		}
 	}
 	closeErr := rows.Close()
 	if err := errors.Join(rows.Err(), closeErr); err != nil {
@@ -241,6 +264,62 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	out.ElapsedMS = time.Since(start).Milliseconds()
 	c.trackSuccess(ctx, statement)
 	return out, nil
+}
+
+// readResultSet reads the current result set, keeping at most limit rows.
+// Past the limit a read-only session stops the statement; a writable one
+// reads on, since stopping would leave a procedure or write half done. Only
+// the first set reports drain progress.
+func (c *queryConn) readResultSet(ctx context.Context, rows *sql.Rows, statement string, limit int, stop func(), first bool) (sqldb.StatementResult, bool, error) {
+	out := sqldb.StatementResult{Statement: statement, RowLimit: limit}
+	columns, err := rows.Columns()
+	if err != nil {
+		return out, false, err
+	}
+	out.Columns = columns
+	out.ColumnTypes = databaseTypes(rows)
+	var drain *sqldb.Drain
+	for rows.Next() {
+		if len(out.Rows) >= limit {
+			out.Truncated = true
+			if c.readOnly {
+				stop()
+				return out, true, nil
+			}
+			if first {
+				if drain == nil {
+					drain = sqldb.StartDrain(ctx, out)
+				}
+				drain.Row()
+			}
+			continue
+		}
+		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
+		if err != nil {
+			return out, false, err
+		}
+		out.Rows = append(out.Rows, values)
+	}
+	return out, false, nil
+}
+
+// discardResultSet skips a result set past the caps without keeping a row:
+// a read-only session stops the statement, a writable one reads on. It
+// reports whether the set had columns, unlike a call's closing status.
+func (c *queryConn) discardResultSet(rows *sql.Rows, stop func()) (seen, stopped bool, err error) {
+	columns, err := rows.Columns()
+	if err != nil || len(columns) == 0 {
+		for rows.Next() {
+		}
+		return false, false, err
+	}
+	if c.readOnly {
+		stop()
+		return true, true, nil
+	}
+	for rows.Next() {
+	}
+	return true, false, nil
 }
 
 // trackSuccess follows the transaction state after a statement. With

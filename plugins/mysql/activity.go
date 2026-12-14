@@ -56,7 +56,7 @@ func activityActions() []plugin.Action {
 	threadTarget := "${record.id} (${record.user}@${record.host})"
 	return []plugin.Action{
 		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: plugin.Lucide("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Statements are aborted; connections stay open.", ConfirmTextOne: "The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}, Verb: "Kill the running statement of", SuccessText: "Statement killed"},
-		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: plugin.Lucide("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "Its open transaction is rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}},
+		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: plugin.Lucide("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "Its open transaction is rolled back and the client is disconnected.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}},
 	}
 }
 

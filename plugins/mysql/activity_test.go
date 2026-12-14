@@ -54,8 +54,18 @@ func TestKillActionsConfirmAndHideWhenNotKillable(t *testing.T) {
 		if a.VisibleWhen == nil || len(a.VisibleWhen.AllOf) != 1 || a.VisibleWhen.AllOf[0].Field != "canKill" {
 			t.Fatalf("action %s must be gated on canKill: %+v", id, a.VisibleWhen)
 		}
-		if a.OnSuccess != nil && a.OnSuccess.Navigate != "" {
-			t.Fatalf("action %s runs from the activity tables and must not navigate away: %+v", id, a.OnSuccess)
+		// Killing the connection ends it, so its own detail returns to the list;
+		// a table inside a tab never navigates. Killing the query leaves it.
+		want := plugin.NavigateTarget("")
+		if id == "mysql.thread.kill_connection" {
+			want = plugin.NavigateList
+		}
+		got := plugin.NavigateTarget("")
+		if a.OnSuccess != nil {
+			got = a.OnSuccess.Navigate
+		}
+		if got != want {
+			t.Fatalf("action %s navigates to %q, want %q", id, got, want)
 		}
 	}
 }

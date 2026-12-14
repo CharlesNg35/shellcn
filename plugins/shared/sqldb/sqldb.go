@@ -75,6 +75,12 @@ type StatementResult struct {
 	RowLimit  int  `json:"rowLimit,omitempty"`
 	// Range is where the statement sits in the request query.
 	Range *TextRange `json:"range,omitempty"`
+	// More holds the further result sets of a statement that returns several,
+	// such as a stored procedure call.
+	More []StatementResult `json:"more,omitempty"`
+	// OmittedSets counts the further result sets past MaxResultSets or past
+	// the row limit, which were read and discarded unseen.
+	OmittedSets int `json:"omittedSets,omitempty"`
 }
 
 type ColumnSpec struct {
@@ -283,6 +289,10 @@ func DisplayValues(columns []string, values []any) []any {
 	}
 	return out
 }
+
+// MaxResultSets caps the result sets one statement keeps, the first included.
+// The rows kept across all of them share the statement's row limit.
+const MaxResultSets = 20
 
 // MaxSafeInteger is the largest integer a JavaScript number holds exactly.
 const MaxSafeInteger = 1<<53 - 1

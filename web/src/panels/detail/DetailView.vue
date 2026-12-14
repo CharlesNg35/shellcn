@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PanelEmits } from "../core/types";
-import { rowRef } from "@/types/projection";
-import { computed, ref, useId, watch } from "vue";
+import { NavigateTarget, rowRef } from "@/types/projection";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -168,12 +168,34 @@ const actionSuccess = useActionSuccess({
   context: () => ({ resource: resource.value }),
 });
 
+// An action that returns to the list removed this resource (a dropped
+// database, a terminated session): the view leaves before the workspace is
+// invalidated, so nothing refetches a resource that no longer exists.
 async function onActionDone(
   action: Action,
   result?: Record<string, unknown>,
 ): Promise<void> {
+  if (action.onSuccess?.navigate === NavigateTarget.List) {
+    emit("actionDone", action, result);
+    await nextTick();
+    await actionSuccess.run(action, result);
+    return;
+  }
   await actionSuccess.run(action, result);
   emit("actionDone", action, result);
+}
+
+// An action run from a table inside a tab acts on that table's row, not on
+// this resource, so it never navigates this view away.
+function onPanelActionDone(
+  action: Action,
+  result?: Record<string, unknown>,
+): Promise<void> {
+  if (!action.onSuccess?.navigate) return onActionDone(action, result);
+  return onActionDone(
+    { ...action, onSuccess: { ...action.onSuccess, navigate: undefined } },
+    result,
+  );
 }
 </script>
 
@@ -293,7 +315,7 @@ async function onActionDone(
           :resource="resource"
           :record="row"
           :actions="actions"
-          @action-done="onActionDone"
+          @action-done="onPanelActionDone"
           @select="emit('select', $event)"
         />
       </LiveKeepAlive>

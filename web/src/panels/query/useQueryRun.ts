@@ -21,6 +21,7 @@ import {
   answersRequest,
   elapsedLabel,
   newRequestId,
+  resultIndex,
   statementResults,
   type QueryFrame,
   type QueryPlan,
@@ -151,8 +152,9 @@ export function useQueryRun(opts: Options) {
       located: Boolean(frame.errorRange ?? frame.statementRange),
     };
     // Rows kept from the statement that failed stay in front, under the error.
-    const partial = index != null && results.value.length > index;
-    activeTab.value = partial ? `r${index}` : "error";
+    const at = index == null ? -1 : resultIndex(frame.statements, index);
+    const partial = at >= 0 && results.value.length > at;
+    activeTab.value = partial ? `r${at}` : "error";
     showMarks(frame, request?.base ?? 0);
     if (request && request.mode !== "explain" && request.mode !== "analyze") {
       void opts.record({
@@ -199,7 +201,7 @@ export function useQueryRun(opts: Options) {
         (n, r) => n + (r.rowCount ?? r.rows.length),
         0,
       ),
-      statements: results.value.length,
+      statements: frame.statements?.length ?? results.value.length,
     });
   }
 

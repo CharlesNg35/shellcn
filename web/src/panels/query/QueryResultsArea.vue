@@ -54,12 +54,17 @@ interface Entry {
 }
 
 const entries = computed<Entry[]>(() => {
-  const list: Entry[] = props.results.map((r, i) => ({
-    key: `r${i}`,
-    kind: "result",
-    title: `${i + 1} · ${resultSummary(r)}${r.elapsedMs != null ? ` · ${elapsedLabel(r.elapsedMs)}` : ""}`,
-    result: r,
-  }));
+  let statement = 0;
+  const list: Entry[] = props.results.map((r, i) => {
+    if (!r.set || r.set.index === 1) statement++;
+    const set = r.set ? ` · set ${r.set.index}/${r.set.count}` : "";
+    return {
+      key: `r${i}`,
+      kind: "result",
+      title: `${statement}${set} · ${resultSummary(r)}${r.elapsedMs != null ? ` · ${elapsedLabel(r.elapsedMs)}` : ""}`,
+      result: r,
+    };
+  });
   if (props.plan) list.push({ key: "plan", kind: "plan", title: "Plan" });
   if (props.failure) list.push({ key: "error", kind: "error", title: "Error" });
   return list;

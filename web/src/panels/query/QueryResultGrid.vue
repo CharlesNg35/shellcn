@@ -92,6 +92,16 @@ const FILLER_CELL = "border-b border-surface-100 dark:border-surface-800/60";
     >
       Showing the first {{ MAX_RESULT_ROWS }} of {{ rows.length }} rows.
     </p>
+    <p
+      v-if="result.omittedSets"
+      role="status"
+      data-test="query-result-omitted-sets"
+      class="shrink-0 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
+    >
+      At least {{ result.omittedSets.toLocaleString() }} more result
+      {{ result.omittedSets === 1 ? "set" : "sets" }} not shown: one statement
+      keeps a limited number of sets, within its row limit.
+    </p>
     <div
       ref="scroller"
       data-test="query-result-scroller"
