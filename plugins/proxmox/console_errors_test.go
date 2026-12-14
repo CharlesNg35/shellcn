@@ -62,7 +62,14 @@ func TestConsoleDialErrorsNeverCarryTheTicket(t *testing.T) {
 		{"timeout", silent.Addr().String(), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			// Only the silent server may hit the deadline; the others fail on
+			// their own, and a TLS handshake under -race on a busy runner can
+			// outlast a short one.
+			wait := 30 * time.Second
+			if tc.timeout {
+				wait = 300 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), wait)
 			defer cancel()
 			_, err := consoleSession(tc.addr).dialWS(ctx, ticketPath)
 			if err == nil {
