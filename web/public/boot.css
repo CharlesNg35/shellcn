@@ -62,6 +62,22 @@
 .dark #boot-splash #boot-error {
   color: #cbd5e1;
 }
+#boot-splash #boot-slow {
+  display: none;
+  margin: 0;
+  font:
+    13px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  color: #475569;
+}
+.dark #boot-splash #boot-slow {
+  color: #94a3b8;
+}
+#boot-splash[data-slow]:not([data-failed]) #boot-slow {
+  display: block;
+}
 #boot-splash[data-failed] .boot-spin {
   display: none;
 }
@@ -95,8 +111,11 @@
   background: #1d4ed8;
 }
 #boot-retry:focus-visible {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid #2563eb;
   outline-offset: 2px;
+}
+.dark #boot-retry:focus-visible {
+  outline-color: #93c5fd;
 }
 @media (prefers-reduced-motion: reduce) {
   #boot-splash .boot-spin {

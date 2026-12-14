@@ -53,6 +53,8 @@ export interface GridContext {
   openDetail: (row: Row) => void;
   onRowMenuButton: (event: Event, row: Row) => void;
   toggleInSelection: (row: Row) => void;
+  toggleTree: (row: Row) => void;
+  loadMoreTree: (parentId: string) => void;
   editor: CellEditor;
   reveal: CellReveal;
 }

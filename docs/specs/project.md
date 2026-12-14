@@ -1010,6 +1010,18 @@ a kind select). The control's value is merged into the source params, so the
 plugin filters server-side and the page reloads. The user's choice is
 remembered per table.
 
+`TableConfig.Tree` shows the rows as a hierarchy (a process tree). The source's
+rows are the roots. A row's children are fetched lazily from the same source with
+the parent param (default `parent`) set to the row's `IDKey` value, and each
+family pages with its own cursor behind a "Load more…" row. A refresh refetches
+the expanded families. `HasChildrenKey` names a bool column that tells which rows
+can expand. `WhenParam` ties the tree to a control toggle ("Tree view"), so the
+flat list stays the default. While the search box or a column filter is active,
+the matches are listed flat. In-memory plugins serve all of this with
+`plugin.TreeRows` (`sdk/plugin/tree_rows.go`). The grid becomes an ARIA treegrid:
+on a row's first cell, Right expands, Left collapses or moves to the parent,
+Enter toggles and `*` expands the siblings.
+
 ### 7.4 WebSocket authentication
 
 WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
@@ -1048,7 +1060,10 @@ row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too, by whichever check ends the stream: a stream's
 socket is accepted before its plugin session is acquired, so a revoke's own
 session scan can miss a session still being opened, and the stream's first
-check closes it instead. Signing out ends the streams that browser session
+check closes it instead. For the same reason, a stream still opening when a
+save both changes how its connection is reached and takes its user's access
+away is checked before it would close with the retryable "settings changed"
+status, and closes with 4403 instead. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
@@ -1284,7 +1299,16 @@ an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS
 signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
 `Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
 prefer. Every copy of the session cookie on a request is checked: junk copies are
-ignored, and two valid sessions for different users are refused. Every
+ignored, and two valid sessions for different users are refused. The session
+is a signed token, so signing out records its digest in the store
+(`revoked_sessions`) until the token would have expired: the sign-out holds
+after a restart and on every instance sharing the store, and a request whose
+revocation the store cannot confirm is refused. An open stream treats that as
+a failed lookup instead, which its periodic check tolerates a few times, so a
+short store outage does not end every terminal. A sign-out the store did not
+keep still clears the cookie and ends the session on this instance, but answers
+with an error, since another instance would still accept the cookie. Expired
+entries are pruned every ten minutes. Every
 state-changing request to `/api` (any method but GET, HEAD and OPTIONS) must come
 from the app's own origin: Go's `http.CrossOriginProtection` checks
 `Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no

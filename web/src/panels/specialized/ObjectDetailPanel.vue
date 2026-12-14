@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fetchPanelDoc } from "@/panels/shared/panelSource";
 import { isRowMeta, withRowRef } from "@/types/projection";
 import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
@@ -52,10 +53,7 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function loadDetail(): Promise<unknown> {
   if (!props.source) return props.resource ?? {};
-  return fetchDoc(props.connectionId, props.source, {
-    resource: props.resource,
-    record: props.record,
-  });
+  return fetchPanelDoc(props, props.source);
 }
 
 function sourceParamsKey(): string {

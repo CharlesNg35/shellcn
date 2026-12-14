@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Tree tables.** `TableConfig.Tree` (`TableTree`) shows a table''s rows as an expandable hierarchy: the source''s rows are the roots, and each row''s children are fetched lazily from the same source with the parent param set, paging per family behind a "Load more…" row. `HasChildrenKey` marks the rows that can expand, and `WhenParam` ties the tree to a control toggle. In-memory plugins serve it with `plugin.TreeRows`.'
+time: 2026-12-13T23:00:00.000000000Z

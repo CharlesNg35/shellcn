@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The same toast raised again while it shows becomes one card with a count instead of a stack of copies. On a slow link the loading splash says it is still loading and waits while files keep arriving. index.html is always revalidated and hashed assets are cached for good, so a deploy is picked up on the next load.'
+time: 2026-12-14T23:15:00.000000000Z

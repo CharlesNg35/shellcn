@@ -372,3 +372,46 @@ func TestWatchHubResumesResourceVersion(t *testing.T) {
 		t.Fatalf("reconnect resumed from RV %q, want 7", last)
 	}
 }
+
+// A feed whose upstream panics must not look alive: its subscribers are
+// closed so they relist, and the next subscriber gets a fresh, working feed.
+func TestWatchHubRetiresAFeedThatPanicked(t *testing.T) {
+	fw := watch.NewFakeWithChanSize(8, false)
+	h, _ := newTestHub(t, func(string) watch.Interface { return fw })
+	var mu sync.Mutex
+	lists := 0
+	h.listRVFn = func(context.Context, feedKey) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		lists++
+		if lists == 1 {
+			panic("decoder broke")
+		}
+		return listedRV, nil
+	}
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
+
+	early, cancelEarly := h.Subscribe(key)
+	defer cancelEarly()
+	select {
+	case ev, ok := <-early:
+		if ok {
+			t.Fatalf("subscriber got %v from a feed that panicked, want its stream closed", ev.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the feed panicked but its subscriber was never closed, so it would never relist")
+	}
+
+	ch, cancel := subscribeLive(t, h, key)
+	defer cancel()
+	fw.Modify(cmObj("cfg", "1001"))
+	if ev := <-ch; ev.Type != watch.Modified {
+		t.Fatalf("got %v from the fresh feed, want the change", ev.Type)
+	}
+	cancelEarly()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.feeds[key] == nil {
+		t.Fatal("the dead feed's late unsubscribe removed the fresh feed from the hub")
+	}
+}

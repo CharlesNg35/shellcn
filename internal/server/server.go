@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/time/rate"
 
 	"github.com/charlesng35/shellcn/internal/ai"
@@ -195,8 +194,8 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(telemetry.RequestIDMiddleware)
+	r.Use(s.recoverPanics)
 	r.Use(s.withRemoteAddr)
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)

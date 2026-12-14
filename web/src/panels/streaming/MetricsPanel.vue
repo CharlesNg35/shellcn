@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBusyAction } from "@/composables/useBusyAction";
 import { computed, ref, shallowRef, watch } from "vue";
 import Message from "primevue/message";
 import { useStream } from "@/composables/useStream";
@@ -89,7 +90,9 @@ const groups = computed(() => {
 const chartData = shallowRef<SeriesWindow>({ x: [], y: {} });
 const windowEnd = ref(Date.now());
 const span = shallowRef(chartSpan(undefined, Date.now(), range.value));
-const reconnecting = ref(false);
+const { busy: reconnecting, run: onReconnect } = useBusyAction(() =>
+  reconnect(),
+);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
 // A partial sample charts what it has and names what is missing.
@@ -233,15 +236,6 @@ const sampleNote = computed(() =>
     ? (availabilityMessage.value ?? partialMessage.value)
     : null,
 );
-
-async function onReconnect(): Promise<void> {
-  reconnecting.value = true;
-  try {
-    await reconnect();
-  } finally {
-    reconnecting.value = false;
-  }
-}
 
 // The server backs off between failed samples; once the agent is back, reopen
 // rather than keep showing its outage until the next attempt.

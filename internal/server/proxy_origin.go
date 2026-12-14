@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
@@ -34,8 +33,8 @@ func (s *Server) ProxyHandler() http.Handler { return s.proxyRouter }
 
 func (s *Server) proxyRoutes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(telemetry.RequestIDMiddleware)
+	r.Use(s.recoverPanics)
 	r.Use(s.withRemoteAddr)
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
@@ -140,7 +139,7 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 // proxyGrantUser re-checks the app session behind a proxy credential, so a
 // logout, a disabled account or a revoked session ends proxy access too.
 func (s *Server) proxyGrantUser(ctx context.Context, g auth.ProxyGrant) (models.User, error) {
-	if s.deps.SessionMgr.RevokedDigest(g.SessionDigest) {
+	if s.deps.SessionMgr.RevokedForRequest(ctx, g.SessionDigest) {
 		return models.User{}, plugin.ErrUnauthorized
 	}
 	user, err := s.deps.Store.Users.GetByID(ctx, g.UserID)

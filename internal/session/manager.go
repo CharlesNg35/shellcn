@@ -198,7 +198,7 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 	if e.sess == nil {
 		// Both plugin calls run under e.mu: a panic must not leave it held.
 		var sess plugin.Session
-		err := plugin.Safely("session connect", func() (err error) {
+		err := plugin.Contain("session connect", func() (err error) {
 			sess, err = connect(ctx)
 			return err
 		})
@@ -218,8 +218,8 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 			}
 			return nil, err
 		}
-		if err := plugin.Safely("session health check", func() error { return sess.HealthCheck(ctx) }); err != nil {
-			_ = plugin.Safely("session close", sess.Close)
+		if err := plugin.Contain("session health check", func() error { return sess.HealthCheck(ctx) }); err != nil {
+			_ = plugin.Contain("session close", sess.Close)
 			e.lastUsed = now
 			e.lastHealthCheck = now
 			e.setFailureLocked(err)

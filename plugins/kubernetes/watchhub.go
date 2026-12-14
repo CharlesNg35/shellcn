@@ -85,12 +85,20 @@ func (h *watchHub) Close() {
 func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 	h.mu.Lock()
 	f := h.feeds[key]
-	if f == nil {
+	started := f != nil
+	if !started {
 		f = newFeed(h, key)
 		h.feeds[key] = f
-		plugin.Go("kubernetes watch feed", func() { f.run() })
 	}
+	// The first subscriber joins before the feed runs, so it hears the
+	// outcome of the feed's first list.
 	ch, id := f.add()
+	if !started {
+		plugin.Go("kubernetes watch feed", func() {
+			defer h.retire(f)
+			f.run()
+		})
+	}
 	h.mu.Unlock()
 
 	return ch, func() {
@@ -98,9 +106,24 @@ func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 		defer h.mu.Unlock()
 		if f.remove(id) == 0 {
 			f.stop()
-			delete(h.feeds, key)
+			if h.feeds[key] == f {
+				delete(h.feeds, key)
+			}
 		}
 	}
+}
+
+// retire ends a feed whose run returned, even by a recovered panic: its
+// subscribers are closed so they relist, and the next Subscribe starts a
+// fresh feed instead of joining a dead one.
+func (h *watchHub) retire(f *feed) {
+	h.mu.Lock()
+	if h.feeds[f.key] == f {
+		delete(h.feeds, f.key)
+	}
+	h.mu.Unlock()
+	f.stop()
+	f.closeAll()
 }
 
 const watchFeedBuffer = 128

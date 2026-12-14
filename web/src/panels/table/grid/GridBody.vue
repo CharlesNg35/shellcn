@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { FIRST_PAINT_ROWS, useVirtualRows } from "@/composables/useVirtualRows";
 import { gridClasses } from "@/primevue/preset";
 import type { Column as ColumnSpec, Row } from "@/types/projection";
+import type { TreeItem } from "../tree/flattenTree";
 import GridRow from "./GridRow.vue";
 import { useGrid } from "./gridContext";
 
@@ -18,6 +19,8 @@ const props = defineProps<{
   colCount: number;
   emptyText: string;
   scroller: () => HTMLElement | null | undefined;
+  // In a tree grid, the tree position of each row, index for index.
+  tree?: readonly TreeItem[] | null;
 }>();
 
 const g = useGrid();
@@ -88,6 +91,13 @@ defineExpose({ scrollToIndex });
         "
         :height="virtual ? rowHeight : undefined"
         :lite="scrolling || i >= settled"
+        :level="tree?.[v.index]?.level"
+        :set-size="tree?.[v.index]?.setSize"
+        :pos-in-set="tree?.[v.index]?.posInSet"
+        :expandable="tree?.[v.index]?.expandable"
+        :expanded="tree?.[v.index]?.expanded"
+        :tree-loading="tree?.[v.index]?.loading"
+        :more-of="tree?.[v.index]?.moreOf"
       />
     </template>
     <tr

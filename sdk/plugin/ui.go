@@ -1,6 +1,9 @@
 package plugin
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // PanelType selects which core renderer component a tab/detail panel uses.
 type PanelType string
@@ -267,6 +270,8 @@ type TableConfig struct {
 	Controls []TableControl `json:"controls,omitempty"`
 	// DefaultSort is the column the table sorts by on first load.
 	DefaultSort *SortKey `json:"defaultSort,omitempty"`
+	// Tree shows the rows as an expandable hierarchy (see TableTree).
+	Tree *TableTree `json:"tree,omitempty"`
 
 	Editable  bool        `json:"editable,omitempty"`
 	RowKey    []string    `json:"rowKey,omitempty"`
@@ -300,6 +305,40 @@ type TableConfig struct {
 	// row menus and declared actions stay. Tables inside dashboard cards and
 	// dialogs are compact on their own when their rows fit one page.
 	Compact bool `json:"compact,omitempty"`
+}
+
+// TableTree shows a table's rows as a hierarchy. The first fetch returns the
+// roots; a row's children come lazily from the same source with ParentParam set
+// to the row's IDKey value, each level paging with its own cursor. While the
+// search box or a column filter is active the grid shows the matches flat, and
+// the route should return them flat (TreeRows does). WhenParam makes the tree
+// optional: it applies only while that param (usually a TableControl toggle) is
+// set.
+type TableTree struct {
+	IDKey          string `json:"idKey"`
+	HasChildrenKey string `json:"hasChildrenKey,omitempty"`
+	ParentParam    string `json:"parentParam,omitempty"`
+	WhenParam      string `json:"whenParam,omitempty"`
+}
+
+// DefaultTreeParentParam is the param a TableTree child fetch sets when the
+// tree declares no ParentParam.
+const DefaultTreeParentParam = "parent"
+
+// Parent returns the param the child fetch sets.
+func (t TableTree) Parent() string {
+	if t.ParentParam == "" {
+		return DefaultTreeParentParam
+	}
+	return t.ParentParam
+}
+
+// MarshalJSON always names the parent param, so the default lives only here.
+func (t TableTree) MarshalJSON() ([]byte, error) {
+	type plain TableTree
+	p := plain(t)
+	p.ParentParam = t.Parent()
+	return json.Marshal(p)
 }
 
 // TableControlType is the kind of control a table offers above its rows.

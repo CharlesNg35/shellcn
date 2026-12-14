@@ -78,6 +78,7 @@ import {
 } from "../panels/core/closeGuard";
 import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
 import { useShortViewport } from "../composables/useShortViewport";
+import { useToastHeadroom } from "../composables/useToastClearance";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
@@ -370,6 +371,8 @@ const headerActions = computed<Action[]>(() => {
 });
 
 const titleEl = ref<HTMLElement | null>(null);
+const headerEl = ref<HTMLElement | null>(null);
+useToastHeadroom(headerEl);
 const headerBarEl = ref<HTMLElement | null>(null);
 const { folded: headerFolded, remeasure: remeasureHeader } = useFoldingBar(
   titleEl,
@@ -433,6 +436,7 @@ useTabHost({
 <template>
   <div class="@container flex h-full flex-col">
     <header
+      ref="headerEl"
       class="flex items-center gap-3 border-b border-surface-200 px-5 dark:border-surface-800"
       :class="short ? 'py-1' : 'py-3'"
     >

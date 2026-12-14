@@ -30,9 +30,10 @@ var helmStatusSeverities = map[string]plugin.Severity{
 
 // helmRelease is the subset of a Helm v3 release object the cockpit shows.
 type helmRelease struct {
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-	Version   int    `json:"version"`
+	Name      string         `json:"name"`
+	Namespace string         `json:"namespace"`
+	Version   int            `json:"version"`
+	Config    map[string]any `json:"config"`
 	Info      struct {
 		Status       string `json:"status"`
 		LastDeployed string `json:"last_deployed"`
@@ -252,9 +253,10 @@ func HelmRelease(rc *plugin.RequestContext) (any, error) {
 // Secrets, not a Kubernetes API kind, so it has its own routes).
 func helmReleaseResourceType() plugin.ResourceType {
 	return plugin.ResourceType{
-		Kind:  helmKind,
-		Title: "Releases",
-		List:  plugin.DataSource{RouteID: "kubernetes.helm.releases"},
+		Kind:    helmKind,
+		Title:   "Releases",
+		List:    plugin.DataSource{RouteID: "kubernetes.helm.releases"},
+		Actions: plugin.ResourceActions{Detail: []string{"kubernetes.helm.values.reveal"}},
 		Columns: []plugin.Column{
 			nameCol(), nsCol(), col("revision", "Rev", num), col("status", "Status", statusBadge(helmStatusSeverities)),
 			col("chart", "Chart"), col("appVersion", "App version"), col("updatedAt", "Updated", func(c *plugin.Column) { c.Type = plugin.ColumnDateTime }),
@@ -267,8 +269,70 @@ func helmReleaseResourceType() plugin.ResourceType {
 					Source: &plugin.DataSource{RouteID: "kubernetes.helm.release", Params: map[string]string{"namespace": "${resource.namespace}", "name": "${resource.name}"}},
 					Config: helmReleaseDetailConfig(),
 				},
+				helmHistoryTab(),
+				{
+					Key: "values", Label: "Values", Icon: plugin.Lucide("file-code"), Type: plugin.PanelCodeEditor,
+					Source: &plugin.DataSource{RouteID: "kubernetes.helm.values", Params: helmReleaseParams()},
+					Config: plugin.CodeEditorConfig{Language: "yaml"},
+				},
 			},
 		},
+	}
+}
+
+// helmRevealValuesAction shows a release's values unmasked, behind the same
+// grant, confirm and audit as revealing a Secret value.
+func helmRevealValuesAction() plugin.Action {
+	return plugin.Action{
+		ID: "kubernetes.helm.values.reveal", Label: "Reveal values", Icon: plugin.Lucide("eye"),
+		RouteID: "kubernetes.helm.values.reveal", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
+		Params:      map[string]string{"namespace": "${record.namespace}", "name": "${record.name}"},
+		Target:      "${record.name}",
+		Confirm:     true,
+		ConfirmText: "Show this release's values in clear text, secrets included? The reveal is recorded in the audit log.",
+		Config:      plugin.CodeEditorConfig{Language: "yaml"},
+	}
+}
+
+func helmReleaseParams() map[string]string {
+	return map[string]string{"namespace": "${resource.namespace}", "name": "${resource.name}"}
+}
+
+// helmHistoryTab lists a release's revisions, each with a roll back action.
+func helmHistoryTab() plugin.Panel {
+	return plugin.Panel{
+		Key: "history", Label: "History", Icon: plugin.Lucide("history"), Type: plugin.PanelTable,
+		Source: &plugin.DataSource{RouteID: "kubernetes.helm.history", Params: helmReleaseParams()},
+		Config: plugin.TableConfig{
+			Columns: []plugin.Column{
+				col("revision", "Revision", num),
+				col("status", "Status", statusBadge(helmStatusSeverities)),
+				col("chart", "Chart"),
+				col("appVersion", "App version"),
+				col("updatedAt", "Updated", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime }),
+				col("description", "Description", notSort),
+			},
+			RowActionIDs: []string{"kubernetes.helm.rollback"},
+			EmptyText:    "No revisions recorded.",
+		},
+	}
+}
+
+// helmRollbackAction restores an earlier revision's manifests and values as a
+// new revision; its route is critical, so the user types the release name.
+func helmRollbackAction() plugin.Action {
+	return plugin.Action{
+		ID: "kubernetes.helm.rollback", Label: "Roll back", Icon: plugin.Lucide("undo-2"),
+		RouteID: "kubernetes.helm.rollback",
+		Params: map[string]string{
+			"namespace": "${record.namespace}", "name": "${record.release}", "revision": "${record.revision}",
+		},
+		Target:        "${record.release} to revision ${record.revision}",
+		SuccessText:   "${record.release} rolled back to revision ${record.revision}",
+		ConfirmPhrase: "${record.release}",
+		Confirm:       true,
+		ConfirmText:   "Re-apply this revision's manifests and values as a new revision? Resources added since are deleted, and Pods restart where their spec changes. Rolling back needs permission to delete resources.",
+		EnabledWhen:   &plugin.Condition{AllOf: []plugin.Rule{{Field: "current", Op: plugin.OpNeq, Value: true}}},
 	}
 }
 

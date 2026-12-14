@@ -83,7 +83,9 @@ test("server monitor: terminate and renice a process the user sees, verified on 
   await expect(dialog.locator("label strong")).toHaveText(victim!);
   await snapOverlay(page, "terminate-confirm");
   await confirmTypedName(page);
-  await expect(page.getByText(/succeeded/).first()).toBeVisible();
+  await expect(
+    page.locator(".shell-toast", { hasText: "Process terminated" }),
+  ).toBeVisible();
   await expect
     .poll(() => hostPid(container, "sleep 7771"), { timeout: 10_000 })
     .toBeNull();

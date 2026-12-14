@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBusyAction } from "@/composables/useBusyAction";
 import {
   computed,
   nextTick,
@@ -54,7 +55,10 @@ const props = defineProps<PanelProps>();
 const loaded = ref(false);
 const status = ref<DesktopStatus>("connecting");
 const error = ref<string | null>(null);
-const reconnecting = ref(false);
+const { busy: reconnecting, run: onReconnect } = useBusyAction(async () => {
+  auto.cancel();
+  await connectRemote();
+});
 const closeCode = ref<number | undefined>(undefined);
 const failureStatus = ref<number | undefined>(undefined);
 const container = ref<HTMLElement | null>(null);
@@ -394,16 +398,6 @@ async function connectRemote(): Promise<void> {
     error.value = (e as Error).message || "Remote desktop unavailable";
     loaded.value = false;
     status.value = "error";
-  }
-}
-
-async function onReconnect(): Promise<void> {
-  auto.cancel();
-  reconnecting.value = true;
-  try {
-    await connectRemote();
-  } finally {
-    reconnecting.value = false;
   }
 }
 
