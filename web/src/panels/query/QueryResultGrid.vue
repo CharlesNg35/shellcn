@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, markRaw, ref, toRaw, useTemplateRef } from "vue";
+import Button from "primevue/button";
 import AppIcon from "@/components/AppIcon.vue";
 import { useVirtualRows } from "@/composables/useVirtualRows";
 import ColumnResizeHandle from "../table/columns/ColumnResizeHandle.vue";
@@ -12,7 +13,13 @@ import {
   type ResultColumn,
 } from "./useResultColumns";
 
-const props = defineProps<{ result: StatementResult; label?: string }>();
+const props = defineProps<{
+  result: StatementResult;
+  label?: string;
+  fetching?: boolean;
+}>();
+
+const emit = defineEmits<{ "fetch-more": [cursor: string] }>();
 
 // A plugin that forgets its own row cap must not be able to take the grid down.
 const MAX_RESULT_ROWS = 5000;
@@ -75,14 +82,38 @@ const FILLER_CELL = "border-b border-surface-100 dark:border-surface-800/60";
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div
+      v-if="result.truncated && result.cursor"
+      role="status"
+      data-test="query-result-more"
+      class="flex shrink-0 items-center gap-3 border-b border-surface-200 px-3 py-1 text-xs text-muted-color dark:border-surface-800"
+    >
+      <span>
+        Showing the first {{ rows.length.toLocaleString() }} rows. The rest
+        waits in the open transaction.
+      </span>
+      <Button
+        type="button"
+        text
+        size="small"
+        :label="
+          fetching
+            ? 'Loading…'
+            : `Load ${(result.rowLimit ?? rows.length).toLocaleString()} more`
+        "
+        :disabled="fetching"
+        data-test="query-result-load-more"
+        @click="emit('fetch-more', result.cursor)"
+      />
+    </div>
     <p
-      v-if="result.truncated"
+      v-else-if="result.truncated"
       role="status"
       data-test="query-result-limited"
       class="shrink-0 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
     >
-      Showing the first {{ result.rowLimit ?? rows.length }} rows. The rest is
-      not shown — add a LIMIT or a narrower filter to see other rows.
+      Showing the first {{ rows.length.toLocaleString() }} rows. The rest is not
+      shown — add a LIMIT or a narrower filter to see other rows.
     </p>
     <p
       v-else-if="capped"

@@ -387,6 +387,43 @@ CREATE FUNCTION public.%s() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN INSER
 		}
 	})
 
+	t.Run("a read in a transaction pages through a cursor", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "CREATE TEMP TABLE pages AS SELECT g FROM generate_series(1, 10000) g")
+		mustRun(t, editor, "BEGIN")
+		defer mustRun(t, editor, "ROLLBACK")
+		lastResult := func(frame map[string]any) map[string]any {
+			statements, _ := frame["statements"].([]any)
+			if len(statements) == 0 {
+				t.Fatalf("frame = %#v", frame)
+			}
+			return statements[len(statements)-1].(map[string]any)
+		}
+		// Drained, these hundred million rows would run into the 20s timeout.
+		frame := mustRun(t, editor, "SELECT a.g FROM pages a, pages b")
+		first := lastResult(frame)
+		cursor, _ := first["cursor"].(string)
+		if first["truncated"] != true || cursor == "" || len(first["rows"].([]any)) != 50 || frame["inTransaction"] != true {
+			t.Fatalf("first page = %#v (inTransaction %v)", first, frame["inTransaction"])
+		}
+		next := lastResult(editor.Request(sqldb.QueryRequest{FetchMore: cursor}))
+		if rows := next["rows"].([]any); len(rows) != 50 || next["cursor"] != cursor {
+			t.Fatalf("second page = %#v", next)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+			t.Fatalf("the transaction is not usable after paging: %v", n)
+		}
+		gone := editor.Request(sqldb.QueryRequest{FetchMore: cursor})
+		if !strings.Contains(fmt.Sprint(gone["error"]), "no longer available") {
+			t.Fatalf("a cursor closed by the next statement answered %#v", gone)
+		}
+		small := lastResult(mustRun(t, editor, "SELECT g FROM generate_series(1, 60) g"))
+		rest := lastResult(editor.Request(sqldb.QueryRequest{FetchMore: small["cursor"].(string)}))
+		if rows := rest["rows"].([]any); len(rows) != 10 || fmt.Sprint(rows[0].([]any)[0]) != "51" || rest["cursor"] != nil || rest["truncated"] == true {
+			t.Fatalf("last page = %#v", rest)
+		}
+	})
+
 	t.Run("a write past the row limit is not undone", func(t *testing.T) {
 		editor := openEditor(ctx, t, s)
 		mustRun(t, editor, "CREATE TEMP TABLE lim AS SELECT g FROM generate_series(1, 200) g")

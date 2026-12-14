@@ -89,4 +89,36 @@ describe("QueryResultGrid", () => {
     const w = mount(QueryResultGrid, { props: { result: result([]) } });
     expect(w.text()).toContain("No rows.");
   });
+
+  it("offers the rows left in a cursor and asks for them by name", async () => {
+    const w = mount(QueryResultGrid, {
+      props: {
+        result: {
+          ...result([["1", "a"]]),
+          truncated: true,
+          rowLimit: 1,
+          cursor: "c1",
+        },
+      },
+    });
+    expect(w.find('[data-test="query-result-limited"]').exists()).toBe(false);
+    const more = w.get('[data-test="query-result-load-more"]');
+    expect(more.text()).toBe("Load 1 more");
+    await more.trigger("click");
+    expect(w.emitted("fetch-more")).toEqual([["c1"]]);
+    await w.setProps({ fetching: true });
+    expect(more.attributes("disabled")).toBeDefined();
+  });
+
+  it("explains a limit it cannot page past", () => {
+    const w = mount(QueryResultGrid, {
+      props: {
+        result: { ...result([["1", "a"]]), truncated: true, rowLimit: 1 },
+      },
+    });
+    expect(w.find('[data-test="query-result-load-more"]').exists()).toBe(false);
+    expect(w.get('[data-test="query-result-limited"]').text()).toContain(
+      "first 1 rows",
+    );
+  });
 });

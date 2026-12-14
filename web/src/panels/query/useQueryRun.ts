@@ -20,6 +20,8 @@ import {
 import {
   answersRequest,
   elapsedLabel,
+  appendPage,
+  dropCursor,
   newRequestId,
   statementResults,
   type QueryFrame,
@@ -41,7 +43,12 @@ interface Options {
   record: (run: Omit<RecordQueryRun, "scope">) => Promise<void>;
 }
 
-type Pending = RunRequest & { requestId: string; mode: RunMode; text: string };
+type Pending = RunRequest & {
+  requestId: string;
+  mode: RunMode | "more";
+  text: string;
+  resultCursor?: string;
+};
 
 const CONFIRM_FALLBACK =
   "This operation requires confirmation before it can run.";
@@ -203,6 +210,39 @@ export function useQueryRun(opts: Options) {
     });
   }
 
+  function onPage(frame: QueryFrame, cursor: string): void {
+    const page = frame.statements?.[0];
+    if (frame.error || !page) {
+      results.value = dropCursor(results.value, cursor);
+      notify.error("Could not load more rows", frame.error);
+      return;
+    }
+    results.value = appendPage(results.value, cursor, page);
+  }
+
+  // fetchMore reads the next page of a result whose rows the server left in
+  // a cursor.
+  function fetchMore(cursor: string): void {
+    if (running.value || status.value !== "open") return;
+    const requestId = newRequestId();
+    pending.value = {
+      query: "",
+      base: 0,
+      requestId,
+      mode: "more",
+      text: opts.query.value,
+      resultCursor: cursor,
+    };
+    running.value = true;
+    runningSince.value = Date.now();
+    now.value = runningSince.value;
+    startClock();
+    if (!send(JSON.stringify({ requestId, fetchMore: cursor }))) {
+      stopRunning();
+      fail("The query stream is not ready. Reconnect and try again.");
+    }
+  }
+
   function onFrame(raw: string): void {
     let frame: QueryFrame;
     try {
@@ -229,6 +269,16 @@ export function useQueryRun(opts: Options) {
       frame.inTransaction === true,
       frame.transactionPrepared === true,
     );
+    // A cursor lives only as long as its transaction.
+    if (!inTransaction.value && results.value.some((r) => r.cursor)) {
+      results.value = results.value.map((r) =>
+        r.cursor ? { ...r, cursor: undefined } : r,
+      );
+    }
+    if (request?.mode === "more") {
+      onPage(frame, request.resultCursor ?? "");
+      return;
+    }
     if (frame.error && request?.mode === "tx") {
       notify.error("Could not end the transaction", frame.error);
     } else if (frame.error)
@@ -415,6 +465,7 @@ export function useQueryRun(opts: Options) {
     manualCommit,
     reconnect,
     run,
+    fetchMore,
     endTransaction,
     confirmExecution,
     cancel,

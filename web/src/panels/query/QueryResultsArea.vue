@@ -44,6 +44,7 @@ const active = defineModel<string>("active", { required: true });
 const emit = defineEmits<{
   locate: [];
   export: [result: StatementResult, format: "csv" | "json"];
+  "fetch-more": [cursor: string];
 }>();
 
 interface Entry {
@@ -277,6 +278,8 @@ defineExpose({ focus: () => root.value?.focus() });
       :key="current.key"
       :result="current.result"
       :label="label"
+      :fetching="running"
+      @fetch-more="emit('fetch-more', $event)"
     />
     <div
       v-else-if="running"

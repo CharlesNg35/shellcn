@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'In a PostgreSQL transaction, a read past the row limit returns its first rows right away instead of running to the end, and **Load more** fetches the next rows while the transaction is open.'
+time: 2026-12-14T12:00:00.000000000Z
