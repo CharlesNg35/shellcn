@@ -31,8 +31,9 @@ type transferRun struct {
 	src, dst browserEnd
 	req      transferRequest
 	entries  int
-	// current is the entry being transferred, named in a failed call's error.
-	current string
+	// current is the entry being transferred, as the source and the target
+	// name it; a failed call's error names it on the side that failed.
+	current entryPaths
 	// staged replaces files through a temporary copy renamed over the old
 	// one, so the old file goes only once a whole copy exists.
 	staged bool
@@ -83,11 +84,17 @@ func (t *transferRun) op(ctx context.Context, end browserEnd, routeID string, pa
 	}
 	result, done, err := t.s.callRoute(ctx, user, end.conn.ID, routeID, params, call)
 	var named *entryError
-	if err != nil && t.current != "" && ctx.Err() == nil && !errors.As(err, &named) {
-		err = &entryError{path: t.current, conn: end.conn.Name, err: err}
+	if err != nil && t.current.source != "" && ctx.Err() == nil && !errors.As(err, &named) {
+		at := t.current.source
+		if end.target {
+			at = t.current.target
+		}
+		err = &entryError{path: at, conn: end.conn.Name, err: err}
 	}
 	return result, done, err
 }
+
+type entryPaths struct{ source, target string }
 
 // entryError ties a failed route call to the entry being transferred and
 // the connection that refused it, so a failure never reads as a bare status.
@@ -234,7 +241,7 @@ func (t *transferRun) item(ctx context.Context, e listedEntry, folder string, de
 		return err
 	}
 	t.entries++
-	t.current = e.Path
+	t.current = entryPaths{source: e.Path, target: path.Join(folder, e.Name)}
 	if t.seen == nil {
 		t.seen = map[string]bool{}
 	}
@@ -271,11 +278,13 @@ func (t *transferRun) folder(ctx context.Context, e listedEntry, folder string, 
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Folders++ })
 	into := path.Join(folder, e.Name)
+	here := t.current
 	if err := t.list(ctx, t.src, e.Path, func(child listedEntry) error {
 		return t.item(ctx, child, into, depth+1)
 	}); err != nil {
 		return err
 	}
+	t.current = here
 	if err := t.settle(ctx, into); err != nil {
 		return err
 	}

@@ -314,6 +314,12 @@ const selectOption = { class: option, "aria-label": undefined };
 // scrolling wrapper is a region axe asks to be focusable.
 const selectListContainer = "flex max-h-60 flex-col p-1";
 const selectList = "min-h-0 overflow-auto outline-none";
+// A virtual scroller cannot hand its scrolling to the listbox, so it is the
+// region; it joins the tab order for axe, yet stays out of the overlay's own
+// focus cycle, so Tab still picks the focused option and closes the popup.
+const selectVirtualScroller = {
+  root: { tabindex: 0, "data-p-hidden-focusable": "true" },
+};
 const selectFilterHeader =
   "border-b border-surface-200 p-2 dark:border-surface-800";
 const selectFilterContainer = "relative flex w-full min-w-0 items-center";
@@ -625,6 +631,7 @@ export const primeVuePassthrough = {
     header: selectFilterHeader,
     listContainer: selectListContainer,
     list: selectList,
+    virtualScroller: selectVirtualScroller,
     option: selectOption,
     pcFilterContainer: { root: selectFilterContainer },
     pcFilter: { root: selectFilterInput },
@@ -674,6 +681,7 @@ export const primeVuePassthrough = {
     filterIcon: selectFilterIcon,
     listContainer: selectListContainer,
     list: selectList,
+    virtualScroller: selectVirtualScroller,
     option:
       "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800",
     optionLabel: "min-w-0 flex-1 truncate",
@@ -729,6 +737,7 @@ export const primeVuePassthrough = {
     transition: overlayTransition,
     listContainer: selectListContainer,
     list: selectList,
+    virtualScroller: selectVirtualScroller,
     option,
     optionLabel: "min-w-0 flex-1 truncate",
     emptyMessage: "px-3 py-2 text-sm text-muted-color",

@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -62,6 +64,8 @@ type browserEnd struct {
 	conn    models.Connection
 	browser plugin.FileBrowser
 	params  map[string]string
+	// target marks the end a transfer writes to.
+	target bool
 }
 
 func (e browserEnd) pathParam() string {
@@ -253,6 +257,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	dst.target = true
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
 	if req.Conflict == conflictOverwrite {
 		run.staged = req.Mode == "move"
@@ -402,22 +407,46 @@ func transferMessage(err error, names map[string]bool) string {
 	if !errors.As(err, &named) {
 		return plainMessage(err, names)
 	}
-	return named.path + " on " + named.conn + ": " + why(plainMessage(named.err, names))
+	return named.path + " on " + named.conn + ": " + why(named.err, names)
 }
 
-// why turns a bare status into the reason behind it.
-func why(msg string) string {
+// why gives the reason a call failed in words, by the kind of failure where
+// the error carries one, then by a bare status, then the server's own text
+// continuing the sentence.
+func why(err error, names map[string]bool) string {
+	switch {
+	case errors.Is(err, plugin.ErrNotFound):
+		return "it is not there any more; it may have been moved, renamed or deleted"
+	case errors.Is(err, plugin.ErrForbidden):
+		return "permission denied"
+	case errors.Is(err, plugin.ErrUnauthorized):
+		return "the server refused the connection's login"
+	}
+	msg := plainMessage(err, names)
 	switch strings.ToLower(msg) {
 	case "not found":
-		return "it is not there any more; it may have been moved, renamed or deleted"
+		return why(plugin.ErrNotFound, names)
 	case "forbidden":
-		return "permission denied"
+		return why(plugin.ErrForbidden, names)
 	case "unauthorized":
-		return "the server refused the connection's login"
+		return why(plugin.ErrUnauthorized, names)
 	case "internal server error", "bad gateway", "gateway timeout", "service unavailable", "unavailable":
 		return "the server did not answer; check that it is reachable"
 	}
-	return msg
+	return continued(msg, names)
+}
+
+// continued lowers the first letter of a message that follows a colon,
+// unless its first word is a name or an acronym.
+func continued(msg string, names map[string]bool) string {
+	msg = strings.TrimSuffix(msg, ".")
+	first, _, _ := strings.Cut(msg, " ")
+	first = strings.TrimRight(first, ":;,")
+	if first == "" || names[first] || strings.IndexFunc(first[1:], func(r rune) bool { return !unicode.IsLower(r) }) >= 0 {
+		return msg
+	}
+	r, size := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToLower(r)) + msg[size:]
 }
 
 func plainMessage(err error, names map[string]bool) string {

@@ -38,7 +38,11 @@ type memDisk struct {
 	hideDotFor     map[string]bool  // these connections list no dotfiles
 	listings       map[string]int   // first pages listed, per folder
 	intrude        map[string]int   // uploading this file also drops an intruder.bin of that many bytes beside it
+	refusesUploads bool             // uploads fail as an FTP server refusing a write does
 }
+
+// vsftpdRefusal is the reply to a write into a folder it may not write.
+const vsftpdRefusal = "Could not create file."
 
 var (
 	disksMu sync.Mutex
@@ -176,6 +180,9 @@ func (memFSPlugin) Routes() []plugin.Route {
 			return &plugin.Download{Name: path.Base(p), Size: size, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 		}),
 		memRoute("memfs.upload", plugin.MethodPost, "memfs.write", plugin.RiskWrite, upload, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
+			if d.refusesUploads {
+				return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, vsftpdRefusal)
+			}
 			for _, f := range rc.Uploads("files") {
 				target := path.Join(dir, f.Filename)
 				if _, exists := d.get(target); exists && rc.Param("overwrite") == "" {
@@ -1088,6 +1095,18 @@ func TestAFailedTransferNamesTheFileItCouldNotRead(t *testing.T) {
 	diskFor("m-b").put("/out", nil)
 	st := runTransfer(t, h, "op", transferBody("copy", "fail", "/out", "/in/gone.txt"))
 	if st.Outcome != "failed" || !strings.Contains(st.Error, "/in/gone.txt on m-a: it is not there any more") {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestAFailedTransferNamesTheTargetPathWhenTheTargetRefuses(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/in/a.txt", []byte("a"))
+	b := diskFor("m-b")
+	b.put("/out", nil)
+	b.refusesUploads = true
+	st := runTransfer(t, h, "op", transferBody("copy", "fail", "/out", "/in/a.txt"))
+	if st.Outcome != "failed" || st.Error != "/out/a.txt on m-b: permission denied" {
 		t.Fatalf("status %+v", st)
 	}
 }
