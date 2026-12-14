@@ -14,6 +14,9 @@ import (
 // own not-found errors to this sentinel.
 var ErrNotFound = errors.New("record not found")
 
+// ErrLimitReached is returned when a write would exceed a per-owner cap.
+var ErrLimitReached = errors.New("limit reached")
+
 // UserStore persists platform users and their local password hashes.
 type UserStore interface {
 	Create(ctx context.Context, u *models.User, passwordHash string) error
@@ -181,8 +184,16 @@ type PluginStorageStore interface {
 // PreferenceStore persists per-user key/value preferences.
 type PreferenceStore interface {
 	Get(ctx context.Context, userID, key string) (models.Preference, error)
+	// List returns the user's preferences on connectionID ("" for those on no
+	// connection) whose key starts with prefix, by key.
+	List(ctx context.Context, userID, connectionID, prefix string) ([]models.Preference, error)
 	Set(ctx context.Context, p *models.Preference) error
+	// Put writes p unless it is a new key and the user already holds limit
+	// keys on p's connection ("" for none), which returns ErrLimitReached.
+	// The check and the write are atomic per user.
+	Put(ctx context.Context, p *models.Preference, limit int) error
 	Delete(ctx context.Context, userID, key string) error
+	DeleteByConnection(ctx context.Context, connectionID string) error
 }
 
 // EnrollmentStore persists agent enrollment lifecycle records.
