@@ -246,8 +246,7 @@ describe("KVPanel members", () => {
     const w = mountPanel();
     await flushPromises();
     await type("Filter keys", "user:42");
-    await new Promise((r) => setTimeout(r, 300));
-    await flushPromises();
+    await vi.waitFor(() => bodyButton("Open key user:42"));
     bodyButton("Open key user:42").click();
     await flushPromises();
     const read = calls.filter((c) => c.url.href.includes("kv.read")).at(-1);

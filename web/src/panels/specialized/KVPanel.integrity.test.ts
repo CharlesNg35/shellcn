@@ -273,10 +273,14 @@ describe("KVPanel data safety", () => {
     const respond = globalThis.fetch;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    let filtering = false;
     vi.stubGlobal(
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).includes("filter=a")) await held;
+        if (String(input).includes("filter=a")) {
+          filtering = true;
+          await held;
+        }
         return respond(input, init);
       },
     );
@@ -286,7 +290,7 @@ describe("KVPanel data safety", () => {
     expect(reads()).toHaveLength(1);
 
     await w.get('input[aria-label="Filter keys"]').setValue("a");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.waitFor(() => expect(filtering).toBe(true));
     editor(w).vm.$emit("update:value", "edited");
     await flushPromises();
     release();
