@@ -36,6 +36,12 @@ export interface StatementResult {
   truncated?: boolean;
   rowLimit?: number;
   range?: TextRange;
+  // Names the server-side cursor holding the rows past the limit, while more
+  // can be fetched.
+  cursor?: string;
+  // A failure the statement ran despite, e.g. the rest of an earlier paged
+  // read failing before a COMMIT.
+  warning?: string;
 }
 
 // What the stream's session allows, sent once when it opens.
@@ -63,6 +69,8 @@ export interface QueryFrame extends Partial<StatementResult> {
   // discarded: the rows kept so far and how many rows were read in total.
   progress?: boolean;
   rowsRead?: number;
+  // Answers a fetch-more request for this cursor; statements[0] is the page.
+  fetchMore?: string;
 }
 
 export function newRequestId(): string {
@@ -76,6 +84,35 @@ export function answersRequest(
   pending: string | null,
 ): boolean {
   return !frame.requestId || frame.requestId === pending;
+}
+
+// appendPage adds a fetched page to the result whose cursor it was read from.
+export function appendPage(
+  results: StatementResult[],
+  cursor: string,
+  page: StatementResult,
+): StatementResult[] {
+  return results.map((r) => {
+    if (r.cursor !== cursor) return r;
+    const rows = r.rows.concat(page.rows ?? []);
+    return {
+      ...r,
+      rows,
+      rowCount: rows.length,
+      truncated: page.truncated,
+      cursor: page.cursor,
+    };
+  });
+}
+
+// dropCursor marks a result's remaining rows as no longer fetchable.
+export function dropCursor(
+  results: StatementResult[],
+  cursor: string,
+): StatementResult[] {
+  return results.map((r) =>
+    r.cursor === cursor ? { ...r, cursor: undefined } : r,
+  );
 }
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
@@ -103,7 +140,8 @@ const WRITE_TAG =
 
 export function resultSummary(result: StatementResult): string {
   if (result.truncated && result.rowLimit) {
-    return `first ${result.rowLimit.toLocaleString()} rows`;
+    const shown = Math.max(result.rows.length, result.rowLimit);
+    return `first ${shown.toLocaleString()} rows`;
   }
   const tag = result.commandTag?.trim();
   // A write that also returns rows (RETURNING, a Mongo write's reply) is

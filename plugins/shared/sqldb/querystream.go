@@ -186,6 +186,12 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		if req.RequestID == "" {
 			req.RequestID = uuid.NewString()
 		}
+		if req.FetchMore != "" {
+			if err := q.serveFetchMore(client.Context(), rc, enc, conn, req); err != nil {
+				return err
+			}
+			continue
+		}
 		spans, err := q.selectStatements(req)
 		if err != nil {
 			if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: q.publicError(rc, err)}); err != nil {
@@ -442,6 +448,10 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 		}
 		res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
 		results = append(results, res)
+	}
+	// Running a statement closes the cursor the one before it left open.
+	for i := range results[:len(results)-1] {
+		results[i].Cursor = ""
 	}
 	out := QueryResult{RequestID: req.RequestID, Statements: results}
 	last := results[len(results)-1]

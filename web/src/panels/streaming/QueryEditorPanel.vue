@@ -415,6 +415,7 @@ watch(
       :label="`${editorLabel} results`"
       :empty-text="emptyText"
       @locate="runner.locateError"
+      @fetch-more="runner.fetchMore"
       @export="runExport"
     >
       <template #empty-hint>

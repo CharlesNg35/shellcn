@@ -61,6 +61,8 @@ type queryConn struct {
 	// ownTx is set while a statement runs in the read-only transaction this
 	// connection opened itself, the only place a row-limit cancel is safe.
 	ownTx bool
+	// cursor is the rest of the last read run inside the user's transaction.
+	cursor *openCursor
 }
 
 // openQueryConn connects to database with schema first on the search path,
@@ -122,11 +124,28 @@ func (c *queryConn) Close() error {
 	return c.conn.Close(ctx)
 }
 
-// Run streams at most limit rows. Past the limit, a statement in the
+// Run streams at most limit rows. A read inside the user's transaction is
+// declared as a cursor and paged; the rest of it runs, unsent, before this
+// connection's next statement. Past the limit, a statement in the
 // connection's own read-only transaction is cancelled server-side: the server
 // guarantees it wrote nothing. Any other statement is drained, because a
 // function it calls may write and a cancel would undo that.
 func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
+	if err := c.finishCursor(ctx, statement); err != nil {
+		if !recovers(statement) {
+			return sqldb.StatementResult{}, err
+		}
+		res, runErr := c.run(ctx, statement, limit)
+		res.Warning = plugin.UserMessage(err)
+		return res, runErr
+	}
+	return c.run(ctx, statement, limit)
+}
+
+func (c *queryConn) run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
+	if c.pagesInCursor(statement) {
+		return c.runInCursor(ctx, statement, limit)
+	}
 	start := time.Now()
 	stmtCtx, stop := context.WithCancel(ctx)
 	defer stop()

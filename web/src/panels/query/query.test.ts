@@ -3,7 +3,7 @@ import { computed, nextTick } from "vue";
 import { buildRunRequest, frameMarks, ranText } from "./runRequest";
 import { createCodeMirrorEditor, setEditorMarks } from "@/codemirror";
 import { hottest, planRows } from "./planRows";
-import { resultSummary } from "./queryResults";
+import { appendPage, dropCursor, resultSummary } from "./queryResults";
 import { canFormat, formatQuery } from "./formatQuery";
 import { useQueryContext } from "./useQueryContext";
 import { fitsHistory, MAX_HISTORY_QUERY_BYTES } from "./useQueryHistory";
@@ -220,5 +220,35 @@ describe("fitsHistory", () => {
     expect(fitsHistory("é".repeat(MAX_HISTORY_QUERY_BYTES / 2 + 1))).toBe(
       false,
     );
+  });
+});
+
+describe("cursor pages", () => {
+  const base = {
+    columns: ["n"],
+    rows: [[1], [2]],
+    truncated: true,
+    rowLimit: 2,
+    cursor: "c1",
+  };
+  it("appends a page to the result it was read from and follows its cursor", () => {
+    const other = { columns: ["x"], rows: [[9]] };
+    const [merged, untouched] = appendPage([base, other], "c1", {
+      columns: ["n"],
+      rows: [[3], [4]],
+      truncated: true,
+      cursor: "c1",
+    });
+    expect(merged.rows).toEqual([[1], [2], [3], [4]]);
+    expect(merged.cursor).toBe("c1");
+    expect(resultSummary(merged)).toBe("first 4 rows");
+    expect(untouched).toBe(other);
+    const [done] = appendPage([merged], "c1", { columns: ["n"], rows: [[5]] });
+    expect(done.cursor).toBeUndefined();
+    expect(done.truncated).toBeFalsy();
+    expect(resultSummary(done)).toBe("5 rows");
+  });
+  it("forgets a cursor that is gone", () => {
+    expect(dropCursor([base], "c1")[0].cursor).toBeUndefined();
   });
 });

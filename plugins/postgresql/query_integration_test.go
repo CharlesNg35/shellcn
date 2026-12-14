@@ -387,6 +387,133 @@ CREATE FUNCTION public.%s() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN INSER
 		}
 	})
 
+	t.Run("a read in a transaction pages through a cursor", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "CREATE TEMP TABLE pages AS SELECT g FROM generate_series(1, 10000) g")
+		lastResult := func(frame map[string]any) map[string]any {
+			statements, _ := frame["statements"].([]any)
+			if len(statements) == 0 {
+				t.Fatalf("frame = %#v", frame)
+			}
+			return statements[len(statements)-1].(map[string]any)
+		}
+		mustRun(t, editor, "BEGIN")
+		// Drained, these hundred million rows would run into the 20s timeout.
+		frame := mustRun(t, editor, "SELECT a.g FROM pages a, pages b")
+		first := lastResult(frame)
+		cursor, _ := first["cursor"].(string)
+		if first["truncated"] != true || cursor == "" || len(first["rows"].([]any)) != 50 || frame["inTransaction"] != true {
+			t.Fatalf("first page = %#v (inTransaction %v)", first, frame["inTransaction"])
+		}
+		next := lastResult(editor.Request(sqldb.QueryRequest{FetchMore: cursor}))
+		if rows := next["rows"].([]any); len(rows) != 50 || next["cursor"] != cursor {
+			t.Fatalf("second page = %#v", next)
+		}
+		started := time.Now()
+		mustRun(t, editor, "ROLLBACK")
+		if took := time.Since(started); took > 5*time.Second {
+			t.Fatalf("ROLLBACK ran the rest of the read first (%s)", took)
+		}
+
+		mustRun(t, editor, "BEGIN")
+		defer mustRun(t, editor, "ROLLBACK")
+		cursor = lastResult(mustRun(t, editor, "SELECT g FROM pages ORDER BY g"))["cursor"].(string)
+		stale := editor.Request(sqldb.QueryRequest{FetchMore: "not-this-cursor"})
+		if !strings.Contains(fmt.Sprint(stale["error"]), "no longer available") || stale["inTransaction"] != true {
+			t.Fatalf("a stale cursor id answered %#v", stale)
+		}
+		if again := lastResult(editor.Request(sqldb.QueryRequest{FetchMore: cursor})); len(again["rows"].([]any)) != 50 {
+			t.Fatalf("the open cursor after a stale id = %#v", again)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 43")); fmt.Sprint(n) != "43" {
+			t.Fatalf("the transaction is not usable after paging: %v", n)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT g FROM pages ORDER BY g")); fmt.Sprint(n) != "1" {
+			t.Fatalf("a second cursor in the transaction: %v", n)
+		}
+		gone := editor.Request(sqldb.QueryRequest{FetchMore: cursor})
+		if !strings.Contains(fmt.Sprint(gone["error"]), "no longer available") {
+			t.Fatalf("a cursor closed by the next statement answered %#v", gone)
+		}
+		small := lastResult(mustRun(t, editor, "SELECT g FROM generate_series(1, 60) g"))
+		rest := lastResult(editor.Request(sqldb.QueryRequest{FetchMore: small["cursor"].(string)}))
+		if rows := rest["rows"].([]any); len(rows) != 10 || fmt.Sprint(rows[0].([]any)[0]) != "51" || rest["cursor"] != nil || rest["truncated"] == true {
+			t.Fatalf("last page = %#v", rest)
+		}
+	})
+
+	t.Run("a paged read finishes its writes before the next statement", func(t *testing.T) {
+		setup := openEditor(ctx, t, s)
+		mustRun(t, setup, `CREATE TABLE paged_src AS SELECT g FROM generate_series(1, 200) g;
+CREATE TABLE paged_log (n int);
+CREATE FUNCTION "Bump"() RETURNS int LANGUAGE plpgsql AS $$ BEGIN INSERT INTO paged_log VALUES (1); RETURN 1; END $$;
+CREATE FUNCTION paged_bump() RETURNS int LANGUAGE plpgsql AS $$ BEGIN INSERT INTO paged_log VALUES (2); RETURN 2; END $$;
+CREATE VIEW paged_view AS SELECT g, paged_bump() AS b FROM paged_src`)
+		defer mustRun(t, setup, `DROP VIEW paged_view; DROP TABLE paged_src, paged_log; DROP FUNCTION "Bump"(), paged_bump()`)
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "BEGIN")
+		for n, read := range map[int]string{1: `SELECT "Bump"() FROM paged_src`, 2: "SELECT * FROM paged_view"} {
+			frame := mustRun(t, editor, read)
+			statements := frame["statements"].([]any)
+			if last := statements[len(statements)-1].(map[string]any); last["cursor"] == nil || len(last["rows"].([]any)) != 50 {
+				t.Fatalf("%s was not paged: %#v", read, last)
+			}
+			if got := firstCell(mustRun(t, editor, fmt.Sprintf("SELECT count(*) FROM paged_log WHERE n = %d", n))); fmt.Sprint(got) != "200" {
+				t.Fatalf("%s wrote %v of 200 rows before the next statement", read, got)
+			}
+		}
+		mustRun(t, editor, `SELECT "Bump"() FROM paged_src`)
+		mustRun(t, editor, "COMMIT")
+		if got := firstCell(mustRun(t, setup, "SELECT count(*) FROM paged_log")); fmt.Sprint(got) != "600" {
+			t.Fatalf("committed %v of 600 writes", got)
+		}
+	})
+
+	t.Run("the rest of a paged read failing is reported, and ROLLBACK TO and COMMIT still run", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		name := fmt.Sprintf("it_boom_%d", time.Now().UnixNano())
+		mustRun(t, editor, "CREATE FUNCTION "+name+"(g int) RETURNS int LANGUAGE plpgsql AS $$ BEGIN IF g > 100 THEN RAISE EXCEPTION 'boom at %', g; END IF; RETURN g; END $$")
+		defer mustRun(t, editor, "DROP FUNCTION "+name+"(int)")
+		last := func(frame map[string]any) map[string]any {
+			statements, _ := frame["statements"].([]any)
+			if len(statements) == 0 {
+				return frame
+			}
+			return statements[len(statements)-1].(map[string]any)
+		}
+		paged := func() {
+			t.Helper()
+			if first := last(mustRun(t, editor, "SELECT "+name+"(g) FROM generate_series(1, 200) g")); first["cursor"] == nil {
+				t.Fatalf("the read was not paged: %#v", first)
+			}
+		}
+		const prefix = "The rest of the previous read failed: "
+
+		mustRun(t, editor, "BEGIN; SAVEPOINT before_read")
+		paged()
+		back := last(mustRun(t, editor, "ROLLBACK TO SAVEPOINT before_read"))
+		if w := fmt.Sprint(back["warning"]); !strings.HasPrefix(w, prefix) || !strings.Contains(w, "boom at 101") {
+			t.Fatalf("ROLLBACK TO after a failed rest = %#v", back)
+		}
+		if frame := mustRun(t, editor, "SELECT 1"); frame["inTransaction"] != true || fmt.Sprint(firstCell(frame)) != "1" {
+			t.Fatalf("ROLLBACK TO did not recover the transaction: %#v", frame)
+		}
+
+		paged()
+		refused := editor.Request(sqldb.QueryRequest{Query: "SELECT 2"})
+		if e := fmt.Sprint(refused["error"]); !strings.HasPrefix(e, prefix) || !strings.Contains(e, "boom at 101") || refused["errorRange"] != nil {
+			t.Fatalf("a statement after a failed rest answered %#v", refused)
+		}
+		mustRun(t, editor, "ROLLBACK")
+
+		mustRun(t, editor, "BEGIN")
+		paged()
+		commit := mustRun(t, editor, "COMMIT")
+		if res := last(commit); res["commandTag"] != "ROLLBACK" || !strings.HasPrefix(fmt.Sprint(res["warning"]), prefix) || commit["inTransaction"] != nil {
+			t.Fatalf("COMMIT after a failed rest = %#v", commit)
+		}
+	})
+
 	t.Run("a write past the row limit is not undone", func(t *testing.T) {
 		editor := openEditor(ctx, t, s)
 		mustRun(t, editor, "CREATE TEMP TABLE lim AS SELECT g FROM generate_series(1, 200) g")
