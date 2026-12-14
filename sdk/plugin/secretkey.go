@@ -34,6 +34,9 @@ func IsSecretKey(name string) bool {
 	if len(words) == 0 {
 		return false
 	}
+	if aboutASecret(words) {
+		return false
+	}
 	joined := strings.Join(words, "")
 	for i, w := range words {
 		switch w {
@@ -48,7 +51,7 @@ func IsSecretKey(name string) bool {
 	}
 	last := words[len(words)-1]
 	switch last {
-	case "pass", "pwd", "pw", "auth", "session":
+	case "pass", "pwd", "pw", "auth", "session", "authorization", "bearer", "jwt", "signature", "sig":
 		return true
 	}
 	for _, phrase := range []string{"password", "passwd", "passphrase", "apikey", "otpseed", "sessionid"} {
@@ -94,7 +97,21 @@ func singular(words []string) []string {
 
 // aboutWords after a secret word name something about the secret, not the
 // secret itself: password_changed_at, token_count, secret_ttl.
-var aboutWords = []string{"count", "counts", "total", "used", "rotated", "rotation", "changed", "updated", "created", "expires", "expiry", "expired", "expiration", "at", "age", "ttl", "length", "len", "policy", "type", "kind", "mode", "enabled", "required", "set", "limit", "max", "min", "name", "names", "ref", "path", "file"}
+var aboutWords = []string{"count", "counts", "total", "used", "rotated", "rotation", "changed", "updated", "created", "expires", "expiry", "expired", "expiration", "at", "age", "ttl", "length", "len", "policy", "type", "kind", "mode", "enabled", "required", "set", "limit", "max", "min", "name", "names", "ref", "path", "file", "consent", "algorithm", "alg", "version", "url", "uri", "endpoint", "hint", "banner", "domain", "samesite", "secure", "httponly"}
+
+// flagWords start a name that says whether something holds a secret, not
+// the secret: has_password, is_token_valid.
+var flagWords = []string{"has", "is", "needs", "requires", "require", "uses", "use", "allow", "allows", "can", "must", "should"}
+
+// aboutASecret reports a name about a secret rather than holding one: it ends
+// in an about word (token_expires_at, password_reset_required,
+// passwd_last_set, cookie_consent) or starts with a flag word (has_password).
+func aboutASecret(words []string) bool {
+	if len(words) < 2 {
+		return false
+	}
+	return slices.Contains(aboutWords, words[len(words)-1]) || slices.Contains(flagWords, words[0])
+}
 
 var tokenKinds = []string{"api", "access", "auth", "refresh", "bearer", "session", "oauth", "id", "personal", "bot", "client", "secret", "service", "registration", "bootstrap"}
 

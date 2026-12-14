@@ -231,18 +231,21 @@ func PodFileUpload(rc *plugin.RequestContext) (any, error) {
 	if err := execfs.CheckUpload(rc.Ctx, s.execFor(ns, pod, container), dir, names, filesystem.Flag(rc.Param("overwrite"))); err != nil {
 		return nil, err
 	}
+	stored := make([]plugin.StoredFile, len(files))
 	for i, file := range files {
 		src, err := file.Open()
 		if err != nil {
 			return nil, apiErr(err)
 		}
-		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, names[i]), src, file.Size)
+		counted := &plugin.CountingReader{Reader: src}
+		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, names[i]), counted, file.Size)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
 		}
+		stored[i] = plugin.StoredFile{Name: names[i], Size: counted.N}
 	}
-	return map[string]bool{"ok": true}, nil
+	return plugin.UploadResult{OK: true, Files: stored}, nil
 }
 
 func PodFileMkdir(rc *plugin.RequestContext) (any, error) {

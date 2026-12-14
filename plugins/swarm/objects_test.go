@@ -63,6 +63,11 @@ func newPayloadDaemon(t *testing.T) (*payloadDaemon, func(map[string]string, str
 				map[string]any{"ID": "sec1", "CreatedAt": "2026-01-02T03:04:05Z", "Spec": map[string]any{"Name": "db_pass", "Labels": map[string]string{stackNamespaceLabel: "shop"}}},
 				map[string]any{"ID": "sec2", "Spec": map[string]any{"Name": "unused"}},
 			})
+		case "/configs":
+			_ = json.NewEncoder(w).Encode([]any{map[string]any{"ID": "cfg1", "Spec": map[string]any{"Name": "nginx_conf", "Data": "c2VydmVyIHt9"}}})
+		case "/configs/create":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ID": "cfg9"})
 		case "/configs/cfg1":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ID": "cfg1", "Spec": map[string]any{"Name": "nginx_conf", "Data": "c2VydmVyIHt9"}})
 		case "/secrets/create":
@@ -128,6 +133,21 @@ func TestSecretsAndConfigsShowTheirServicesButNeverSecretData(t *testing.T) {
 	}
 	if _, err := createSecret(rc(nil, `{"name":"x","data":""}`)); err == nil {
 		t.Fatal("creating a secret without data should fail")
+	}
+
+	res, err = listConfigs(rc(nil, ""))
+	if err != nil {
+		t.Fatalf("list configs: %v", err)
+	}
+	if rows := res.(plugin.Page[dockerengine.Row]).Items; len(rows) != 1 || rows[0]["name"] != "nginx_conf" || rows[0]["usedBy"] != "web" {
+		t.Fatalf("config rows = %+v, want nginx_conf used by web", rows)
+	}
+	created, err := createConfig(rc(nil, `{"name":"site","data":"x"}`))
+	if err != nil {
+		t.Fatalf("create config: %v", err)
+	}
+	if created.(map[string]any)["id"] != "cfg9" || d.bodies["/configs/create"]["Name"] != "site" {
+		t.Fatalf("config create = %+v, body %+v", created, d.bodies["/configs/create"])
 	}
 }
 

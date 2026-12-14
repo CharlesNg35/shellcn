@@ -146,25 +146,25 @@ test("a changed SSH host key is a server identity warning with a deliberate trus
 test("the shortcut sheet scrolls from the keyboard and passes axe", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Short enough that the sheet always overflows, so the scroll steps run.
+  await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto("/");
   await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
   await page.keyboard.press("Shift+?");
   const region = page.getByRole("region", { name: "Shortcut list" });
   await expect(region).toBeVisible();
-  const overflows = await region.evaluate(
-    (el) => el.scrollHeight > el.clientHeight,
+  expect(await region.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
   );
-  if (overflows) {
-    await region.focus();
-    await page.keyboard.press("End");
-    await expect
-      .poll(() => region.evaluate((el) => el.scrollTop))
-      .toBeGreaterThan(0);
-    await expect(region.locator("dt").last()).toBeInViewport();
-    await page.keyboard.press("Home");
-    await expect(region.getByText("Open a column header's menu")).toBeVisible();
-  }
+  await region.focus();
+  await page.keyboard.press("End");
+  await expect
+    .poll(() => region.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(region.locator("dt").last()).toBeInViewport();
+  await page.keyboard.press("Home");
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(region.getByText("Open a column header's menu")).toBeVisible();
   for (const dark of [false, true]) {
     await page.evaluate(
       (d) => document.documentElement.classList.toggle("dark", d),

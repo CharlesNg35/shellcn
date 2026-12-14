@@ -9,12 +9,13 @@ import { ApiError, reportApiError } from "./api/client";
 import { useDesktopViewport } from "./test/viewport";
 import App from "./App.vue";
 import { chunkError } from "./lib/chunkErrors";
-import { scopeStorageKey } from "./stores/scope";
+import { scopeStorageKey, useScopeStore } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
+const removeToast = vi.hoisted(() => vi.fn());
 
 vi.mock("primevue/usetoast", () => ({
-  useToast: () => ({ add: addToast }),
+  useToast: () => ({ add: addToast, remove: removeToast }),
 }));
 
 const connections = [
@@ -276,6 +277,43 @@ describe("App shell", () => {
     reportApiError(new ApiError(0, message));
     await flushPromises();
     expect(addToast).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows each refusal of a burst once, keeps a different one, and clears them when the scope changes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    addToast.mockClear();
+    removeToast.mockClear();
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "op", roles: ["viewer"] };
+    auth.ready = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    for (const kind of ["pods", "namespaces", "pods", "namespaces"]) {
+      reportApiError(new ApiError(403, `${kind} is forbidden`));
+    }
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(2);
+    expect(addToast.mock.calls.map(([m]) => m.detail)).toEqual([
+      "pods is forbidden",
+      "namespaces is forbidden",
+    ]);
+
+    const scope = useScopeStore();
+    scope.configure("a", [{ param: "context" }]);
+    scope.set("a", "context", "prod");
+    await flushPromises();
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[0]![0]);
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[1]![0]);
+
+    reportApiError(new ApiError(403, "pods is forbidden"));
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(3);
   });
 
   it("forgets saved scope filters when the session expires", async () => {

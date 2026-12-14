@@ -489,6 +489,8 @@ var dangerousCommands = map[string]bool{
 // included (EVAL can write, only EVAL_RO is flagged), counts as a write:
 // unknown means refused, not allowed. CONFIG GET replies have their secret
 // parameters redacted.
+//
+//nolint:dupl // a lookup table, alike in shape only to the tests' case tables
 var inspectionCommands = map[string]bool{
 	"PING": true, "ECHO": true, "INFO": true, "TIME": true, "LASTSAVE": true, "ROLE": true,
 	"COMMAND": true, "CONFIG GET": true,

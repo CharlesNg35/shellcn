@@ -42,6 +42,7 @@ export const live = {
   root,
   stateDir,
   serverPort: port("LIVE_SERVER_PORT", 81),
+  metricsPort: port("LIVE_METRICS_PORT", 83),
   composeProject: `shellcn-live-${slot}`,
   admin: {
     username: value("SHELLCN_BOOTSTRAP_ADMIN_USERNAME", "admin"),

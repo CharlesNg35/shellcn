@@ -43,6 +43,14 @@ type Session struct {
 	transport plugin.Transport
 	net       plugin.NetTransport
 
+	// kubeconfig and contextName are the connection's (direct transport);
+	// contexts lists the kubeconfig's other contexts only when switching is on.
+	// A child session serves one switched-to context; parent is its root.
+	kubeconfig  string
+	contextName string
+	contexts    []string
+	parent      *Session
+
 	// newExecutor overrides exec executor construction in tests; nil in production.
 	newExecutor func(ns, pod string, opts *corev1.PodExecOptions, spdyOnly bool) (remotecommand.Executor, error)
 
@@ -53,6 +61,7 @@ type Session struct {
 	pfTransports map[string]*http.Transport // lazy; pools port-forward tunnels per pod port
 	hub          *watchHub                  // lazy; multiplexes resource watches
 	usage        usageCache                 // short-lived metrics-server pod usage
+	children     map[string]*Session        // lazy; one per switched-to context
 }
 
 // liveHub returns the per-session watch multiplexer, started on first use.
@@ -72,48 +81,67 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	if err != nil {
 		return nil, err
 	}
-	restCfg.QPS = 50
-	restCfg.Burst = 100
-	restCfg.UserAgent = plugin.DefaultClientName
-
-	clientset, err := kubeclient.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("%w: kubernetes client: %w", plugin.ErrUnavailable, err)
-	}
-	dyn, err := dynamic.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("%w: dynamic client: %w", plugin.ErrUnavailable, err)
-	}
-	discoClient, err := discovery.NewDiscoveryClientForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("%w: discovery client: %w", plugin.ErrUnavailable, err)
-	}
-	cached := memory.NewMemCacheClient(discoClient)
-	metricsClient, err := metricsclient.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("%w: metrics client: %w", plugin.ErrUnavailable, err)
-	}
-
 	s := &Session{
-		rest:       restCfg,
-		clientset:  clientset,
-		dyn:        dyn,
-		disco:      cached,
-		mapper:     restmapper.NewDeferredDiscoveryRESTMapper(cached),
-		metrics:    metricsClient,
 		connID:     cfg.ConnectionID,
 		defaultNS:  strings.TrimSpace(cfg.String("namespace")),
 		metricsSrc: metricsSourceOrDefault(cfg.String("metrics_source")),
 		promURL:    strings.TrimSpace(cfg.String("prometheus_url")),
 		transport:  cfg.Transport,
 		net:        cfg.Net,
-		stopCh:     make(chan struct{}),
+	}
+	if cfg.Transport != plugin.TransportAgent {
+		s.kubeconfig = strings.TrimSpace(cfg.String("kubeconfig"))
+		contexts, current, err := kubeconfigContexts(s.kubeconfig, strings.TrimSpace(cfg.String("context")))
+		if err != nil {
+			return nil, err
+		}
+		s.contextName = current
+		if cfg.Bool("context_switching") {
+			s.contexts = contexts
+		}
+	}
+	if err := s.wireClients(restCfg); err != nil {
+		return nil, err
 	}
 	if err := s.HealthCheck(ctx); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// wireClients builds the typed, dynamic, discovery, RESTMapper and metrics
+// clients over restCfg; none of them contacts the cluster yet.
+func (s *Session) wireClients(restCfg *rest.Config) error {
+	restCfg.QPS = 50
+	restCfg.Burst = 100
+	restCfg.UserAgent = plugin.DefaultClientName
+
+	clientset, err := kubeclient.NewForConfig(restCfg)
+	if err != nil {
+		return fmt.Errorf("%w: kubernetes client: %w", plugin.ErrUnavailable, err)
+	}
+	dyn, err := dynamic.NewForConfig(restCfg)
+	if err != nil {
+		return fmt.Errorf("%w: dynamic client: %w", plugin.ErrUnavailable, err)
+	}
+	discoClient, err := discovery.NewDiscoveryClientForConfig(restCfg)
+	if err != nil {
+		return fmt.Errorf("%w: discovery client: %w", plugin.ErrUnavailable, err)
+	}
+	cached := memory.NewMemCacheClient(discoClient)
+	metricsClient, err := metricsclient.NewForConfig(restCfg)
+	if err != nil {
+		return fmt.Errorf("%w: metrics client: %w", plugin.ErrUnavailable, err)
+	}
+	s.rest = restCfg
+	s.clientset = clientset
+	s.dyn = dyn
+	s.disco = cached
+	s.mapper = restmapper.NewDeferredDiscoveryRESTMapper(cached)
+	s.metrics = metricsClient
+	s.stopCh = make(chan struct{})
+	return nil
 }
 
 func metricsSourceOrDefault(v string) string {
@@ -154,10 +182,15 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	return nil
 }
 
-// Close stops lazily-started machinery (watches, the upgrade bridge).
+// Close stops lazily-started machinery (watches, the upgrade bridge) and the
+// sessions of switched-to contexts.
 func (s *Session) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, child := range s.children {
+		_ = child.Close()
+	}
+	s.children = nil
 	if !s.stopped {
 		s.stopped = true
 		close(s.stopCh)

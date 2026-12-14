@@ -1,0 +1,4 @@
+project: gateway
+kind: Security
+body: 'index.html has no inline scripts: the theme bootstrap and the boot guard load from /boot-theme.js and /boot-guard.js, so a Content-Security-Policy can drop unsafe-inline.'
+time: 2026-12-14T02:01:00.000000000Z

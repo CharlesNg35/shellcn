@@ -211,7 +211,7 @@ func rolloutHistoryTab(kindName string) plugin.Panel {
 
 func rollbackAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.rollout.rollback", Label: "Roll back to this revision", Icon: plugin.Lucide("undo-2"),
+		ID: "kubernetes.rollout.rollback", Label: "Roll back", Icon: plugin.Lucide("undo-2"),
 		RouteID: "kubernetes.rollout.rollback",
 		Params: map[string]string{
 			"kind": "${record.workloadKind}", "namespace": "${record.namespace}",
@@ -235,20 +235,12 @@ func cronJobJobsTab() plugin.Panel {
 }
 
 func clusterMetricsConfig() plugin.MetricsConfig {
-	return plugin.MetricsConfig{
-		Usage: []plugin.MetricUsage{
-			{Key: "cpuPct", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", UsedKey: "cpu", TotalKey: "cpuCapacity", UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, TotalLabel: "of", Unit: "core(s)", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
-			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "mem", TotalKey: "memCapacity", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
-		},
-		Stats: []plugin.MetricStat{
-			{Key: "pods", Label: "Pods"},
-			{Key: "nodes", Label: "Nodes"},
-		},
-		Series: []plugin.MetricSeries{
-			{Key: "cpu", Label: "CPU cores"},
-			{Key: "mem", Label: "Memory", Unit: "bytes"},
-		},
+	cfg := nodeMetricsConfig()
+	cfg.Stats = []plugin.MetricStat{
+		{Key: "pods", Label: "Pods"},
+		{Key: "nodes", Label: "Nodes"},
 	}
+	return cfg
 }
 
 func nodeMetricsConfig() plugin.MetricsConfig {

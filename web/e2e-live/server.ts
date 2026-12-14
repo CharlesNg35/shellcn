@@ -55,13 +55,21 @@ export function parseMetrics(text: string): Record<string, number> {
 export async function probeServer(): Promise<ServerProbe> {
   const pid = serverPid();
   const status = procStatus(pid);
-  const res = await fetch(`http://127.0.0.1:${live.serverPort}/metrics`);
+  const metrics = await serverMetrics();
   return {
     pid,
     rssBytes: kib(status.VmRSS) * 1024,
     peakRssBytes: kib(status.VmHWM) * 1024,
     threads: Number(status.Threads ?? 0),
     openFds: openFds(pid),
-    metrics: parseMetrics(await res.text()),
+    metrics,
   };
+}
+
+// The metrics listener is loopback-only; the main listener refuses scrapes
+// without the scrape token.
+export async function serverMetrics(): Promise<Record<string, number>> {
+  const res = await fetch(`http://127.0.0.1:${live.metricsPort}/metrics`);
+  if (!res.ok) throw new Error(`metrics listener answered ${res.status}`);
+  return parseMetrics(await res.text());
 }

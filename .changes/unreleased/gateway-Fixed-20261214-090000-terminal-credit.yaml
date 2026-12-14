@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A terminal stream on the binary subprotocol is held to the browser''s rendering pace with output credit, the same as a text terminal; StreamTerminal documents that the stream must keep reading its client for credit to return.'
+time: 2026-12-14T09:00:00.000000000Z

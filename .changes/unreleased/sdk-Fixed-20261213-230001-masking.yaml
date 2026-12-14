@@ -1,0 +1,4 @@
+project: sdk
+kind: Fixed
+body: '**Secret names read closer to intent.** `IsSecretKey` masks `authorization`, `bearer`, `jwt`, `signature` and `sig` names, and leaves names about a secret readable (`token_expires_at`, `password_reset_required`, `passwd_last_set`, `cookie_consent`, `has_password`, `is_secret`).'
+time: '2026-12-13T23:00:01.000000000Z'

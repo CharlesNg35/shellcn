@@ -42,6 +42,22 @@ func kubeconfigRESTConfig(raw, contextName string) (*rest.Config, error) {
 	return restCfg, nil
 }
 
+// kubeconfigContexts lists a kubeconfig's context names, sorted, and the one
+// contextName (or, blank, its current-context) resolves to.
+func kubeconfigContexts(raw, contextName string) ([]string, string, error) {
+	apiCfg, err := clientcmd.Load([]byte(raw))
+	if err != nil {
+		return nil, "", kubeconfigParseError(err)
+	}
+	if err := checkKubeconfig(apiCfg); err != nil {
+		return nil, "", err
+	}
+	if contextName == "" {
+		contextName = apiCfg.CurrentContext
+	}
+	return slices.Sorted(maps.Keys(apiCfg.Contexts)), contextName, nil
+}
+
 var (
 	kubeconfigDuplicate = regexp.MustCompile(`duplicate name "([^"]{0,128})"`)
 	kubeconfigYAMLLine  = regexp.MustCompile(`line (\d+)`)

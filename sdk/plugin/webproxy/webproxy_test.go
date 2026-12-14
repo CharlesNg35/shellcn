@@ -856,7 +856,8 @@ func TestServeWorkerScope(t *testing.T) {
 func TestServeBelievesForwardedHeadersOnlyFromTrustedPeers(t *testing.T) {
 	for peer, want := range map[string]struct{ forwarded, proto string }{
 		"192.0.2.10:51234": {`for="192.0.2.10"`, "http"},
-		"10.1.2.3:51234":   {`for="198.51.100.7"`, "https"},
+		"127.0.0.1:51234":  {`for="198.51.100.7"`, "https"},
+		"10.1.2.3:51234":   {`for="10.1.2.3"`, "http"},
 		"broker":           {`for="198.51.100.7"`, "https"},
 	} {
 		seen := make(chan http.Header, 1)

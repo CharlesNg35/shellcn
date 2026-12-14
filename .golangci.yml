@@ -22,7 +22,7 @@ linters:
       asserts: true
       comparison: true
     dupl:
-      threshold: 150
+      threshold: 100
     depguard:
       rules:
         # Plugins are the reference for out-of-tree plugins, which live in their
@@ -49,7 +49,7 @@ linters:
       # Existing clones, kept out of the gate until they are deduplicated.
       - linters:
           - dupl
-        path: plugins/proxmox/proxmox\.go
+        path: plugins/kubernetes/proxy_http\.go
 
 formatters:
   enable:

@@ -56,7 +56,6 @@ async function expandDatabase(page: Page, schema?: string): Promise<void> {
 
 test("closing every live SQL tab returns browser and server to baseline", async ({
   page,
-  request,
 }) => {
   test.setTimeout(420_000);
   await page.addInitScript(() =>
@@ -74,7 +73,7 @@ test("closing every live SQL tab returns browser and server to baseline", async 
 
   const baseline = {
     browser: sockets.live(),
-    server: await serverStats(request),
+    server: await serverStats(),
     heap: await heapUsedAfterGC(page),
   };
 
@@ -91,7 +90,7 @@ test("closing every live SQL tab returns browser and server to baseline", async 
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser + opened);
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws + opened);
   for (const name of [pgA, pgB, my]) {
     await openWorkspace(page, name);
@@ -101,10 +100,10 @@ test("closing every live SQL tab returns browser and server to baseline", async 
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser);
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws);
   await expect
-    .poll(async () => (await serverStats(request)).goroutines, {
+    .poll(async () => (await serverStats()).goroutines, {
       timeout: 30_000,
     })
     .toBeLessThanOrEqual(baseline.server.goroutines + 10);

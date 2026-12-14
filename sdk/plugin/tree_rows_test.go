@@ -3,6 +3,8 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -109,5 +111,64 @@ func TestTableTreeProjectsItsParentParam(t *testing.T) {
 	b, err := json.Marshal(TableTree{IDKey: "pid"})
 	if err != nil || !strings.Contains(string(b), `"parentParam":"parent"`) {
 		t.Fatalf("json = %s, %v", b, err)
+	}
+}
+
+// slowTreeRoot walks one id's parent chain; treeRoots must agree with it.
+func slowTreeRoot(id string, parentOf map[string]string) bool {
+	seen := map[string]bool{id: true}
+	for cur := id; ; {
+		p, ok := parentOf[cur]
+		if !ok || p == "" {
+			return cur == id
+		}
+		if _, known := parentOf[p]; !known {
+			return cur == id
+		}
+		if p == id {
+			return true
+		}
+		if seen[p] {
+			return false
+		}
+		seen[p] = true
+		cur = p
+	}
+}
+
+func TestTreeRootsMatchesAWalkPerID(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for trial := range 300 {
+		n := 1 + rng.IntN(30)
+		parentOf := make(map[string]string, n)
+		for i := range n {
+			switch k := rng.IntN(n + 3); k {
+			case n:
+				parentOf[strconv.Itoa(i)] = ""
+			case n + 1:
+				parentOf[strconv.Itoa(i)] = "missing"
+			default:
+				parentOf[strconv.Itoa(i)] = strconv.Itoa(k % n)
+			}
+		}
+		roots := treeRoots(parentOf)
+		for id := range parentOf {
+			if got, want := roots[id], slowTreeRoot(id, parentOf); got != want {
+				t.Fatalf("trial %d: %v: root(%s) = %v, want %v", trial, parentOf, id, got, want)
+			}
+		}
+	}
+}
+
+func TestTreeRootsDeepChainIsLinear(t *testing.T) {
+	const n = 200_000
+	parentOf := make(map[string]string, n)
+	parentOf["0"] = ""
+	for i := 1; i < n; i++ {
+		parentOf[strconv.Itoa(i)] = strconv.Itoa(i - 1)
+	}
+	roots := treeRoots(parentOf)
+	if len(roots) != 1 || !roots["0"] {
+		t.Fatalf("roots = %d, want only 0", len(roots))
 	}
 }

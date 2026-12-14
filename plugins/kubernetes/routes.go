@@ -1,6 +1,10 @@
 package kubernetes
 
-import "github.com/charlesng35/shellcn/sdk/plugin"
+import (
+	"strings"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
 
 const (
 	permRead         = "kubernetes.resources.read"
@@ -82,8 +86,13 @@ func baseRoutes() []plugin.Route {
 		{ID: "kubernetes.workload.pods", Method: plugin.MethodGet, Path: "/resources/{kind}/pods", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.workload.pods", Handle: WorkloadPods},
 
 		{ID: "kubernetes.tree.helm", Method: plugin.MethodGet, Path: "/tree/helm", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.tree.helm", Handle: TreeHelm},
+		{ID: "kubernetes.contexts.list", Method: plugin.MethodGet, Path: "/contexts", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.contexts.list", Handle: ListContexts},
 		{ID: "kubernetes.helm.releases", Method: plugin.MethodGet, Path: "/helm/releases", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.releases", Handle: HelmReleases},
 		{ID: "kubernetes.helm.release", Method: plugin.MethodGet, Path: "/helm/release", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.release", Handle: HelmRelease},
+		{ID: "kubernetes.helm.history", Method: plugin.MethodGet, Path: "/helm/history", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.history", Handle: HelmHistory},
+		{ID: "kubernetes.helm.values", Method: plugin.MethodGet, Path: "/helm/values", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.values", Handle: HelmValues},
+		{ID: "kubernetes.helm.values.reveal", Method: plugin.MethodGet, Path: "/helm/values/reveal", Permission: permRevealSecrets, Risk: plugin.RiskPrivileged, RevealsSecret: true, AuditEvent: "kubernetes.helm.values.reveal", Handle: HelmValuesReveal},
+		{ID: "kubernetes.helm.rollback", Method: plugin.MethodPost, Path: "/helm/rollback", Permission: permWrite, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("name"), AuditEvent: "kubernetes.helm.rollback", Handle: HelmRollback},
 
 		{ID: "kubernetes.service.open", Method: plugin.MethodGet, Path: "/services/open", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.service.open", Input: openPortSchema("kubernetes.service.open.ports"), Handle: ServiceProxyURL},
 		{ID: "kubernetes.service.open.ports", Method: plugin.MethodGet, Path: "/services/open/ports", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.service.open.ports", Handle: ServiceOpenPorts},
@@ -92,7 +101,14 @@ func baseRoutes() []plugin.Route {
 	}
 }
 
-func sess(rc *plugin.RequestContext) (*Session, error) { return Unwrap(rc.Session) }
+// sess resolves the session for the request's context scope.
+func sess(rc *plugin.RequestContext) (*Session, error) {
+	s, err := Unwrap(rc.Session)
+	if err != nil {
+		return nil, err
+	}
+	return s.forContext(strings.TrimSpace(rc.Param(contextParam)))
+}
 
 func applySchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{

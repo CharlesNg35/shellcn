@@ -196,7 +196,7 @@ func TestInvokeRouteCriticalNeedsTheApprovedConfirmation(t *testing.T) {
 // confirmation, so no ticket is minted for a critical route.
 func TestNoDownloadTicketForACriticalRoute(t *testing.T) {
 	h := newHarness(t)
-	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.drop","params":{"name":"orders"}}`))
+	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.dump","params":{"name":"orders"}}`))
 	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "cannot carry its typed confirmation") {
 		t.Fatalf("status %d body %s", resp.Status, resp.Body)
 	}

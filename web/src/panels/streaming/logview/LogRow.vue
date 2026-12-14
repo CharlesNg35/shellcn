@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import Button from "primevue/button";
 import { ansiSegments, type AnsiSegment } from "./ansi";
+import { matchMark } from "@/primevue/preset";
 import { highlight } from "./logMatcher";
 import type { LogLine } from "./logLine";
 import { looksLikeJson } from "./logJson";
@@ -109,8 +110,7 @@ function segmentClass(segment: AnsiSegment): string[] {
       ><template v-for="(segment, i) in segments" :key="i"
         ><mark
           v-if="'match' in segment && segment.match"
-          class="rounded-sm bg-yellow-300/80 text-inherit dark:bg-yellow-500/40"
-          :class="segmentClass(segment)"
+          :class="[matchMark, segmentClass(segment)]"
           :style="segmentStyle(segment)"
           >{{ segment.text }}</mark
         ><span

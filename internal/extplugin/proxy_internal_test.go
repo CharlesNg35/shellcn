@@ -351,8 +351,9 @@ func TestServeOverConnSetsForwardedHeadersFromTrustedPeersOnly(t *testing.T) {
 	for name, tc := range map[string]struct {
 		peer, wantFor, wantHost, wantProto string
 	}{
-		"internet peer": {"203.0.113.5:4000", "203.0.113.5", "gw.example", "http"},
-		"reverse proxy": {"10.0.0.2:4000", "198.51.100.7", "public.example", "https"},
+		"internet peer":                    {"203.0.113.5:4000", "203.0.113.5", "gw.example", "http"},
+		"reverse proxy":                    {"127.0.0.1:4000", "198.51.100.7", "public.example", "https"},
+		"LAN peer, not a proxy by default": {"10.0.0.2:4000", "10.0.0.2", "gw.example", "http"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			seen := make(chan *http.Request, 1)

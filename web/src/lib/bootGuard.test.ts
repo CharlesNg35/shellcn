@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RELOAD_GUARD_MS, RELOAD_KEY } from "./chunkErrors";
 import html from "../../index.html?raw";
-
-const guardSource = /<script data-boot-guard>([\s\S]*?)<\/script>/.exec(
-  html,
-)![1];
+import guardSource from "../../public/boot-guard.js?raw";
+import themeSource from "../../public/boot-theme.js?raw";
 const splashMarkup = /<div id="app">([\s\S]*?)<\/div>\s*<!-- Boot guard/.exec(
   html,
 )![1];
@@ -144,5 +142,34 @@ describe("boot guard", () => {
     failEntryScript();
     vi.advanceTimersByTime(30_000);
     expect(w.location.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("boot scripts", () => {
+  it("are files, so a Content-Security-Policy needs no unsafe-inline", () => {
+    const scripts = [
+      ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
+    ];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [, attrs, body] of scripts) {
+      expect(attrs).toMatch(/\bsrc="/);
+      expect(body.trim()).toBe("");
+    }
+  });
+
+  it("loads the guard as a classic script ahead of the entry module", () => {
+    const guard = html.indexOf('<script src="/boot-guard.js">');
+    const entry = html.indexOf('<script type="module"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(entry);
+  });
+
+  it("applies a stored dark theme before the app runs", () => {
+    document.documentElement.classList.remove("dark");
+    localStorage.setItem("shellcn.theme", "dark");
+    new Function(themeSource)();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    localStorage.removeItem("shellcn.theme");
+    document.documentElement.classList.remove("dark");
   });
 });

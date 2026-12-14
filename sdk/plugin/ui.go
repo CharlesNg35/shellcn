@@ -77,6 +77,10 @@ func (LogStreamConfig) panelConfig()     {}
 type StreamKind string
 
 const (
+	// StreamTerminal output is held to what the browser has rendered, credited
+	// by acks it sends in-band, so a terminal stream reads its client
+	// continuously (TerminalBridge does); output waits briefly whenever no read
+	// is outstanding.
 	StreamTerminal StreamKind = "terminal"
 	// StreamLogs carries newline-terminated lines, written with WriteLogLine
 	// so the viewer finds each line's source and timestamp. The core guards the
@@ -407,6 +411,8 @@ type FileBrowserRoutes struct {
 const MaxUploadBytes int64 = 128 << 20
 
 // FileUploadConfig configures browser-to-backend uploads for a file browser.
+// Its route should answer an UploadResult, so a caller learns the stored
+// names without listing the folder.
 type FileUploadConfig struct {
 	RouteID   string `json:"routeId,omitempty"`
 	FieldName string `json:"fieldName,omitempty"`
@@ -414,7 +420,7 @@ type FileUploadConfig struct {
 	MaxBytes  int64  `json:"maxBytes,omitempty"`
 	// KeepBoth says the route accepts keep_both=1: a file whose name is taken
 	// is written under the first free "name (n).ext" in one upload, and the
-	// answer lists the names used ({names: [...]}). Empty means unsupported.
+	// answer's UploadResult names it. Empty means unsupported.
 	KeepBoth KeepBothMode `json:"keepBoth,omitempty"`
 }
 
@@ -1321,6 +1327,10 @@ type ScopeFilter struct {
 	LabelField    string         `json:"labelField,omitempty"`
 	AllLabel      string         `json:"allLabel,omitempty"`
 	DefaultValue  string         `json:"defaultValue,omitempty"`
+	// HideWithoutChoice hides the filter while its loaded options offer
+	// nothing beyond AllLabel's entry, and drops a remembered value they no
+	// longer list.
+	HideWithoutChoice bool `json:"hideWithoutChoice,omitempty"`
 }
 
 type FilterOption struct {

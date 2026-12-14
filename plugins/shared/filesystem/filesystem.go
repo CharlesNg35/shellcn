@@ -530,20 +530,20 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	stored := make([]plugin.StoredFile, len(files))
 	for i, file := range files {
+		var size int64
 		err := putFile(rc.Ctx, fs, joinRemote(dir, names[i]), existing[i], func(p string, fresh bool) error {
-			src, err := file.Open()
-			if err != nil {
-				return err
-			}
-			defer func() { _ = src.Close() }()
-			return writeTo(rc.Ctx, fs, p, src, fresh)
+			var err error
+			size, err = writeUpload(rc.Ctx, fs, p, file, fresh)
+			return err
 		})
 		if err != nil {
 			return nil, partial("uploaded", i, len(files), "", false, mapClientError(fs, err))
 		}
+		stored[i] = plugin.StoredFile{Name: names[i], Size: size}
 	}
-	return withKeepBoth(fs, map[string]any{"ok": true}), nil
+	return withKeepBoth(fs, plugin.UploadResult{OK: true, Files: stored}), nil
 }
 
 type writeRequest struct {

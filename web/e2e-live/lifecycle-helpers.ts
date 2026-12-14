@@ -1,8 +1,8 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "./docker";
 import { expect, selectConnection } from "./fixtures";
 import { measureHeap } from "./heap";
-import { parseMetrics } from "./server";
+import { serverMetrics } from "./server";
 
 export interface SocketTracker {
   live(): number;
@@ -31,10 +31,8 @@ export interface ServerStats {
   goroutines: number;
 }
 
-export async function serverStats(
-  request: APIRequestContext,
-): Promise<ServerStats> {
-  const metrics = parseMetrics(await (await request.get("/metrics")).text());
+export async function serverStats(): Promise<ServerStats> {
+  const metrics = await serverMetrics();
   return {
     ws: metrics.shellcn_ws_connections ?? Number.NaN,
     goroutines: metrics.go_goroutines ?? Number.NaN,

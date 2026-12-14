@@ -1,0 +1,4 @@
+project: gateway
+kind: Upgrade
+body: '**Only a proxy on this host is trusted by default.** `server.trusted_proxies` used to default to loopback plus every private and link-local network, so any LAN or docker-bridge client could set the address it was logged and rate limited under. The default is now loopback only. **If your reverse proxy runs in another container or on another machine, list it**, e.g. `trusted_proxies: ["172.18.0.0/16"]`; otherwise ShellCN treats requests as plain HTTP from the proxy (cookies lose `Secure`, links use `http://`) and every user shares the proxy''s address.'
+time: 2026-12-13T22:25:46.000000000Z

@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'A file list that takes more than two seconds to load says it is still waiting for the server; large folders scroll without re-rendering unchanged rows; and the key-value key pane keeps its toolbar on one line (Refresh is an icon button named "Refresh keys").'
+time: 2026-12-14T00:08:39.000000000Z

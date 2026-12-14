@@ -487,6 +487,10 @@ function messageRoot(options: SeverityOptions): string {
 const paginatorButton =
   "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 text-sm text-surface-600 transition-colors hover:bg-surface-100 disabled:pointer-events-none disabled:opacity-40 data-[p-active=true]:bg-primary-600 data-[p-active=true]:font-medium data-[p-active=true]:text-white data-[p-active=true]:hover:bg-primary-700 dark:text-surface-300 dark:hover:bg-surface-800 dark:data-[p-active=true]:bg-primary-500 dark:data-[p-active=true]:text-white dark:data-[p-active=true]:hover:bg-primary-400";
 // The bar under a grid: its paginator, or what stands in for one.
+// A search or filter match marked inside text (logs, grid cells).
+export const matchMark =
+  "rounded-sm bg-yellow-300/80 text-inherit dark:bg-yellow-500/40";
+
 export const gridFooterClass =
   "flex flex-wrap items-center justify-end gap-2 border-t border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950";
 const paginator = {
@@ -936,7 +940,7 @@ export const primeVuePassthrough = {
   },
 
   drawer: {
-    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30 backdrop-blur-[1px]",
+    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30",
     root: drawerRoot(),
     header:
       "flex shrink-0 items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800",
@@ -1014,14 +1018,9 @@ export const primeVuePassthrough = {
     toggleIcon: "h-3 w-3",
     contentContainer: "min-w-0",
     content: "flex min-w-0 flex-col gap-4 pt-3",
-    transition: {
-      enterFromClass: "opacity-0",
-      enterActiveClass:
-        "transition-opacity duration-150 ease-out motion-reduce:transition-none",
-      leaveActiveClass:
-        "transition-opacity duration-100 ease-in motion-reduce:transition-none",
-      leaveToClass: "opacity-0",
-    },
+    // Folding hides the fields at once: a fade-out would leave them
+    // focusable while Tab moves on.
+    transition: { css: false },
   },
 
   toolbar: {
@@ -1035,6 +1034,13 @@ export const primeVuePassthrough = {
     root: "my-3 flex items-center border-0 text-xs font-medium text-muted-color before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
     content:
       "mx-3 inline-flex shrink-0 items-center gap-1 bg-surface-0 px-1 dark:bg-surface-950",
+  },
+
+  knob: {
+    root: "inline-flex",
+    range: "fill-none",
+    value: "fill-none",
+    text: "text-[1.3rem] font-semibold",
   },
 
   skeleton: {

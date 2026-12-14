@@ -104,6 +104,10 @@ type Deps struct {
 	// enrollment and closes itself once revoked (default 30 s). It covers the
 	// tunnels other gateways hold, which a local rotation cannot reach.
 	AgentRevocationCheck time.Duration
+	// MetricsToken admits /metrics scrapes on the main listener that bear it;
+	// without it the main listener refuses every scrape, and only the
+	// dedicated metrics listener (MetricsHandler) serves them.
+	MetricsToken string
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth
@@ -122,6 +126,7 @@ type Server struct {
 	router       chi.Router
 	proxyRouter  chi.Router
 	loginLimiter *rateLimiter
+	loginLockout *loginLockout
 	probeLimiter *rateLimiter
 	testLimiter  *rateLimiter
 	chat         *ai.Service
@@ -159,7 +164,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs(), transfers: newTransferJobs()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), loginLockout: newLoginLockout(time.Now), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs(), transfers: newTransferJobs()}
 
 	s.proxyAudit = newProxyAudit(proxyAuditWindow, func(ctx context.Context, res resolved, params map[string]string) {
 		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
@@ -202,14 +207,14 @@ func (s *Server) routes() chi.Router {
 		r.Use(s.accessLog)
 	}
 
-	// Observability endpoints are unauthenticated.
+	// Health is public; metrics on this listener need the scrape token.
 	if s.deps.Health != nil {
 		r.Get("/healthz", s.deps.Health.Handler())
 	} else {
 		r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	}
 	if s.deps.Metrics != nil {
-		r.Handle("/metrics", s.deps.Metrics.Handler())
+		r.With(s.requireMetricsToken).Handle("/metrics", s.deps.Metrics.Handler())
 	}
 
 	r.Route("/api", func(api chi.Router) {
@@ -385,6 +390,7 @@ func (s *Server) routes() chi.Router {
 					ar.Post("/admin/users/{id}/activate", s.handleAdminActivateUser)
 					ar.Post("/admin/users/{id}/deactivate", s.handleAdminDeactivateUser)
 					ar.Post("/admin/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
+					ar.Post("/admin/users/{id}/unlock-login", s.handleAdminUnlockLogin)
 					ar.Get("/admin/users/{id}/audit", s.handleAdminUserAudit)
 					ar.Get("/admin/users/{id}/connections", s.handleAdminUserConnections)
 					if s.deps.Invitations != nil {

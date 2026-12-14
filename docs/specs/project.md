@@ -255,7 +255,14 @@ Design points the code must honor:
   `p.<Param>`; multiselect joins with the framework `ScopeSeparator` constant and
   the handler splits with `rc.ParamList`. Changing a selector re-fetches lists and
   re-attaches watches without collapsing the tree or remounting an identified
-  detail. Plugin-agnostic: the core treats the value as opaque.
+  detail. Plugin-agnostic: the core treats the value as opaque. A filter's
+  sourced options are read under the other scope params, so changing one reloads
+  the others' options. `HideWithoutChoice` hides a filter whose options offer
+  nothing beyond its `AllLabel` entry and drops a remembered value the complete
+  list no longer offers. Kubernetes uses it for the kubeconfig context picker:
+  a `context` param selects a lazily built per-context child of the session,
+  offered only when the connection enables context switching, and a proxy URL
+  for a switched context carries a `/context/{name}/` segment.
 - **`EnabledWhen`** reuses the structured `Condition` (§6.1) against the active
   **row fields**; when false the action renders **disabled, not hidden** (a
   stopped container still shows a greyed `Stop`). Absent → always enabled.
@@ -1372,14 +1379,36 @@ OIDC interface is present from day one.
 
 **Behind a reverse proxy.** `Forwarded` and `X-Forwarded-For/Host/Proto` are
 believed only from `server.trusted_proxies` (addresses or CIDRs). The default is
-loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local
-networks. That means **any client on those networks is trusted**: it can claim
-another client IP (dodging the per-IP login limit and skewing audit addresses) or
-another host. Narrow the list to your proxy, e.g. `["127.0.0.1/32"]`, when users
-reach ShellCN directly over a LAN, or set `["none"]` to believe no forwarded
-headers at all. Add your proxy's network when it connects from
-a public or CGNAT address (Cloudflare, cloud load balancers, Tailscale
-`100.64.0.0/10`), or ShellCN will see plain HTTP: the session cookie loses
+**loopback only**: a trusted peer can claim any client IP and host, so trusting
+private networks would let any LAN or container-bridge client dodge the per-IP
+login limit and skew audit addresses. List your proxy explicitly when it runs
+anywhere but this host (another container, a LAN load balancer, Cloudflare,
+Tailscale `100.64.0.0/10`), or set `["none"]` to believe no forwarded headers at
+all. The client address is read from the one header `server.client_ip_header`
+names (`x-forwarded-for` by default, `forwarded` for HAProxy, `x-real-ip` for an
+nginx that only sets that), walking its chain from the right past trusted
+proxies to the first untrusted hop; a chain of only trusted hops gives the
+deepest one, the LAN client. Other forwarding headers are ignored, because a
+proxy only rewrites the header it is configured for and passes the rest from
+the client. Besides the per-address login limit, failed passwords are limited
+per account (10 in 15 minutes, then a lockout from 30 s doubling to 15 min,
+reset only after 15 quiet minutes past the last lock), so a trust list that is
+too wide never leaves password guessing unlimited. Every login spends the budget
+of its folded spelling (accents, width, case, invisible characters and outer
+spaces folded away), whether or not the account exists, so locking one
+spelling and trying another reveals nothing; a name the store resolves also
+spends the account's own budget, so collation variants the fold keeps apart
+(MySQL's ai_ci) still share one. A login is refused when either budget is
+locked, and success or an admin unlock clears both. Lockouts are audited and an admin can lift
+one from the Users page. The state is in memory and per instance: a restart
+clears it (the recovery when every admin is locked out; a lock also expires by
+itself within 15 minutes). Behind a load balancer with N instances, both this
+lockout and the per-address login limit are per instance, so an attacker who
+spreads requests gets N times the guesses per window, and must fail N times
+as often to lock an account everywhere. Sharing both budgets through the lease
+store is the follow-up for HA. Keeping one account locked costs an attacker about
+ten requests per 15 minutes; that is the accepted trade-off of a per-account
+lockout. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
 read as browsers send it (an IDN host becomes punycode; a trailing dot is refused
@@ -1478,6 +1507,20 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   `proxy-auth` link minted by themselves; following it swaps that connection's
   proxy session to the sender's identity. Both users already reach the same
   proxied app, and the app session is untouched.
+- **Proxy session binding.** Where the browser sends the app session cookie to
+  the proxy origin (port mode, or a proxy origin on the app's host), a proxy
+  grant is accepted only beside app sessions that all belong to its user and
+  include the session that minted it; a planted second app session refuses the
+  request. On a separate proxy origin (subdomains) the app cookie never
+  arrives, so a single planted grant for a connection where the victim holds
+  none is served as its owner (login-CSRF style: requests run with the
+  planter's identity and rights, not the victim's). Binding the code exchange
+  to a per-browser nonce would close this and needs a cookie on the shared
+  parent domain. A signed-out victim is exposed the same way in every mode: with
+  no app session cookie to compare against, a proxy grant tossed into their
+  browser by a same-site page is served as the planter's. The long-term fix is a
+  separate site per connection (its own registrable domain), where no other page
+  can set its cookies.
 
 ### 9.2 Authorization & action risk
 
@@ -1536,14 +1579,25 @@ pattern that does not compile, and a mask built from one masks every column, so
 a typo never turns masking off. A masked column cannot be sorted, filtered or
 searched, and a table whose primary key is masked stays read-only. Where the
 driver reports the table column a result column reads (PostgreSQL), the mask
-also applies by that source, so an alias (`select api_token as t`) is masked.
+also applies by that source, so an alias (`select api_token as t`) is masked,
+and a whole row of a table with a masked column (`select c from customers c`,
+`array_agg(c)`) is masked as a whole.
 
 This is display masking, not access control. It keeps secrets out of grids,
 filters, copies, exports and query results, but an ad-hoc query can still read
-a value through an expression (`upper(api_token)`), through an alias where the
-driver reports no source column (MySQL), or through an error message. Someone
-who may run SQL can read what the database lets them read: deny access with
-database grants.
+a value where no source is reported:
+
+- an expression or a function of the row (`upper(api_token)`,
+  `row_to_json(c)`);
+- a set operation (`select api_token as t … union all …`), which loses the
+  column's origin;
+- a view that renames the column (`create view v as select api_token as t`):
+  PostgreSQL names the view's own column as the source;
+- an alias on a driver that reports no source column (MySQL);
+- an error message that quotes the value (`select api_token::int`).
+
+Someone who may run SQL can read what the database lets them read: deny access
+with database grants.
 
 `plugin.IsSecretKey` is the one predicate for names that mark a secret,
 compared word by word whatever the case or separator (`dbPassword`,
@@ -1620,7 +1674,15 @@ included); read/delete are audited separately from the stream route.
 The gateway itself is observable, behind interfaces from day one: `log/slog`
 structured logs (JSON for production, colorized console only for interactive
 local); Prometheus metrics (sessions/channels open, action latency, WS
-connections, failed authorizations, secret-access counts); optional OpenTelemetry
+connections, failed authorizations, secret-access counts) on `/metrics`. The
+dedicated metrics listener (`server.metrics_addr`, default `127.0.0.1` on the
+server port + 2, skipped with a warning when that port is taken; empty to turn
+off) serves it to this host without credentials, and asks for the token when
+bound to a non-loopback address (with a startup warning if there is none);
+the main listener serves it only to a request bearing `server.metrics_token`
+(set by `SHELLCN_SERVER_METRICS_TOKEN` or `server.metrics_token_file`), and
+never by address, since forwarding headers can be written by the client;
+optional OpenTelemetry
 traces; `/healthz` for gateway/store readiness (per-connection health is
 session-owned).
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/app"
 	"github.com/charlesng35/shellcn/internal/secrets"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
 type Config struct {
@@ -49,9 +50,11 @@ type ServerConfig struct {
 	// AccessLog logs one line per API request. On by default.
 	AccessLog bool `mapstructure:"access_log"`
 	// TrustedProxies are the addresses or CIDRs whose Forwarded and
-	// X-Forwarded-* headers are believed. Empty means loopback, private and
-	// link-local networks.
+	// X-Forwarded-* headers are believed. Empty means loopback only.
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// ClientIPHeader is the one header the trusted proxy writes the client
+	// address to: x-forwarded-for (default), forwarded or x-real-ip.
+	ClientIPHeader string `mapstructure:"client_ip_header"`
 	// PublicURL, such as https://shellcn.example.com, is the scheme and host
 	// browsers use. When set it decides cookie security and the links ShellCN
 	// generates, whatever the request says.
@@ -63,6 +66,14 @@ type ServerConfig struct {
 	// bytes. Zero or less means the 1 MiB default; values below 256 KiB are
 	// raised to it, the largest message the tunnel protocol sends.
 	TunnelMessageLimit int64 `mapstructure:"tunnel_message_limit"`
+	// MetricsAddr is the dedicated /metrics listener. "auto" (the default)
+	// binds 127.0.0.1 on server.addr's port + 2; empty turns it off.
+	MetricsAddr string `mapstructure:"metrics_addr"`
+	// MetricsToken lets a scraper read /metrics on the main listener with
+	// "Authorization: Bearer <token>". Without it the main listener refuses
+	// every scrape. MetricsTokenFile reads the token from a file instead.
+	MetricsToken     string `mapstructure:"metrics_token"`
+	MetricsTokenFile string `mapstructure:"metrics_token_file"`
 }
 
 type AuthConfig struct {
@@ -237,7 +248,13 @@ func Load(paths ...string) (*Config, error) {
 	if _, err := cfg.Server.ParsedTrustedProxies(); err != nil {
 		return nil, err
 	}
+	if _, err := cfg.Server.ParsedClientIPHeader(); err != nil {
+		return nil, err
+	}
 	if err := cfg.checkPublicURLApart(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Server.resolveMetricsToken(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
@@ -249,9 +266,13 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.log_file", "")
 	v.SetDefault("server.access_log", false)
 	v.SetDefault("server.trusted_proxies", []string{})
+	v.SetDefault("server.client_ip_header", string(webproxy.HeaderXForwardedFor))
 	v.SetDefault("server.public_url", "")
 	v.SetDefault("server.stream_message_limit", 0)
 	v.SetDefault("server.tunnel_message_limit", 0)
+	v.SetDefault("server.metrics_addr", MetricsAddrAuto)
+	v.SetDefault("server.metrics_token", "")
+	v.SetDefault("server.metrics_token_file", "")
 	v.SetDefault("proxy.origin", "")
 	v.SetDefault("proxy.addr", "")
 	v.SetDefault("auth.session_ttl", "24h")

@@ -27,6 +27,7 @@ export interface ScopeFilter {
   valueField?: string;
   labelField?: string;
   allLabel?: string;
+  hideWithoutChoice?: boolean;
   defaultValue?: string;
 }
 

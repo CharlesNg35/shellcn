@@ -21,11 +21,12 @@ func TreeRows[R ~map[string]any](rc *RequestContext, rows []R, tree TableTree, p
 	for _, r := range rows {
 		parentOf[treeKey(r[tree.IDKey])] = treeKey(r[parentKey])
 	}
+	roots := treeRoots(parentOf)
 	root := make([]bool, len(rows))
 	childCount := make(map[string]int, len(rows))
 	for i, r := range rows {
 		self := treeKey(r[tree.IDKey])
-		root[i] = treeRoot(self, parentOf)
+		root[i] = roots[self]
 		if !root[i] {
 			childCount[parentOf[self]]++
 		}
@@ -61,28 +62,46 @@ func treeActive(rc *RequestContext, req PageRequest, tree TableTree) bool {
 	return req.Search() == "" && len(req.Where) == 0
 }
 
-// treeRoot reports whether id starts a tree: it has no parent, its parent is
-// not among the rows (an orphan), or its parent chain loops back to it (a
-// cycle, the self-parent included), so every row is reachable exactly once.
-func treeRoot(id string, parentOf map[string]string) bool {
-	seen := map[string]bool{id: true}
-	for cur := id; ; {
-		p, ok := parentOf[cur]
-		if !ok || p == "" {
-			return cur == id
+// treeRoots reports which ids start a tree: those with no parent, a parent not
+// among the rows (orphans), or a parent chain that loops back to them (a cycle,
+// the self-parent included), so every row is reachable exactly once. Each id
+// has at most one parent, so one walk per id that stops at anything already
+// visited finds every cycle in linear time.
+func treeRoots(parentOf map[string]string) map[string]bool {
+	const (
+		unseen = iota
+		onPath
+		done
+	)
+	state := make(map[string]int, len(parentOf))
+	roots := make(map[string]bool)
+	var path []string
+	for id := range parentOf {
+		path = path[:0]
+		cur := id
+		for state[cur] == unseen {
+			state[cur] = onPath
+			path = append(path, cur)
+			p := parentOf[cur]
+			if _, known := parentOf[p]; p == "" || !known {
+				roots[cur] = true
+				break
+			}
+			cur = p
 		}
-		if _, known := parentOf[p]; !known {
-			return cur == id
+		if state[cur] == onPath && !roots[cur] {
+			for i := len(path) - 1; i >= 0; i-- {
+				roots[path[i]] = true
+				if path[i] == cur {
+					break
+				}
+			}
 		}
-		if p == id {
-			return true
+		for _, n := range path {
+			state[n] = done
 		}
-		if seen[p] {
-			return false
-		}
-		seen[p] = true
-		cur = p
 	}
+	return roots
 }
 
 func treeKey(v any) string {

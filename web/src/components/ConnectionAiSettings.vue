@@ -37,7 +37,7 @@ const aiModeChoices = [
       Configure an AI provider in
       <RouterLink
         :to="{ name: 'ai-settings' }"
-        class="text-primary-500 underline"
+        class="text-primary-600 underline dark:text-primary-400"
         >Settings → AI providers</RouterLink
       >
       to enable the assistant for connections.

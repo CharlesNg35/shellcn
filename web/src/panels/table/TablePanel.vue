@@ -30,6 +30,8 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
+import { cellMatcher } from "./cells/cellMatch";
+import { focusFirstMenuItem } from "@/lib/menuFirstItem";
 import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
@@ -65,7 +67,7 @@ import {
   RowClickAction,
   TruncateMode,
 } from "@/types/projection";
-import type { PanelProps } from "../core/types";
+import type { PanelEmits, PanelProps } from "../core/types";
 import { useEmbedded } from "../core/embedded";
 import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
@@ -155,10 +157,7 @@ import { parentIndex } from "./tree/flattenTree";
 import { useTreeRows } from "./tree/useTreeRows";
 
 const props = defineProps<PanelProps>();
-const emit = defineEmits<{
-  select: [row: Row];
-  actionDone: [action: Action, result?: Record<string, unknown>];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const toast = useToast();
 const announcer = useAnnouncer();
@@ -1170,6 +1169,7 @@ provideGrid({
   cellClass,
   display,
   fitText,
+  matchFor: (key) => cellMatch.value(key),
   iconCell,
   linkRef,
   openLink,
@@ -1222,6 +1222,9 @@ const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
 const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
+// Room under the last row for the "N more" chip, which floats over the rows;
+// the scroll padding keeps a cell focused by keyboard clear of it too.
+const SCROLL_HINT_CLEARANCE = "pb-10 scroll-pb-10";
 // Data columns whose middle lies past the right edge of the viewport.
 const hiddenRight = ref(0);
 
@@ -1317,6 +1320,8 @@ function sortOf(field: string): SortKey | undefined {
   return sort.value.find((s) => s.field === field);
 }
 
+// Marks in the cells where the search and column filters match.
+const cellMatch = computed(() => cellMatcher(filterText.value, where.value));
 const filterByField = computed(
   () => new Map(where.value.map((f) => [f.field, f])),
 );
@@ -1376,14 +1381,12 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
 }
 
 // A menu opened from the keyboard starts on its first item (the APG menu
-// button pattern); PrimeVue's popup menu focuses the list with none active.
+// button pattern).
 let headerMenuByKey = false;
 function onHeaderMenuFocus(e: Event): void {
   if (!headerMenuByKey) return;
   headerMenuByKey = false;
-  e.target?.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
-  );
+  focusFirstMenuItem(e.target);
 }
 
 const headerItems = computed<MenuItem[]>(() => {
@@ -2400,6 +2403,7 @@ onUnmounted(() => {
         <ActionBar
           v-if="globalActions.length"
           primary
+          label="Table actions"
           :connection-id="connectionId"
           :actions="globalActions"
           :resource="resource"
@@ -2517,6 +2521,7 @@ onUnmounted(() => {
         :records="selection"
         :panel="resource"
         :max-inline="2"
+        label="Selection actions"
         @done="onActionDone"
       />
     </div>
@@ -2603,7 +2608,7 @@ onUnmounted(() => {
           ref="scroller"
           :class="[
             gridClasses.tableContainer,
-            scrollRight && !compact && 'pb-10',
+            scrollRight && SCROLL_HINT_CLEARANCE,
           ]"
           :style="gridWidth ? { '--grid-view-w': `${gridWidth}px` } : undefined"
           data-test="grid-scroller"

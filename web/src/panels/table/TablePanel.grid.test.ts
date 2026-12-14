@@ -582,4 +582,16 @@ describe("TablePanel grid", () => {
       w.unmount();
     });
   });
+
+  it("marks what the search and a column filter match in the cells", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    expect(w.findAll("mark[data-cell-match]")).toHaveLength(0);
+    await w.get('input[aria-label="Filter rows"]').setValue("ET");
+    const marked = w.findAll("mark[data-cell-match]");
+    expect(marked.map((m) => m.text())).toEqual(["et"]);
+    expect(marked[0]!.element.closest("td")!.dataset.col).toBe("name");
+    expect(w.get('tr[data-rid="k:b"] td[data-col="name"]').text()).toBe("beta");
+    w.unmount();
+  });
 });

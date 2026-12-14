@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick } from "vue";
 import type { FileEntry } from "@/types/projection";
@@ -199,5 +199,27 @@ describe("FileEntryList keyboard", () => {
       rendered.filter((b) => b.attributes("tabindex") === "0"),
     ).toHaveLength(1);
     w.unmount();
+  });
+});
+
+describe("FileEntryList loading", () => {
+  it("says it is still waiting once a listing takes a while", async () => {
+    vi.useFakeTimers();
+    try {
+      const w = render({ loading: true });
+      const status = w.find('[data-test="file-list-slow"]');
+      expect(status.attributes("role")).toBe("status");
+      expect(status.text()).toBe("");
+      vi.advanceTimersByTime(2000);
+      await nextTick();
+      expect(w.find('[data-test="file-list-slow"]').text()).toContain(
+        "Still waiting for the server",
+      );
+      await w.setProps({ loading: false });
+      expect(w.find('[data-test="file-list-slow"]').exists()).toBe(false);
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
