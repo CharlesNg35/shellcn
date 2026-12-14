@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -391,5 +392,23 @@ func TestRegisterRequiresProberForFieldProbe(t *testing.T) {
 	}
 	if err := New().Register(&proberPlugin{stubPlugin{manifest: m, routes: routes}}); err != nil {
 		t.Fatalf("register with prober: %v", err)
+	}
+}
+
+func TestRegisterRunsThePluginsOwnValidate(t *testing.T) {
+	app := plugin.StaticApp{
+		Name: "sampleapp", Version: "0.1.0", Title: "Sample app", Description: "A browser app.",
+		Icon: plugin.Lucide("app-window"), Category: plugin.CategoryDatabases,
+		PanelLabel: "App", PanelIcon: plugin.Lucide("app-window"),
+		Assets: []string{"app.js"}, AriaLabel: "Sample app", Instructions: "Click the app to use it.",
+		Files: fstest.MapFS{},
+	}
+	reg := New()
+	if err := reg.Register(app); err == nil || !strings.Contains(err.Error(), `asset "app.js" is not in Files`) {
+		t.Fatalf("Register = %v, want the missing asset refused", err)
+	}
+	app.Files = fstest.MapFS{"app.js": {Data: []byte("start()")}}
+	if err := reg.Register(app); err != nil {
+		t.Fatalf("Register = %v", err)
 	}
 }

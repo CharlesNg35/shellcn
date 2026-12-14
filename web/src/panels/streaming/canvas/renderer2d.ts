@@ -480,152 +480,150 @@ export class Canvas2DRenderer {
   }
 
   private drawRect(command: Extract<CanvasCommand, { type: "rect" }>): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    addRectPath(
-      ctx,
-      num(command.x),
-      num(command.y),
-      num(command.width),
-      num(command.height),
-      num(command.radius),
-      command.radii,
+    this.drawShape(command, (ctx) =>
+      addRectPath(
+        ctx,
+        num(command.x),
+        num(command.y),
+        num(command.width),
+        num(command.height),
+        num(command.radius),
+        command.radii,
+      ),
     );
-    this.fillStroke(command);
-    ctx.restore();
   }
 
   private drawLine(command: Extract<CanvasCommand, { type: "line" }>): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.moveTo(num(command.x1), num(command.y1));
-    ctx.lineTo(num(command.x2), num(command.y2));
-    ctx.stroke();
-    ctx.restore();
+    this.withPath(command, (ctx) => {
+      ctx.moveTo(num(command.x1), num(command.y1));
+      ctx.lineTo(num(command.x2), num(command.y2));
+      ctx.stroke();
+    });
   }
 
   private drawArc(command: Extract<CanvasCommand, { type: "arc" }>): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.arc(
-      num(command.x),
-      num(command.y),
-      num(command.radius),
-      num(command.startAngle),
-      num(command.endAngle, Math.PI * 2),
-      command.counterclockwise,
+    this.drawShape(command, (ctx) =>
+      ctx.arc(
+        num(command.x),
+        num(command.y),
+        num(command.radius),
+        num(command.startAngle),
+        num(command.endAngle, Math.PI * 2),
+        command.counterclockwise,
+      ),
     );
-    this.fillStroke(command);
-    ctx.restore();
   }
 
   private drawQuadratic(
     command: Extract<CanvasCommand, { type: "quadraticCurve" }>,
   ): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.moveTo(num(command.x0), num(command.y0));
-    ctx.quadraticCurveTo(
-      num(command.cpx),
-      num(command.cpy),
-      num(command.x),
-      num(command.y),
+    this.drawShape(
+      command,
+      (ctx) => {
+        ctx.moveTo(num(command.x0), num(command.y0));
+        ctx.quadraticCurveTo(
+          num(command.cpx),
+          num(command.cpy),
+          num(command.x),
+          num(command.y),
+        );
+      },
+      true,
     );
-    this.fillStroke(command, true);
-    ctx.restore();
   }
 
   private drawBezier(
     command: Extract<CanvasCommand, { type: "bezierCurve" }>,
   ): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.moveTo(num(command.x0), num(command.y0));
-    ctx.bezierCurveTo(
-      num(command.cp1x),
-      num(command.cp1y),
-      num(command.cp2x),
-      num(command.cp2y),
-      num(command.x),
-      num(command.y),
+    this.drawShape(
+      command,
+      (ctx) => {
+        ctx.moveTo(num(command.x0), num(command.y0));
+        ctx.bezierCurveTo(
+          num(command.cp1x),
+          num(command.cp1y),
+          num(command.cp2x),
+          num(command.cp2y),
+          num(command.x),
+          num(command.y),
+        );
+      },
+      true,
     );
-    this.fillStroke(command, true);
-    ctx.restore();
   }
 
   private drawPolyline(
     command: Extract<CanvasCommand, { type: "polyline" | "polygon" }>,
     close: boolean,
   ): void {
-    const ctx = this.ctx;
     const points = command.points ?? [];
-    if (!ctx || points.length === 0) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.moveTo(num(points[0].x), num(points[0].y));
-    for (let index = 1; index < points.length; index++) {
-      const point = points[index];
-      ctx.lineTo(num(point.x), num(point.y));
-    }
-    if (close) ctx.closePath();
-    this.fillStroke(command, !close);
-    ctx.restore();
+    if (points.length === 0) return;
+    this.drawShape(
+      command,
+      (ctx) => {
+        ctx.moveTo(num(points[0].x), num(points[0].y));
+        for (const point of points.slice(1))
+          ctx.lineTo(num(point.x), num(point.y));
+        if (close) ctx.closePath();
+      },
+      !close,
+    );
   }
 
   private drawCircle(
     command: Extract<CanvasCommand, { type: "circle" }>,
   ): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    ctx.save();
-    this.applyStyle(command);
-    ctx.beginPath();
-    ctx.arc(
-      num(command.x),
-      num(command.y),
-      num(command.radius),
-      0,
-      Math.PI * 2,
+    this.drawShape(command, (ctx) =>
+      ctx.arc(
+        num(command.x),
+        num(command.y),
+        num(command.radius),
+        0,
+        Math.PI * 2,
+      ),
     );
-    this.fillStroke(command);
-    ctx.restore();
   }
 
   private drawEllipse(
     command: Extract<CanvasCommand, { type: "ellipse" }>,
+  ): void {
+    this.drawShape(command, (ctx) =>
+      ctx.ellipse(
+        num(command.x),
+        num(command.y),
+        num(command.radiusX),
+        num(command.radiusY),
+        num(command.rotation),
+        0,
+        Math.PI * 2,
+      ),
+    );
+  }
+
+  // withPath draws one styled path, leaving the context as it found it.
+  private withPath(
+    command: CanvasPaint,
+    draw: (ctx: CanvasRenderingContext2D) => void,
   ): void {
     const ctx = this.ctx;
     if (!ctx) return;
     ctx.save();
     this.applyStyle(command);
     ctx.beginPath();
-    ctx.ellipse(
-      num(command.x),
-      num(command.y),
-      num(command.radiusX),
-      num(command.radiusY),
-      num(command.rotation),
-      0,
-      Math.PI * 2,
-    );
-    this.fillStroke(command);
+    draw(ctx);
     ctx.restore();
+  }
+
+  // drawShape traces a path and paints it; open paths stroke by default.
+  private drawShape(
+    command: CanvasPaint,
+    trace: (ctx: CanvasRenderingContext2D) => void,
+    open = false,
+  ): void {
+    this.withPath(command, (ctx) => {
+      trace(ctx);
+      this.fillStroke(command, open);
+    });
   }
 
   private drawPath(command: Extract<CanvasCommand, { type: "path" }>): void {

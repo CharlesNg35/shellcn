@@ -1060,7 +1060,10 @@ row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too, by whichever check ends the stream: a stream's
 socket is accepted before its plugin session is acquired, so a revoke's own
 session scan can miss a session still being opened, and the stream's first
-check closes it instead. Signing out ends the streams that browser session
+check closes it instead. For the same reason, a stream still opening when a
+save both changes how its connection is reached and takes its user's access
+away is checked before it would close with the retryable "settings changed"
+status, and closes with 4403 instead. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.

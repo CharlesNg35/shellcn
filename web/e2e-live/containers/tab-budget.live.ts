@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, main, test } from "../smoke";
-import { IMAGE, ensure } from "../containers/logTargets";
+import { IMAGE, ensure } from "./logTargets";
 import { openContainerTab } from "../observability";
 import { terminalFind, typeInTerminal } from "../terminal-helpers";
 

@@ -1,4 +1,4 @@
-import { computed, markRaw, reactive, toRaw } from "vue";
+import { markRaw, toRaw } from "vue";
 import { apiFetch } from "@/api/client";
 import {
   callRoute,
@@ -9,6 +9,12 @@ import {
 import { useTheme } from "@/composables/useTheme";
 import { KEEP_ALIVE_WASM_PANELS_MAX } from "@/stores/sessionLimits";
 import { registerSessionCleanup } from "@/stores/session";
+import {
+  createStageRegistry,
+  stageOverlayStyle,
+  type StageState,
+} from "../shared/stageRegistry";
+import type { StageRect } from "../shared/usePersistentStagePanel";
 import type {
   DataSource,
   Method,
@@ -59,12 +65,7 @@ type BridgeRequest =
       error: string;
     };
 
-export interface WasmPanelRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
+export type WasmPanelRect = StageRect;
 
 export interface WasmPanelHandle {
   key: string;
@@ -74,96 +75,48 @@ export interface WasmPanelHandle {
   record?: Row | null;
 }
 
-export interface WasmStageEntry extends WasmPanelHandle {
-  active: boolean;
-  rect: WasmPanelRect | null;
+export interface WasmStageEntry extends WasmPanelHandle, StageState {
   srcdoc: string;
   loading: boolean;
   error: string | null;
-  lastUsed: number;
-  signature: string;
   activeStreams: Map<string, WebSocket>;
 }
 
-const entries = reactive(new Map<string, WasmStageEntry>());
 const iframeByKey = new Map<string, HTMLIFrameElement>();
-let clock = 0;
 
-export const wasmStageEntries = computed(() => Array.from(entries.values()));
-
-export function registerWasmPanel(handle: WasmPanelHandle): void {
-  const signature = panelSignature(handle);
-  const existing = entries.get(handle.key);
-  if (existing) {
-    existing.connectionId = handle.connectionId;
-    existing.config = handle.config;
-    existing.resource = handle.resource;
-    existing.record = handle.record;
-    existing.active = true;
-    existing.lastUsed = nextStamp();
-    if (existing.signature !== signature) {
-      existing.signature = signature;
-      void rebuild(existing);
-    }
-    pruneWasmPanels();
-    return;
-  }
-
-  const entry: WasmStageEntry = reactive({
+const stage = createStageRegistry<WasmPanelHandle, WasmStageEntry>({
+  max: KEEP_ALIVE_WASM_PANELS_MAX,
+  signature: panelSignature,
+  create: (handle, state) => ({
     ...handle,
-    active: true,
-    rect: null,
+    ...state,
     srcdoc: "",
     loading: true,
     error: null,
-    lastUsed: nextStamp(),
-    signature,
     activeStreams: markRaw(new Map<string, WebSocket>()),
-  });
-  entries.set(handle.key, entry);
-  void rebuild(entry);
-  pruneWasmPanels();
-}
+  }),
+  rebuild: (entry) => void rebuild(entry),
+  destroy: destroyEntry,
+});
+
+export const wasmStageEntries = stage.list;
+export const registerWasmPanel = stage.register;
+export const deactivateWasmPanel = stage.deactivate;
+export const unregisterWasmPanel = stage.unregister;
+export const updateWasmPanelRect = stage.updateRect;
+export const disposeWasmStage = stage.clear;
+export const disposeWasmConnection = stage.disposeConnection;
 
 export function activateWasmPanel(key: string): void {
-  const entry = entries.get(key);
-  if (!entry) return;
-  entry.active = true;
-  entry.lastUsed = nextStamp();
-  postTheme(entry);
-}
-
-export function deactivateWasmPanel(key: string): void {
-  const entry = entries.get(key);
-  if (!entry) return;
-  entry.active = false;
-  entry.lastUsed = nextStamp();
-  pruneWasmPanels();
-}
-
-export function unregisterWasmPanel(key: string): void {
-  const entry = entries.get(key);
-  if (!entry) return;
-  entry.active = false;
-  entry.rect = null;
-  entry.lastUsed = nextStamp();
-  pruneWasmPanels();
-}
-
-export function updateWasmPanelRect(
-  key: string,
-  rect: WasmPanelRect | null,
-): void {
-  const entry = entries.get(key);
-  if (!entry) return;
-  entry.rect = rect;
+  const entry = stage.activate(key);
+  if (entry) postTheme(entry);
 }
 
 export function setWasmPanelIframe(
   key: string,
   iframe: HTMLIFrameElement | null,
 ): void {
-  const entry = entries.get(key);
+  const entry = stage.get(key);
   if (!entry) return;
   if (iframe) {
     if (iframeByKey.get(key) === iframe) return;
@@ -175,7 +128,7 @@ export function setWasmPanelIframe(
 }
 
 export function onWasmStageMessage(event: MessageEvent): void {
-  const entry = Array.from(entries.values()).find(
+  const entry = stage.list.value.find(
     (item) => iframeByKey.get(item.key)?.contentWindow === event.source,
   );
   if (!entry) return;
@@ -204,39 +157,18 @@ export function onWasmStageMessage(event: MessageEvent): void {
 }
 
 export function refreshWasmStageTheme(): void {
-  for (const entry of entries.values()) postTheme(entry);
-}
-
-export function disposeWasmStage(): void {
-  for (const entry of entries.values()) destroyEntry(entry);
-  entries.clear();
+  for (const entry of stage.list.value) postTheme(entry);
 }
 
 registerSessionCleanup("wasmStage", disposeWasmStage);
 
-export function disposeWasmConnection(connectionId: string): void {
-  for (const entry of Array.from(entries.values())) {
-    if (entry.connectionId !== connectionId) continue;
-    destroyEntry(entry);
-    entries.delete(entry.key);
-  }
-}
-
 export function wasmStageEntryStyle(
   entry: WasmStageEntry,
 ): Record<string, string> {
-  const rect = entry.rect;
-  const visible = entry.active && rect && entry.srcdoc && !entry.error;
-  return {
-    position: "fixed",
-    top: `${rect?.top ?? 0}px`,
-    left: `${rect?.left ?? 0}px`,
-    width: `${rect?.width ?? 0}px`,
-    height: `${rect?.height ?? 0}px`,
-    visibility: visible ? "visible" : "hidden",
-    pointerEvents: visible ? "auto" : "none",
-    zIndex: "30",
-  };
+  return stageOverlayStyle(
+    entry.rect,
+    Boolean(entry.active && entry.rect && entry.srcdoc && !entry.error),
+  );
 }
 
 export function wasmStageFrameBoxStyle(
@@ -326,7 +258,7 @@ async function rebuild(entry: WasmStageEntry): Promise<void> {
         fetchAssetText(entry, path),
       ),
     );
-    if (entries.get(entry.key)?.signature !== entry.signature) return;
+    if (stage.get(entry.key)?.signature !== entry.signature) return;
     entry.srcdoc = buildSrcdoc(entry.config, scripts);
   } catch (err) {
     entry.error = (err as Error).message;
@@ -397,7 +329,7 @@ async function handleStreamOpen(
       resource: entry.resource,
       record: entry.record,
     });
-    const current = entries.get(entry.key);
+    const current = stage.get(entry.key);
     if (
       !current ||
       toRaw(current) !== toRaw(entry) ||
@@ -775,25 +707,8 @@ function panelSignature(handle: WasmPanelHandle): string {
   });
 }
 
-function pruneWasmPanels(): void {
-  const inactive = Array.from(entries.values())
-    .filter((entry) => !entry.active)
-    .sort((a, b) => a.lastUsed - b.lastUsed);
-  while (entries.size > KEEP_ALIVE_WASM_PANELS_MAX && inactive.length) {
-    const entry = inactive.shift();
-    if (!entry) return;
-    destroyEntry(entry);
-    entries.delete(entry.key);
-  }
-}
-
 function destroyEntry(entry: WasmStageEntry): void {
   closeStreams(entry);
   entry.srcdoc = "";
   iframeByKey.delete(entry.key);
-}
-
-function nextStamp(): number {
-  clock += 1;
-  return clock;
 }

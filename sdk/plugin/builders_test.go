@@ -229,3 +229,19 @@ func TestStaticAppValidateNamesWhatIsMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestRunningCancelMatchMayCallBackIn(t *testing.T) {
+	var r plugin.Running[string]
+	_, release := r.BeginWith(context.Background(), 0, "a")
+	defer release()
+	done := make(chan []string, 1)
+	go func() { done <- r.Cancel(func(string) bool { return r.Len() > 0 }) }()
+	select {
+	case got := <-done:
+		if len(got) != 1 {
+			t.Fatalf("Cancel = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a match that calls back into Running deadlocked")
+	}
+}

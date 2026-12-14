@@ -51,7 +51,17 @@ export async function pickTheme(page: Page, theme: Theme): Promise<void> {
   await page
     .getByRole("menuitem", { name: new RegExp(`^${theme}`, "i") })
     .click();
-  if (drawer) await page.keyboard.press("Escape");
+  if (!drawer) return;
+  // Escape closes the innermost overlay; while the menu is still closing it
+  // takes the key, so press again until the drawer itself has closed.
+  const opener = page.getByRole("button", { name: "Open navigation" });
+  await expect(async () => {
+    if ((await opener.getAttribute("aria-expanded")) === "true")
+      await page.keyboard.press("Escape");
+    await expect(opener).toHaveAttribute("aria-expanded", "false", {
+      timeout: 500,
+    });
+  }).toPass();
 }
 
 // Flips the theme through the real toggle, as a user would.

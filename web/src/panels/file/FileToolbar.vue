@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
 import { computed, ref } from "vue";
 import Button from "primevue/button";
 import FileUpload from "primevue/fileupload";
@@ -9,7 +10,6 @@ import InputText from "primevue/inputtext";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import Select from "primevue/select";
-import SelectButton from "primevue/selectbutton";
 import AppIcon from "@/components/AppIcon.vue";
 import type { FileSortKey } from "./fileTypes";
 import {
@@ -468,23 +468,11 @@ function onFilterEnter(): void {
           </template>
         </Button>
 
-        <SelectButton
+        <IconSelectButton
           v-model="mode"
           :options="viewOptions"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
           aria-label="File browser view"
-        >
-          <template #option="{ option }">
-            <AppIcon
-              :icon="{ type: 'lucide', value: option.icon }"
-              :size="14"
-              :title="option.label"
-            />
-            <span class="sr-only">{{ option.label }}</span>
-          </template>
-        </SelectButton>
+        />
       </div>
     </div>
 

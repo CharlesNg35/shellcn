@@ -5,7 +5,7 @@ import { useToast } from "primevue/usetoast";
 import AppIcon from "@/components/AppIcon.vue";
 import type { PanelProps } from "@/panels/core/types";
 import PanelError from "@/panels/shared/PanelError.vue";
-import { usePersistentStagePanel } from "@/panels/shared/usePersistentStagePanel";
+import { useConfiguredStagePanel } from "@/panels/shared/usePersistentStagePanel";
 import type { WebProxyPanelConfig } from "@/types/projection";
 import {
   activateWebProxyPanel,
@@ -16,61 +16,29 @@ import {
   updateWebProxyPanelRect,
   webProxyFrameURL,
   webProxyStageEntries,
+  type WebProxyStageEntry,
 } from "./webProxyStage";
 
 const props = defineProps<PanelProps>();
 const toast = useToast();
 
-const config = computed(() => props.config as WebProxyPanelConfig | undefined);
-const stageKey = computed(
-  () =>
-    props.panelKey ??
-    JSON.stringify({
-      panel: "web_proxy",
-      connectionId: props.connectionId,
-      source: props.source,
-      resource: props.resource?.uid,
-      record: props.record,
-      config: props.config,
-    }),
-);
-const entry = computed(() =>
-  webProxyStageEntries.value.find((item) => item.key === stageKey.value),
-);
-const configError = computed(() =>
-  config.value ? null : "Web proxy panel config is required.",
-);
-const showInlineToolbar = computed(() => config.value?.inlineToolbar !== false);
-const handle = computed(() =>
-  config.value
-    ? {
-        key: stageKey.value,
-        connectionId: props.connectionId,
-        config: config.value,
-        resource: props.resource,
-        record: props.record,
-      }
-    : null,
-);
-
-const { setPlaceholder } = usePersistentStagePanel({
+const { config, stageKey, entry, setPlaceholder } = useConfiguredStagePanel<
+  WebProxyPanelConfig,
+  WebProxyStageEntry
+>(props, {
   stage: "webProxy",
-  stageKey,
-  handle,
-  watchSource: () => [
-    stageKey.value,
-    props.connectionId,
-    props.resource,
-    props.record,
-    props.config,
-  ],
-  deep: true,
+  panel: "web_proxy",
+  entries: webProxyStageEntries,
   register: registerWebProxyPanel,
   activate: activateWebProxyPanel,
   deactivate: deactivateWebProxyPanel,
   unregister: unregisterWebProxyPanel,
   updateRect: updateWebProxyPanelRect,
 });
+const configError = computed(() =>
+  config.value ? null : "Web proxy panel config is required.",
+);
+const showInlineToolbar = computed(() => config.value?.inlineToolbar !== false);
 
 function reload(): void {
   reloadWebProxyPanel(stageKey.value);

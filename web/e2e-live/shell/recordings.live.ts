@@ -1,58 +1,19 @@
-import type { Locator, Page } from "@playwright/test";
 import { a11yViolations } from "../a11y";
 import { measureDom, measureHeap, megabytes } from "../heap";
-import { recordDesktop, recordTerminal } from "../recordings";
+import { recordTerminal } from "../recordings";
+import {
+  download,
+  elapsedSeconds,
+  openPlayer,
+  player,
+  playerFocusTarget,
+  row,
+  serveEmptyList,
+  settle,
+  speed,
+} from "../recordings-player-helpers";
 import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
-
-function row(page: Page, connectionName: string): Locator {
-  return page.getByRole("row").filter({ hasText: connectionName });
-}
-
-function player(page: Page): Locator {
-  return page.getByRole("dialog");
-}
-
-async function openPlayer(page: Page, connectionName: string): Promise<void> {
-  await page.goto("/recordings");
-  await row(page, connectionName)
-    .getByRole("button", { name: /^Play/ })
-    .click();
-  await expect(player(page)).toBeVisible();
-}
-
-function speed(page: Page): Locator {
-  return player(page).getByRole("group", { name: "Playback speed" });
-}
-
-// The dialog moves focus once its opening transition ends, so focus is
-// asserted after it has had time to, not straight after the click.
-async function settle(page: Page): Promise<void> {
-  await page.waitForTimeout(800);
-}
-
-function playerFocusTarget(page: Page): Locator {
-  return player(page).locator("[autofocus]");
-}
-
-function download(page: Page): Locator {
-  return player(page).getByRole("button", { name: /Download/ });
-}
-
-async function elapsedSeconds(page: Page): Promise<number> {
-  const text =
-    (await player(page).locator(".ap-time-elapsed").textContent()) ?? "0:00";
-  const [m, s] = text.trim().split(":").map(Number);
-  return m * 60 + s;
-}
-
-// The slot's store keeps recordings from earlier runs, so the empty state is
-// served rather than assumed.
-async function serveEmptyList(page: Page): Promise<void> {
-  await page.route("**/api/recordings?**", (route) =>
-    route.fulfill({ status: 200, json: [] }),
-  );
-}
 
 test("recordings: the empty list says so and passes axe", async ({ page }) => {
   await serveEmptyList(page);
@@ -235,76 +196,4 @@ test("recordings: a long terminal recording opens quickly and the player leaks n
   expect(Math.max(...opens.slice(1))).toBeLessThan(5_000);
   expect(grown).toBeLessThan(15);
   expect(afterDom.nodes - baseDom.nodes).toBeLessThan(300);
-});
-
-test("recordings: a desktop recording plays, seeks and changes speed", async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  const rec = await recordDesktop(page, 6);
-  await openPlayer(page, rec.connectionName);
-  const video = player(page).locator("video");
-  await expect(video).toBeVisible();
-  await settle(page);
-  await expect(video).toBeFocused();
-  await expect
-    .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), {
-      timeout: 15_000,
-    })
-    .toBeGreaterThanOrEqual(1);
-  await video.evaluate((v: HTMLVideoElement) => v.play());
-  await expect
-    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
-    .toBeGreaterThan(0.5);
-  await speed(page).getByRole("button", { name: "2x" }).click();
-  await expect(speed(page).getByRole("button", { name: "2x" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(await video.evaluate((v: HTMLVideoElement) => v.playbackRate)).toBe(2);
-  await video.evaluate((v: HTMLVideoElement) => {
-    v.currentTime = 0;
-  });
-  await expect
-    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
-    .toBeLessThan(2);
-  await expect(
-    a11yViolations(page, { include: '[role="dialog"]' }),
-  ).resolves.toEqual([]);
-  await liveShot(page, "recordings-desktop-playing");
-});
-
-test("recordings: a desktop recording that cannot be loaded keeps focus in the dialog through Retry", async ({
-  page,
-  issues,
-}) => {
-  test.setTimeout(240_000);
-  issues.allow(/404|Failed to load resource/);
-  const rec = await recordDesktop(page, 3);
-  let fail = true;
-  await page.route(`**/api/recordings/${rec.recordingId}/content**`, (route) =>
-    fail ? route.fulfill({ status: 404, body: "gone" }) : route.continue(),
-  );
-  await openPlayer(page, rec.connectionName);
-  const alert = player(page).getByRole("alert");
-  await expect(alert).toContainText(/could not be loaded/i, {
-    timeout: 10_000,
-  });
-  const retry = player(page).getByRole("button", { name: /Retry/ });
-  await settle(page);
-  await expect(retry).toBeFocused();
-  await expect(download(page)).toBeDisabled();
-  await liveShot(page, "recordings-desktop-error");
-
-  fail = false;
-  await page.keyboard.press("Enter");
-  await expect(alert).toBeHidden();
-  const video = player(page).locator("video");
-  await settle(page);
-  await expect(video).toBeFocused();
-  await expect
-    .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), {
-      timeout: 15_000,
-    })
-    .toBeGreaterThanOrEqual(1);
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from "@/panels/shared/IconButton.vue";
 import { ref } from "vue";
 import { formatTimeAgo } from "@vueuse/core";
 import Button from "primevue/button";
@@ -170,36 +171,16 @@ function use(query: string): void {
               <div
                 class="flex shrink-0 flex-col opacity-60 group-focus-within:opacity-100 group-hover:opacity-100"
               >
-                <Button
-                  type="button"
-                  text
-                  rounded
-                  size="small"
-                  severity="secondary"
-                  aria-label="Save query"
-                  title="Save query"
+                <IconButton
+                  icon="bookmark-plus"
+                  label="Save query"
                   @click="emit('save-history', item)"
-                >
-                  <AppIcon
-                    :icon="{ type: 'lucide', value: 'bookmark-plus' }"
-                    :size="14"
-                  />
-                </Button>
-                <Button
-                  type="button"
-                  text
-                  rounded
-                  size="small"
-                  severity="secondary"
-                  aria-label="Remove from history"
-                  title="Remove from history"
+                />
+                <IconButton
+                  icon="trash-2"
+                  label="Remove from history"
                   @click="emit('remove', item)"
-                >
-                  <AppIcon
-                    :icon="{ type: 'lucide', value: 'trash-2' }"
-                    :size="14"
-                  />
-                </Button>
+                />
               </div>
             </li>
           </ul>
@@ -270,36 +251,16 @@ function use(query: string): void {
               <div
                 class="flex shrink-0 flex-col opacity-60 group-focus-within:opacity-100 group-hover:opacity-100"
               >
-                <Button
-                  type="button"
-                  text
-                  rounded
-                  size="small"
-                  severity="secondary"
-                  aria-label="Replace with the editor's query"
-                  title="Replace with the editor's query"
+                <IconButton
+                  icon="save"
+                  label="Replace with the editor's query"
                   @click="emit('overwrite', item)"
-                >
-                  <AppIcon
-                    :icon="{ type: 'lucide', value: 'save' }"
-                    :size="14"
-                  />
-                </Button>
-                <Button
-                  type="button"
-                  text
-                  rounded
-                  size="small"
-                  severity="secondary"
-                  aria-label="Delete saved query"
-                  title="Delete saved query"
+                />
+                <IconButton
+                  icon="trash-2"
+                  label="Delete saved query"
                   @click="emit('unsave', item)"
-                >
-                  <AppIcon
-                    :icon="{ type: 'lucide', value: 'trash-2' }"
-                    :size="14"
-                  />
-                </Button>
+                />
               </div>
             </li>
           </ul>
