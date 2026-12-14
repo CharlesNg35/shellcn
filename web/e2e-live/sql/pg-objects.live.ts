@@ -3,6 +3,7 @@ import { docker, targetContainer } from "../docker";
 import { fieldControl, uniqueName } from "../fixtures";
 import { liveShot } from "../screens";
 import {
+  confirmTypedName,
   expandTree,
   expect,
   grid,
@@ -74,7 +75,7 @@ test.describe("PostgreSQL database objects", () => {
     await expect(row(page, "plpgsql")).toBeVisible({ timeout: 20_000 });
 
     await main(page).getByRole("button", { name: "Install extension" }).click();
-    const form = page.getByRole("dialog", { name: "Install extension" });
+    const form = page.getByRole("dialog", { name: /^Install extension/ });
     await expect(form).toBeVisible();
     const name = await fieldControl(form, "name");
     await name.fill("hstore");
@@ -82,6 +83,8 @@ test.describe("PostgreSQL database objects", () => {
     const where = await fieldControl(form, "schema");
     await where.fill(schema);
     await page.getByRole("option", { name: schema, exact: true }).click();
+    await expect(form.locator("label strong")).toHaveText("shop");
+    await form.getByRole("textbox").last().fill("shop");
     await liveShot(page, "pg-extension-install-form");
     await form
       .getByRole("button", { name: "Install extension", exact: true })
@@ -236,6 +239,7 @@ test.describe("PostgreSQL database objects", () => {
       `CREATE OR REPLACE FUNCTION ${schema}.double(x bigint) RETURNS bigint LANGUAGE sql AS $$ SELECT x * 4 $$`,
     );
     await main(page).getByRole("button", { name: "Save", exact: true }).click();
+    await confirmTypedName(page);
     await expect(main(page).getByRole("alert")).toContainText(
       "creates a new function",
     );
@@ -251,10 +255,47 @@ test.describe("PostgreSQL database objects", () => {
       `CREATE OR REPLACE FUNCTION ${schema}.double(x integer) RETURNS integer LANGUAGE sql AS $$ SELECT x * 3 $$`,
     );
     await main(page).getByRole("button", { name: "Save", exact: true }).click();
+    await confirmTypedName(page);
     await expect(page.getByText("Definition saved").first()).toBeVisible({
       timeout: 20_000,
     });
     expect(psql(`SELECT ${schema}.double(2)`)).toMatch(/\b6\b/);
     await liveShot(page, "pg-function-editor-saved");
+  });
+
+  test("a read-only connection shows definitions read-only and offers no changes", async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("postgresql");
+    await expandTree(page, ["Databases", "shop", schema]);
+    await openTreeItem(page, "cheap");
+    await main(page).getByRole("tab", { name: "Definition" }).click();
+    const editor = main(page).getByRole("textbox", { name: "Code editor" });
+    await expect(editor).toContainText(
+      `CREATE OR REPLACE VIEW "${schema}"."cheap" AS`,
+    );
+    await expect(editor).toHaveAttribute("contenteditable", "false");
+    await expect(main(page).getByRole("button", { name: "Save" })).toHaveCount(
+      0,
+    );
+    await liveShot(page, "pg-view-definition-read-only");
+
+    await openTreeItem(page, "items");
+    await main(page).getByRole("tab", { name: "Triggers" }).click();
+    await expect(main(page).getByText("No triggers.")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      main(page).getByRole("button", { name: "Create trigger" }),
+    ).toHaveCount(0);
+
+    await openTreeItem(page, "shop");
+    await main(page).getByRole("tab", { name: "Extensions" }).click();
+    await expect(row(page, "plpgsql")).toBeVisible({ timeout: 20_000 });
+    await expect(
+      main(page).getByRole("button", { name: "Install extension" }),
+    ).toHaveCount(0);
+    await liveShot(page, "pg-extensions-read-only");
   });
 });

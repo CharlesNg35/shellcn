@@ -14,5 +14,11 @@ export function useBlockedRoutes(connectionId: () => string) {
     return Boolean(routeId) && !reason(routeId);
   }
 
-  return { reason, allowed };
+  // An action whose route the session refuses is hidden rather than offered
+  // only to fail; actions without a route (links, panels) are unaffected.
+  function offers(action: { routeId?: string }): boolean {
+    return !reason(action.routeId);
+  }
+
+  return { reason, allowed, offers };
 }

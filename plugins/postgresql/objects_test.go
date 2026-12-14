@@ -88,3 +88,32 @@ func TestRoutineEditorAcceptsOnlyAReplace(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyBlocksChangingRoutes(t *testing.T) {
+	if got := (&Session{}).BlockedRoutes(); got != nil {
+		t.Fatalf("a writable connection blocks %v", got)
+	}
+	blocked := (&Session{opts: options{ReadOnly: true}}).BlockedRoutes()
+	for _, id := range []string{"postgresql.function.replace", "postgresql.view.replace", "postgresql.extension.create", "postgresql.trigger.create", "postgresql.table.row.update", "postgresql.session.terminate"} {
+		if blocked[id] == "" {
+			t.Errorf("%s stays open on a read-only connection", id)
+		}
+	}
+	for _, id := range []string{"postgresql.query", "postgresql.query.cancel", "postgresql.view.source", "postgresql.extensions.list"} {
+		if _, ok := blocked[id]; ok {
+			t.Errorf("%s is blocked on a read-only connection", id)
+		}
+	}
+}
+
+func TestViewHeaderMatchesTheQuotedNameExactly(t *testing.T) {
+	if _, err := viewBody(`create or replace view "s"."v" as select 1`, "s", "v"); err != nil {
+		t.Fatalf("lower-case keywords refused: %v", err)
+	}
+	if _, err := viewBody(`CREATE OR REPLACE VIEW "s"."V" AS SELECT 1`, "s", "v"); err == nil {
+		t.Fatal(`"V" accepted for view v`)
+	}
+	if _, err := viewBody(`CREATE OR REPLACE VIEW "S"."v" AS SELECT 1`, "s", "v"); err == nil {
+		t.Fatal(`schema "S" accepted for schema s`)
+	}
+}

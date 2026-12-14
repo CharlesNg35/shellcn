@@ -21,7 +21,7 @@ func definitionRoutes() []plugin.Route {
 		{ID: "postgresql.view.source", Method: plugin.MethodGet, Path: "/views/{schema}/{table}/source", Permission: "postgresql.views.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.view.source", Handle: viewSource},
 		{ID: "postgresql.view.replace", Method: plugin.MethodPut, Path: "/views/{schema}/{table}/source", Permission: "postgresql.views.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.view.replace", Handle: replaceView},
 		{ID: "postgresql.function.source", Method: plugin.MethodGet, Path: "/functions/{oid}/source", Permission: "postgresql.functions.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.function.source", Handle: functionSource},
-		{ID: "postgresql.function.replace", Method: plugin.MethodPut, Path: "/functions/{oid}/source", Permission: "postgresql.functions.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.function.replace", Handle: replaceFunction},
+		{ID: "postgresql.function.replace", Method: plugin.MethodPut, Path: "/functions/{oid}/source", Permission: "postgresql.functions.write", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.function.replace", Handle: replaceFunction},
 	}
 }
 
@@ -104,11 +104,10 @@ func viewSource(rc *plugin.RequestContext) (any, error) {
 // viewBody returns the query of an edited view script. The editor replaces
 // the view it was opened on, so the script must keep that view's header.
 func viewBody(content, schema, name string) (string, error) {
-	words := strings.Fields("CREATE OR REPLACE VIEW " + sqldb.Qualified(schema, name) + " AS")
-	for i, w := range words {
-		words[i] = regexp.QuoteMeta(w)
-	}
-	head := regexp.MustCompile(`(?is)^\s*` + strings.Join(words, `\s+`) + `\s`)
+	// Keywords match in any case; the quoted name must match exactly, as "V"
+	// and "v" are different views.
+	keywords := `(?i:CREATE\s+OR\s+REPLACE\s+VIEW)\s+`
+	head := regexp.MustCompile(`(?s)^\s*` + keywords + regexp.QuoteMeta(sqldb.Qualified(schema, name)) + `\s+(?i:AS)\s`)
 	loc := head.FindStringIndex(content)
 	if loc == nil {
 		return "", fmt.Errorf("%w: keep the first line, CREATE OR REPLACE VIEW %s AS: this editor changes only this view's query; rename or create views from the SQL console", plugin.ErrInvalidInput, sqldb.Qualified(schema, name))
@@ -163,7 +162,7 @@ func replaceView(rc *plugin.RequestContext) (any, error) {
 	if v.kind == "m" {
 		return nil, fmt.Errorf("%w: a materialized view cannot be replaced in place; drop it and create it again from the SQL console", plugin.ErrInvalidInput)
 	}
-	if !req.Force && req.Original != "" && req.Original != viewScript(schema, name, v.kind, v.body) {
+	if !req.Force && req.Original != viewScript(schema, name, v.kind, v.body) {
 		return nil, errChangedSinceOpened
 	}
 	body, err := viewBody(req.Content, schema, name)
@@ -255,7 +254,7 @@ func replaceFunction(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !req.Force && req.Original != "" && req.Original != current {
+	if !req.Force && req.Original != current {
 		return nil, errChangedSinceOpened
 	}
 	saved, err := replaceRoutine(rc.Ctx, pool, oid, strings.TrimSpace(req.Content))

@@ -8,6 +8,8 @@ import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
 import { CONFIRM_HEADER } from "@/api/dataSource";
 import { useDockStore } from "@/stores/dock";
+import { useConnectionStatusStore } from "@/stores/connectionStatus";
+import { ConnectionSessionState } from "@/api/connectionSession";
 import ActionBar from "./ActionBar.vue";
 import BulkResultDialog from "./BulkResultDialog.vue";
 import { bulkResult, lastBulkResult } from "./bulkResult";
@@ -455,6 +457,38 @@ describe("ActionBar", () => {
     await flushPromises();
     expect(posted).toHaveLength(1);
     stopped.unmount();
+  });
+
+  it("hides an action whose route the session blocks", () => {
+    useConnectionStatusStore().applySession("c1", {
+      state: ConnectionSessionState.Connected,
+      blockedRoutes: { "vm.start": "This connection is read-only." },
+    } as never);
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [
+          {
+            id: "clone",
+            label: "Clone",
+            routeId: "vm.clone",
+            risk: RiskLevel.Safe,
+            requiresConfirm: false,
+          },
+          {
+            id: "start",
+            label: "Start",
+            routeId: "vm.start",
+            risk: RiskLevel.Write,
+            requiresConfirm: false,
+          },
+        ],
+      },
+    });
+    expect(bodyButton("Clone")).toBeTruthy();
+    expect(bodyButton("Start")).toBeUndefined();
+    w.unmount();
   });
 
   it("hides an action whose visibleWhen fails against the record", () => {

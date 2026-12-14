@@ -16,7 +16,7 @@ func triggerRoutes() []plugin.Route {
 		{ID: "postgresql.trigger.functions", Method: plugin.MethodGet, Path: "/trigger-functions", Permission: "postgresql.functions.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.trigger.functions", Handle: listTriggerFunctions},
 		{ID: "postgresql.trigger.create", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/triggers", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.trigger.create", Input: triggerCreateSchema(), Handle: createTrigger},
 		{ID: "postgresql.trigger.enable", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/triggers/{name}/enable", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.trigger.enable", Handle: enableTrigger},
-		{ID: "postgresql.trigger.disable", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/triggers/{name}/disable", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.trigger.disable", Handle: disableTrigger},
+		{ID: "postgresql.trigger.disable", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/triggers/{name}/disable", Permission: "postgresql.tables.write", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.trigger.disable", Handle: disableTrigger},
 		{ID: "postgresql.trigger.drop", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/triggers/{name}/drop", Permission: "postgresql.tables.write", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.trigger.drop", Handle: dropTrigger},
 	}
 }
@@ -220,8 +220,11 @@ func createTrigger(rc *plugin.RequestContext) (any, error) {
 	if err != nil || oid == 0 {
 		return nil, fmt.Errorf("%w: choose a trigger function", plugin.ErrInvalidInput)
 	}
-	_, pool, err := dbPool(rc)
+	s, pool, err := dbPool(rc)
 	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
 	var fnSchema, fnName string
@@ -235,7 +238,10 @@ WHERE p.oid = $1::oid AND p.prorettype = 'trigger'::regtype AND p.pronargs = 0`,
 	if err != nil {
 		return nil, err
 	}
-	return execDDL(rc, stmt)
+	if err := execOne(rc.Ctx, pool, stmt); err != nil {
+		return nil, err
+	}
+	return actionResult{OK: true}, nil
 }
 
 func triggerTarget(rc *plugin.RequestContext) (string, string, error) {

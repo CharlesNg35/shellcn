@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'Actions whose route the connected session refuses (a read-only connection''s writes) are no longer offered in action bars, row menus, table toolbars or the command palette, and a document editor whose save route is refused opens read-only instead of failing on Save. PostgreSQL connections now report their blocked routes, so a read-only PostgreSQL connection hides its write actions.'
+time: 2026-12-14T10:00:00Z

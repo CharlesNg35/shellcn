@@ -20,6 +20,7 @@ import {
 } from "./actionRules";
 import { uniqueTargets, type ActionTarget } from "./actionTarget";
 import { useActionRunner } from "./useActionRunner";
+import { useBlockedRoutes } from "./useBlockedRoutes";
 import { useActionFit } from "./actionFit";
 import { useRovingFocus } from "@/composables/useRovingFocus";
 
@@ -107,10 +108,13 @@ type RenderUnit =
   | { kind: "button"; action: Action }
   | { kind: "menu"; key: string; label: string; actions: Action[] };
 
+const blockedRoutes = useBlockedRoutes(() => props.connectionId);
 const shownActions = computed(() => {
   const count = uniqueTargets(actionTargets()).length;
-  return props.actions.filter((action) =>
-    isActionShown(action, count, ruleRecords.value),
+  return props.actions.filter(
+    (action) =>
+      blockedRoutes.offers(action) &&
+      isActionShown(action, count, ruleRecords.value),
   );
 });
 

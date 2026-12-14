@@ -136,6 +136,7 @@ import ActionBar from "../shared/ActionBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
 import { actionsByIds } from "../shared/actionRules";
+import { useBlockedRoutes } from "../shared/useBlockedRoutes";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -402,6 +403,7 @@ function pageRequest(targetFirst: number): PageRequest {
 const watchSource = computed(() =>
   withParams(tableConfig.value?.watch, tableControls.params.value),
 );
+const blockedRoutes = useBlockedRoutes(() => props.connectionId);
 const globalActions = computed(() =>
   resolveActions(tableConfig.value?.actionIds ?? []),
 );
@@ -1711,7 +1713,7 @@ const detailTitle = computed(() =>
 );
 
 function resolveActions(ids: string[]): Action[] {
-  return actionsByIds(props.actions, ids);
+  return actionsByIds(props.actions, ids).filter(blockedRoutes.offers);
 }
 
 async function onActionDone(

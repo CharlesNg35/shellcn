@@ -9,6 +9,7 @@ import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
+import { ConnectionSessionState } from "@/api/connectionSession";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
@@ -3213,6 +3214,32 @@ describe("streaming stub panels", () => {
         },
       },
     ]);
+    w.unmount();
+  });
+
+  it("opens read-only when the session blocks the save route", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({ body: "select 1" }));
+    useConnectionStatusStore().applySession("c1", {
+      state: ConnectionSessionState.Connected,
+      blockedRoutes: { "db.view.replace": "This connection is read-only." },
+    } as never);
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.view.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.view.replace",
+          saveMethod: "PUT",
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.findAll("button").some((b) => b.text().includes("Save"))).toBe(
+      false,
+    );
     w.unmount();
   });
 

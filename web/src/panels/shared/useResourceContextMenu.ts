@@ -3,6 +3,7 @@ import type { Action, Row } from "@/types/projection";
 import { RiskLevel } from "@/types/projection";
 import { isActionEnabled, isActionShown, riskMenuClass } from "./actionRules";
 import { selectionTitle, uniqueTargets } from "./actionTarget";
+import { useBlockedRoutes } from "./useBlockedRoutes";
 import {
   targetOf,
   useActionRunner,
@@ -19,6 +20,7 @@ export interface ResourceMenuOptions extends ActionRunnerOptions {
 // bulk rules as the action bar. Panels add their own items around it.
 export function useResourceContextMenu(opts: ResourceMenuOptions) {
   const runner = useActionRunner(opts);
+  const blockedRoutes = useBlockedRoutes(opts.connectionId);
 
   function actionItems(records: Row[]): MenuItem[] {
     const items: MenuItem[] = [];
@@ -28,7 +30,11 @@ export function useResourceContextMenu(opts: ResourceMenuOptions) {
     const targets = uniqueTargets(records.map(targetOf));
     const count = targets.length;
     for (const action of opts.actions()) {
-      if (!isActionShown(action, count, records)) continue;
+      if (
+        !blockedRoutes.offers(action) ||
+        !isActionShown(action, count, records)
+      )
+        continue;
       const item: MenuItem = {
         key: action.id,
         label: count > 1 ? selectionTitle(action, count) : action.label,

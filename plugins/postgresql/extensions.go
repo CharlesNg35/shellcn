@@ -10,8 +10,8 @@ import (
 func extensionRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "postgresql.extensions.list", Method: plugin.MethodGet, Path: "/databases/{database}/extensions", Permission: "postgresql.extensions.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.extensions.list", Handle: listExtensions},
-		{ID: "postgresql.extension.create", Method: plugin.MethodPost, Path: "/databases/{database}/extensions", Permission: "postgresql.extensions.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.extension.create", Input: extensionCreateSchema(), Handle: createExtension},
-		{ID: "postgresql.extension.update", Method: plugin.MethodPost, Path: "/databases/{database}/extensions/{name}/update", Permission: "postgresql.extensions.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.extension.update", Handle: updateExtension},
+		{ID: "postgresql.extension.create", Method: plugin.MethodPost, Path: "/databases/{database}/extensions", Permission: "postgresql.extensions.write", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.extension.create", Input: extensionCreateSchema(), Handle: createExtension},
+		{ID: "postgresql.extension.update", Method: plugin.MethodPost, Path: "/databases/{database}/extensions/{name}/update", Permission: "postgresql.extensions.write", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.extension.update", Handle: updateExtension},
 		{ID: "postgresql.extension.drop", Method: plugin.MethodPost, Path: "/databases/{database}/extensions/{name}/drop", Permission: "postgresql.extensions.delete", Risk: plugin.RiskDestructive, CriticalWhen: cascadeOn(), AuditEvent: "postgresql.extension.drop", Input: extensionDropSchema(), Handle: dropExtension},
 	}
 }
@@ -24,8 +24,8 @@ func extensionActions() []plugin.Action {
 	params := map[string]string{"database": "${panel.uid}", "name": "${record.name}"}
 	installed := &plugin.Condition{AllOf: []plugin.Rule{{Field: "installed", Op: plugin.OpEq, Value: true}}}
 	return []plugin.Action{
-		{ID: "postgresql.extension.create", Label: "Install extension", Icon: plugin.Lucide("puzzle"), RouteID: "postgresql.extension.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "extensions"}},
-		{ID: "postgresql.extension.update", Label: "Update", Icon: plugin.Lucide("arrow-up-circle"), RouteID: "postgresql.extension.update", Params: params, Target: "${record.name}", Noun: &plugin.Noun{One: "extension", Other: "extensions"}, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "upgradable", Op: plugin.OpEq, Value: true}}}, OnSuccess: &plugin.ActionSuccess{SelectTab: "extensions"}},
+		{ID: "postgresql.extension.create", Label: "Install extension", Icon: plugin.Lucide("puzzle"), RouteID: "postgresql.extension.create", Params: map[string]string{"database": "${resource.uid}"}, Confirm: true, ConfirmText: "An extension runs with the server's rights; some, such as dblink or file_fdw, reach the network or the server's files.", OnSuccess: &plugin.ActionSuccess{SelectTab: "extensions"}},
+		{ID: "postgresql.extension.update", Label: "Update", Icon: plugin.Lucide("arrow-up-circle"), RouteID: "postgresql.extension.update", Confirm: true, ConfirmText: "The update script runs with the server's rights and can change the extension's objects.", Params: params, Target: "${record.name}", Noun: &plugin.Noun{One: "extension", Other: "extensions"}, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "upgradable", Op: plugin.OpEq, Value: true}}}, OnSuccess: &plugin.ActionSuccess{SelectTab: "extensions"}},
 		{ID: "postgresql.extension.drop", Label: "Drop extension", Icon: plugin.Lucide("trash-2"), RouteID: "postgresql.extension.drop", Params: params, Target: "${record.name}", Confirm: true, ConfirmText: "Its types, functions and operators are removed from this database.", ConfirmNotes: []plugin.ConfirmNote{{When: cascadeOn(), Text: "Every object that depends on it is dropped too."}}, Noun: &plugin.Noun{One: "extension", Other: "extensions"}, VisibleWhen: installed, OnSuccess: &plugin.ActionSuccess{SelectTab: "extensions"}},
 	}
 }

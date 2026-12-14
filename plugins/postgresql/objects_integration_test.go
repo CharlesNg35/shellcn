@@ -227,6 +227,13 @@ func (e objectsEnv) view(t *testing.T) {
 	if _, err := e.call(t, replaceView, params, map[string]any{"content": edited, "original": original}); !errors.Is(err, plugin.ErrConflict) {
 		t.Fatalf("a stale original must conflict: %v", err)
 	}
+	if _, err := e.call(t, replaceView, params, map[string]any{"content": edited}); !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("a save without its baseline must conflict: %v", err)
+	}
+	upper := strings.Replace(edited, `"cheap"`, `"CHEAP"`, 1)
+	if _, err := e.call(t, replaceView, params, map[string]any{"content": upper, "force": true}); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf(`a header naming "CHEAP" must be refused for cheap: %v`, err)
+	}
 	injected := `CREATE OR REPLACE VIEW "obj_it"."cheap" AS SELECT id FROM obj_it.items; DROP TABLE obj_it.items`
 	if _, err := e.call(t, replaceView, params, map[string]any{"content": injected, "force": true}); err == nil {
 		t.Fatal("a second statement must be refused")

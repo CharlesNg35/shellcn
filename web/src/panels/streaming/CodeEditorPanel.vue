@@ -21,6 +21,7 @@ import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
 import { usePrivilegedSave } from "../shared/usePrivilegedSave";
+import { useBlockedRoutes } from "../shared/useBlockedRoutes";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
@@ -66,7 +67,9 @@ const { isDark } = useTheme();
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
 const privilegedSave = usePrivilegedSave(props);
-const editable = computed(() => Boolean(saveRouteId.value));
+const blockedRoutes = useBlockedRoutes(() => props.connectionId);
+// A session that refuses the save route (read-only) gets a read-only viewer.
+const editable = computed(() => blockedRoutes.allowed(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
     editable.value &&
