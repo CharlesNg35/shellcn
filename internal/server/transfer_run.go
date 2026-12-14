@@ -376,8 +376,16 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		params["keep_both"] = "1"
 	}
 	files := map[string][]plugin.UploadedFile{cfg.FieldName: {plugin.NewStreamedUpload(cfg.FieldName, name, sizeOr(e.Size), open)}}
-	if err := t.do(ctx, t.dst, cfg.RouteID, params, routeCall{files: files}); err != nil {
+	result, done, err := t.op(ctx, t.dst, cfg.RouteID, params, routeCall{files: files})
+	done()
+	if err != nil {
 		return err
+	}
+	// The route's answer names where the copy landed; the listings below
+	// still prove it. Without an answer the name is found by elimination.
+	stored := ""
+	if answer, ok := plugin.UploadResultOf(result); ok && len(answer.Files) == 1 {
+		stored = answer.Files[0].Name
 	}
 	if err := t.verify(ctx, e, folder, name, last); err != nil {
 		if name != e.Name {
@@ -391,6 +399,9 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
+	if before != nil && stored != "" && stored != e.Name {
+		taken = true
+	}
 	switch {
 	case taken:
 		after, err := t.filesIn(ctx, folder)
@@ -398,7 +409,7 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 			return err
 		}
 		t.taken[folder] = after
-		if !keptBoth(last.read, before, after) {
+		if !keptBoth(stored, last.read, before, after) {
 			t.kept = append(t.kept, e.Path)
 			return nil
 		}
@@ -451,9 +462,16 @@ func (t *transferRun) namesIn(ctx context.Context, folder string) (map[string]*i
 	return names, nil
 }
 
-// keptBoth confirms a move that kept both under a taken name: exactly one
-// name new to the folder since before its upload must hold the bytes sent.
-func keptBoth(read int64, before, after map[string]*int64) bool {
+// keptBoth confirms a move that kept both under a name other than its own.
+// When the upload named where it stored the copy, that name must be new to the
+// folder since before the upload and hold the bytes sent; otherwise exactly
+// one new name must.
+func keptBoth(stored string, read int64, before, after map[string]*int64) bool {
+	if stored != "" {
+		_, old := before[stored]
+		size := after[stored]
+		return !old && size != nil && *size == read
+	}
 	matches := 0
 	for n, size := range after {
 		if _, old := before[n]; !old && size != nil && *size == read {
