@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBusyAction } from "@/composables/useBusyAction";
 import { computed, reactive, ref, watch } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
@@ -64,7 +65,9 @@ function noteSources(parsed: LogLine[]): void {
     }
   }
 }
-const reconnecting = ref(false);
+const { busy: reconnecting, run: onReconnect } = useBusyAction(() =>
+  reconnect(),
+);
 
 const cfg = computed(() => props.config as LogStreamConfig | undefined);
 const controls = computed(() => cfg.value?.controls ?? []);
@@ -243,15 +246,6 @@ async function manualReconnect(): Promise<void> {
   }
   autoResume.reset();
   await resume();
-}
-
-async function onReconnect(): Promise<void> {
-  reconnecting.value = true;
-  try {
-    await reconnect();
-  } finally {
-    reconnecting.value = false;
-  }
 }
 
 // Re-stream with the current selection. The buffer is cleared so lines from
