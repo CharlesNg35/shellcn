@@ -352,6 +352,11 @@ import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import CanvasPanel from "./CanvasPanel.vue";
+
+// Canvas frames draw on the next animation frame.
+function canvasDrawn(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
 import TaskProgressPanel from "./TaskProgressPanel.vue";
 import { IDLE_END_MS, touchLayoutDrag } from "@/lib/layoutDrag";
 import { forgetCatalogs } from "../query/completionCache";
@@ -749,7 +754,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "button", x: 0, y: 0, width: 100, height: 100 }],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).toContain("rect");
     expect(canvasOps).toContain("textAlign:center");
     expect(canvasOps.filter((op) => op.startsWith("textBaseline:"))).toContain(
@@ -833,7 +838,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "card", x: 0, y: 0, width: 800, height: 450 }],
       }),
     });
-    await nextTick();
+    rafCallbacks.splice(0).forEach((cb) => cb(0));
 
     const canvas = w.get('[data-test="canvas-panel-canvas"]');
     vi.spyOn(canvas.element, "getBoundingClientRect").mockReturnValue({
@@ -898,7 +903,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "card", x: 0, y: 0, width: 800, height: 450 }],
       }),
     });
-    await nextTick();
+    rafCallbacks.splice(0).forEach((cb) => cb(0));
 
     const canvas = w.get('[data-test="canvas-panel-canvas"]');
     vi.spyOn(canvas.element, "getBoundingClientRect").mockReturnValue({
@@ -1298,7 +1303,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     const alphaOps = canvasOps.filter((op) => op.startsWith("globalAlpha:"));
     expect(alphaOps).toContain("globalAlpha:0.2");
     expect(alphaOps.at(-1)).toBe("globalAlpha:1");
@@ -1324,7 +1329,7 @@ describe("streaming stub panels", () => {
         }),
       }),
     ).not.toThrow();
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).toContain("rect");
     w.unmount();
   });
@@ -1368,7 +1373,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).not.toContain("drawImage");
     expect(imageOnload).toBeDefined();
     imageComplete = true;
@@ -1544,7 +1549,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
 
     for (const op of [
@@ -1584,6 +1589,51 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("draws queued canvas frames in order on one animation frame, and none while hidden", async () => {
+    const shown = ref(true);
+    const Host = defineComponent({
+      setup: () => () =>
+        h(KeepAlive, null, [
+          shown.value
+            ? h(CanvasPanel, { ...props, config: { interactive: true } })
+            : null,
+        ]),
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    const rects = () => canvasOps.filter((op) => op === "rect").length;
+    const frame = (x: number) =>
+      socket.emit("message", {
+        data: JSON.stringify({
+          commands: [
+            { type: "rect", x, y: 0, width: 1, height: 1, fill: "#fff" },
+          ],
+        }),
+      });
+
+    canvasOps.length = 0;
+    for (const x of [1, 2, 3]) frame(x);
+    expect(rects()).toBe(0);
+    await canvasDrawn();
+    expect(rects()).toBe(3);
+
+    shown.value = false;
+    await nextTick();
+    canvasOps.length = 0;
+    frame(4);
+    frame(5);
+    await canvasDrawn();
+    expect(rects()).toBe(0);
+
+    shown.value = true;
+    await nextTick();
+    await canvasDrawn();
+    expect(rects()).toBe(2);
+    w.unmount();
+  });
+
   it("throttles repeated canvas snapshots unless explicitly disabled", async () => {
     vi.spyOn(performance, "now")
       .mockReturnValueOnce(1000)
@@ -1618,7 +1668,7 @@ describe("streaming stub panels", () => {
     ]) {
       socket.emit("message", { data: JSON.stringify({ commands: [command] }) });
     }
-    await nextTick();
+    await canvasDrawn();
 
     const snapshots = socket.sent.filter((msg) =>
       msg.includes('"type":"snapshot"'),

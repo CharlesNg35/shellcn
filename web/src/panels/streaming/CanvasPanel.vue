@@ -11,6 +11,7 @@ import {
 import { useDebounceFn } from "@vueuse/core";
 import { useStream } from "@/composables/useStream";
 import { useTheme } from "@/composables/useTheme";
+import { useRenderGate } from "@/composables/panelLifecycle";
 import PanelLoader from "@/components/PanelLoader.vue";
 import {
   CanvasScaleMode,
@@ -25,7 +26,11 @@ import {
   type CanvasRendererSize,
   type CanvasResizeOptions,
 } from "./canvas/renderer2d";
-import type { CanvasModifierState, CanvasOutgoingEvent } from "./canvas/types";
+import type {
+  CanvasFrame,
+  CanvasModifierState,
+  CanvasOutgoingEvent,
+} from "./canvas/types";
 import StreamStatusBar from "./StreamStatusBar.vue";
 
 const props = defineProps<PanelProps>();
@@ -149,13 +154,48 @@ function canvasResizeOptions(): CanvasResizeOptions {
   };
 }
 
-function onFrame(frame: string): void {
+// Frames are a command stream (some commands answer the plugin), so none is
+// dropped: they queue and draw in order once per animation frame, and not at
+// all while the panel is hidden. A long hidden backlog keeps only what follows
+// the newest full clear, since everything before it is painted over.
+const MAX_PENDING_FRAMES = 500;
+let pendingFrames: CanvasFrame[] = [];
+const gate = useRenderGate(drawPending);
+
+function onFrame(raw: string): void {
+  let frame: CanvasFrame;
   try {
-    renderer.render(parseCanvasFrame(frame), cfg.value?.background);
-    hasRenderedFrame.value = true;
-    frameError.value = "";
+    frame = parseCanvasFrame(raw);
   } catch (err) {
     frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
+    return;
+  }
+  pendingFrames.push(frame);
+  if (pendingFrames.length > MAX_PENDING_FRAMES) {
+    let from = pendingFrames.length - 1;
+    while (from > 0 && !startsWithFullClear(pendingFrames[from])) from--;
+    if (from > 0) pendingFrames = pendingFrames.slice(from);
+  }
+  gate.schedule();
+}
+
+function startsWithFullClear(frame: CanvasFrame): boolean {
+  const first = frame.commands[0];
+  return first?.type === "clear" && !("width" in first) && !("height" in first);
+}
+
+function drawPending(): void {
+  const frames = pendingFrames;
+  pendingFrames = [];
+  try {
+    for (const frame of frames) renderer.render(frame, cfg.value?.background);
+  } catch (err) {
+    frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
+    return;
+  }
+  if (frames.length) {
+    hasRenderedFrame.value = true;
+    frameError.value = "";
   }
 }
 
