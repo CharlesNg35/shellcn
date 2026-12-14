@@ -42,6 +42,29 @@ func TestUploadResultOfFallsBackWhenTheAnswerNamesNoFiles(t *testing.T) {
 	}
 }
 
+func TestUploadResultOfRefusesAForgedAnswer(t *testing.T) {
+	forged := func(f StoredFile) UploadResult {
+		return UploadResult{OK: true, Files: []StoredFile{{Name: "fine.txt", Size: 1}, f}}
+	}
+	for name, answer := range map[string]any{
+		"climbs out":    forged(StoredFile{Name: "../../etc/passwd", Size: 1}),
+		"absolute":      forged(StoredFile{Name: "/abs", Size: 1}),
+		"backslash":     forged(StoredFile{Name: `..\x`, Size: 1}),
+		"nested":        forged(StoredFile{Name: "a/b", Size: 1}),
+		"empty name":    forged(StoredFile{Name: "", Size: 1}),
+		"dot":           forged(StoredFile{Name: ".", Size: 1}),
+		"dot dot":       forged(StoredFile{Name: "..", Size: 1}),
+		"negative size": forged(StoredFile{Name: "x", Size: -5}),
+		"not ok":        UploadResult{OK: false, Files: []StoredFile{{Name: "x", Size: 1}}},
+		"not ok json":   json.RawMessage(`{"ok":false,"files":[{"name":"x","size":1}]}`),
+		"climbs json":   json.RawMessage(`{"ok":true,"files":[{"name":"../../etc/passwd","size":1}]}`),
+	} {
+		if got, ok := UploadResultOf(answer); ok {
+			t.Errorf("%s: got %+v, want the listing fallback", name, got)
+		}
+	}
+}
+
 func TestCountingReaderCountsWhatWasRead(t *testing.T) {
 	c := &CountingReader{Reader: strings.NewReader("hello world")}
 	if _, err := io.CopyN(io.Discard, c, 5); err != nil {
