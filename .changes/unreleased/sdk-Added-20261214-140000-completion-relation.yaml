@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`CompletionCatalog.ColumnsOnDemand` and `CompletionRelationParam`.** A completion route whose catalog is past its size cap can leave tables listed without their columns and set `ColumnsOnDemand`; the editor then asks the same route for one table''s columns with the `relation` param set to the column parent (`"public.orders"`) when a completion needs them.'
+time: 2026-12-14T14:00:00.000000000Z

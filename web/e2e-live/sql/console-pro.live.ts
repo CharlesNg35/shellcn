@@ -18,6 +18,7 @@ test.describe.configure({ mode: "serial" });
 const pg = live.targets.postgres;
 const name = uniqueName("live-console-pro");
 const TABLE = "console_pro_tx";
+const BIG = "console_pro_big";
 
 function psql(sql: string): string {
   return docker(
@@ -110,6 +111,70 @@ test("completes columns with their types and shows a function's signature", asyn
   await expect(signature).toContainText("left(");
   await expect(page.locator(".cm-shellcn-signature-active")).toHaveCount(1);
   await snap(page, "signature-help");
+});
+
+test("a schema past the completion cap completes a table's columns when it is typed", async ({
+  page,
+}) => {
+  psql(`DROP SCHEMA IF EXISTS ${BIG} CASCADE; CREATE SCHEMA ${BIG};
+DO $$ BEGIN FOR i IN 0..54 LOOP
+  EXECUTE format('CREATE TABLE ${BIG}.t%s (%s)', lpad(i::text, 2, '0'),
+    (SELECT string_agg('c' || g || ' int', ', ') FROM generate_series(0, 999) g));
+END LOOP; END $$`);
+  try {
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      const relation = url.searchParams.get("p.relation");
+      if (url.pathname.endsWith(".completion") && relation)
+        asked.push(relation);
+    });
+    let catalogUrl = "";
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname.endsWith(".completion") &&
+        !url.searchParams.has("p.relation")
+      )
+        catalogUrl = request.url();
+    });
+    await open(page);
+    const popup = page.locator(".cm-tooltip-autocomplete");
+    await expect.poll(() => catalogUrl).not.toBe("");
+    const catalog = (await (await page.request.get(catalogUrl)).json()) as {
+      items: { type?: string; parent?: string; label: string }[];
+      columnsOnDemand?: boolean;
+    };
+    expect(
+      {
+        onDemand: catalog.columnsOnDemand,
+        t54: catalog.items.filter((i) => i.label === "t54"),
+        t54Columns: catalog.items.filter((i) => i.parent === `${BIG}.t54`)
+          .length,
+      },
+      `${catalog.items.length} items`,
+    ).toEqual({ onDemand: true, t54: [expect.anything()], t54Columns: 0 });
+    for (const theme of ["light", "dark"] as const) {
+      await setTheme(page, theme);
+      // The catalog is large; completion is asked again until it is in place.
+      await expect(async () => {
+        await write(page, "");
+        await page.keyboard.type("SELECT t54.c99");
+        await expect(popup.getByText("c999", { exact: true })).toBeVisible({
+          timeout: 2_000,
+        });
+      }).toPass();
+      await expect(popup).toContainText("integer");
+      await snapCurrent(page, "completion-columns-on-demand");
+      await page.keyboard.press("Escape");
+    }
+    await setTheme(page, "light");
+    expect(asked, "the left-out table's columns are asked for once").toEqual([
+      `${BIG}.t54`,
+    ]);
+  } finally {
+    psql(`DROP SCHEMA IF EXISTS ${BIG} CASCADE`);
+  }
 });
 
 test("signing out forgets the completion catalog, so the next user loads it fresh", async ({

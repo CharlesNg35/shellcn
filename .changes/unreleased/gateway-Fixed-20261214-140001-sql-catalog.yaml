@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'SQL completion on schemas with more than 50,000 columns keeps whole tables, puts the open schema''s first, and completes any other table''s columns when you type its name. A PostgreSQL connection that browses many databases keeps at most eight connection pools and closes idle ones, instead of holding server connections for every database it opened.'
+time: 2026-12-14T14:00:01.000000000Z

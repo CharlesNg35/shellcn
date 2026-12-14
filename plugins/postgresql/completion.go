@@ -3,6 +3,8 @@ package postgresql
 import (
 	"fmt"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -14,7 +16,7 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ORDER BY n.nspname, c.relname`
 
-const completionColumnsSQL = `
+const completionColumnsSelect = `
 SELECT n.nspname AS schema, c.relname AS relation, a.attname AS name,
        format_type(a.atttypid, a.atttypmod) AS type,
        a.attnotnull AS not_null,
@@ -23,9 +25,18 @@ FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE a.attnum > 0 AND NOT a.attisdropped
-  AND c.relkind IN ('r','p','v','m','f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-ORDER BY n.nspname, c.relname, a.attnum
+  AND c.relkind IN ('r','p','v','m','f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'`
+
+// completionColumnsSQL puts the picked schema's tables first, so a catalog cut
+// at the column cap keeps the ones most likely typed.
+const completionColumnsSQL = completionColumnsSelect + `
+ORDER BY (n.nspname = $2) DESC, n.nspname, c.relname, a.attnum
 LIMIT $1`
+
+const tableColumnsCompletionSQL = completionColumnsSelect + `
+  AND n.nspname = $1 AND c.relname = $2
+ORDER BY a.attnum
+LIMIT $3`
 
 // completionFunctionsSQL lists user functions and the documented built-ins,
 // leaving out type I/O, operator implementations and planner support.
@@ -50,10 +61,14 @@ var completionKeywords = []string{"ORDER BY", "GROUP BY", "PARTITION BY", "LEFT 
 // completionRoute serves the console's catalog for the picked database:
 // every table and view, their typed columns, and functions with signatures.
 // Unqualified names resolve in the picked schema, else the search path's.
+// With the relation param it serves that one table's columns.
 func completionRoute(rc *plugin.RequestContext) (any, error) {
 	s, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
+	}
+	if relation := rc.ParamOrQuery(plugin.CompletionRelationParam); relation != "" {
+		return tableColumnsCompletion(rc, s, pool, relation)
 	}
 	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
@@ -80,19 +95,11 @@ func completionRoute(rc *plugin.RequestContext) (any, error) {
 		cat.Namespace(ns, "schema")
 		cat.Table(ns, fmt.Sprint(r["name"]), kind == "v" || kind == "m", text(r["comment"]))
 	}
-	columns, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, completionColumnsSQL, []any{sqldb.CatalogColumnCap + 1})
+	columns, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, completionColumnsSQL, []any{sqldb.CatalogColumnCap + 1, schema})
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range columns {
-		var notes []string
-		if truthy(r["primary_key"]) {
-			notes = append(notes, "primary key")
-		} else if truthy(r["not_null"]) {
-			notes = append(notes, "not null")
-		}
-		cat.Column(fmt.Sprint(r["schema"]), fmt.Sprint(r["relation"]), fmt.Sprint(r["name"]), fmt.Sprint(r["type"]), notes...)
-	}
+	addColumns(cat, columns)
 	functions, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, completionFunctionsSQL, nil)
 	if err != nil {
 		return nil, err
@@ -101,6 +108,32 @@ func completionRoute(rc *plugin.RequestContext) (any, error) {
 		cat.Function(fmt.Sprint(r["name"]), sqldb.SplitParams(text(r["args"])), text(r["result"]), text(r["comment"]))
 	}
 	return cat.Result(), nil
+}
+
+func tableColumnsCompletion(rc *plugin.RequestContext, s *Session, pool *pgxpool.Pool, relation string) (any, error) {
+	schema, table, ok := sqldb.SplitRelation(relation)
+	if !ok {
+		return nil, fmt.Errorf("%w: relation must be schema.table", plugin.ErrInvalidInput)
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, tableColumnsCompletionSQL, []any{schema, table, sqldb.CatalogColumnCap})
+	if err != nil {
+		return nil, err
+	}
+	cat := sqldb.NewCatalog(schema)
+	addColumns(cat, rows)
+	return cat.Result(), nil
+}
+
+func addColumns(cat *sqldb.Catalog, rows []plugin.TableRow) {
+	for _, r := range rows {
+		var notes []string
+		if truthy(r["primary_key"]) {
+			notes = append(notes, "primary key")
+		} else if truthy(r["not_null"]) {
+			notes = append(notes, "not null")
+		}
+		cat.Column(fmt.Sprint(r["schema"]), fmt.Sprint(r["relation"]), fmt.Sprint(r["name"]), fmt.Sprint(r["type"]), notes...)
+	}
 }
 
 func text(v any) string {

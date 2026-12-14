@@ -41,8 +41,17 @@ type CompletionItem struct {
 // DefaultNamespace is where unqualified names resolve (the search path's
 // first schema, the selected database), so its tables complete unqualified.
 // Truncated reports a catalog cut at the plugin's size cap.
+// ColumnsOnDemand reports that tables listed without columns have them left
+// out, not missing: the editor asks the same route for one table's columns
+// with the CompletionRelationParam param set to the table's column parent
+// ("public.orders") when a completion needs them.
 type CompletionCatalog struct {
 	Items            []CompletionItem `json:"items"`
 	DefaultNamespace string           `json:"defaultNamespace,omitempty"`
 	Truncated        bool             `json:"truncated,omitempty"`
+	ColumnsOnDemand  bool             `json:"columnsOnDemand,omitempty"`
 }
+
+// CompletionRelationParam names the param of a completion route's request
+// for one table's columns.
+const CompletionRelationParam = "relation"

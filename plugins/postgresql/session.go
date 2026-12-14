@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +13,22 @@ import (
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
+
+// A session keeps at most maxDatabasePools pools, the configured database's
+// included, so browsing many databases cannot hold max_connections' worth of
+// server connections. A pool unused for poolIdleTTL is closed; past the cap
+// the least recently used one is, once it has been idle for poolEvictGrace so
+// a pool a route was just handed is never closed under it.
+const (
+	maxDatabasePools = 8
+	poolIdleTTL      = 10 * time.Minute
+	poolEvictGrace   = 30 * time.Second
+)
+
+type cachedPool struct {
+	pool *pgxpool.Pool
+	used time.Time
+}
 
 // Session brokers a PostgreSQL connection. A connection can browse every
 // database in the cluster, so pools are opened lazily per database (keyed by
@@ -21,9 +38,10 @@ type Session struct {
 	opts   options
 	net    plugin.NetTransport
 	baseDB string
+	now    func() time.Time
 
 	mu       sync.Mutex
-	pools    map[string]*pgxpool.Pool
+	pools    map[string]*cachedPool
 	requests *sqldb.RequestRegistry
 }
 
@@ -36,7 +54,8 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 		opts:     opts,
 		net:      cfg.Net,
 		baseDB:   opts.Database,
-		pools:    map[string]*pgxpool.Pool{},
+		now:      time.Now,
+		pools:    map[string]*cachedPool{},
 		requests: sqldb.NewRequestRegistry(),
 	}
 	if _, err := s.poolFor(ctx, opts.Database); err != nil {
@@ -57,9 +76,12 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 		database = s.baseDB
 	}
 	s.mu.Lock()
-	if pool := s.pools[database]; pool != nil {
+	if cached := s.pools[database]; cached != nil {
+		cached.used = s.now()
+		evicted := s.evictLocked(database)
 		s.mu.Unlock()
-		return pool, nil
+		closePools(evicted)
+		return cached.pool, nil
 	}
 	s.mu.Unlock()
 
@@ -78,13 +100,56 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if existing := s.pools[database]; existing != nil {
+		existing.used = s.now()
+		s.mu.Unlock()
 		pool.Close()
-		return existing, nil
+		return existing.pool, nil
 	}
-	s.pools[database] = pool
+	s.pools[database] = &cachedPool{pool: pool, used: s.now()}
+	evicted := s.evictLocked(database)
+	s.mu.Unlock()
+	closePools(evicted)
 	return pool, nil
+}
+
+// evictLocked removes the pools to close: those idle past poolIdleTTL, then
+// least recently used ones while over the cap. The configured database's
+// pool, the one just handed out, and pools with a connection in use stay.
+func (s *Session) evictLocked(keep string) []*pgxpool.Pool {
+	now := s.now()
+	var out []*pgxpool.Pool
+	evictable := func(name string, c *cachedPool, idle time.Duration) bool {
+		return name != keep && name != s.baseDB && now.Sub(c.used) >= idle && c.pool.Stat().AcquiredConns() == 0
+	}
+	for name, c := range s.pools {
+		if evictable(name, c, poolIdleTTL) {
+			delete(s.pools, name)
+			out = append(out, c.pool)
+		}
+	}
+	for len(s.pools) > maxDatabasePools {
+		victim := ""
+		for name, c := range s.pools {
+			if evictable(name, c, poolEvictGrace) && (victim == "" || c.used.Before(s.pools[victim].used)) {
+				victim = name
+			}
+		}
+		if victim == "" {
+			break
+		}
+		out = append(out, s.pools[victim].pool)
+		delete(s.pools, victim)
+	}
+	return out
+}
+
+// closePools closes pools off the caller's path: Close waits for any
+// connection still checked out.
+func closePools(pools []*pgxpool.Pool) {
+	for _, p := range pools {
+		plugin.Go("postgresql pool close", p.Close)
+	}
 }
 
 // closePool closes and forgets the cached pool for a database (e.g. before
@@ -96,11 +161,11 @@ func (s *Session) closePool(database string) {
 		return
 	}
 	s.mu.Lock()
-	pool := s.pools[database]
+	cached := s.pools[database]
 	delete(s.pools, database)
 	s.mu.Unlock()
-	if pool != nil {
-		pool.Close()
+	if cached != nil {
+		cached.pool.Close()
 	}
 }
 
@@ -133,10 +198,10 @@ func (s *Session) Close() error {
 	s.requests.Close()
 	s.mu.Lock()
 	pools := s.pools
-	s.pools = map[string]*pgxpool.Pool{}
+	s.pools = map[string]*cachedPool{}
 	s.mu.Unlock()
-	for _, pool := range pools {
-		pool.Close()
+	for _, cached := range pools {
+		cached.pool.Close()
 	}
 	return nil
 }

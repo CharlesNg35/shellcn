@@ -758,6 +758,7 @@ function editorCompletions(
     catalog: catalog ?? { items: [] },
     dialect: SQL_DIALECTS[normalized],
     sql: isSql,
+    loadColumns: catalog?.loadColumns,
   });
 }
 

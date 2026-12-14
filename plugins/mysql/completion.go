@@ -13,11 +13,19 @@ FROM information_schema.TABLES
 WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql') AND (? = '' OR TABLE_SCHEMA = ?)
 ORDER BY TABLE_SCHEMA, TABLE_NAME`
 
-const completionColumnsSQL = `
+const completionColumnsSelect = `
 SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS relation, COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_KEY AS column_key
 FROM information_schema.COLUMNS
-WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql') AND (? = '' OR TABLE_SCHEMA = ?)
-ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
+WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql')`
+
+// completionColumnsSQL puts the default database's tables first, so a catalog
+// cut at the column cap keeps the ones most likely typed.
+const completionColumnsSQL = completionColumnsSelect + ` AND (? = '' OR TABLE_SCHEMA = ?)
+ORDER BY (TABLE_SCHEMA = ?) DESC, TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
+LIMIT ?`
+
+const tableColumnsCompletionSQL = completionColumnsSelect + ` AND TABLE_SCHEMA = ? AND TABLE_NAME = ?
+ORDER BY ORDINAL_POSITION
 LIMIT ?`
 
 const completionRoutinesSQL = `
@@ -33,11 +41,15 @@ var completionKeywords = []string{"ORDER BY", "GROUP BY", "LEFT JOIN", "INNER JO
 
 // completionRoute serves the console's catalog: tables and views of the
 // picked database (every database when none is picked), their typed columns,
-// stored functions and the common built-ins with signatures.
+// stored functions and the common built-ins with signatures. With the
+// relation param it serves that one table's columns.
 func completionRoute(rc *plugin.RequestContext) (any, error) {
 	s, err := mysqlSession(rc)
 	if err != nil {
 		return nil, err
+	}
+	if relation := rc.ParamOrQuery(plugin.CompletionRelationParam); relation != "" {
+		return tableColumnsCompletion(rc, s, relation)
 	}
 	database, err := myIdent.Optional(rc.Query().Get("p.database"))
 	if err != nil {
@@ -58,19 +70,11 @@ func completionRoute(rc *plugin.RequestContext) (any, error) {
 		cat.Namespace(db, "database")
 		cat.Table(db, fmt.Sprint(r["name"]), fmt.Sprint(r["kind"]) == "VIEW", text(r["comment"]))
 	}
-	columns, err := queryRows(rc.Ctx, s, completionColumnsSQL, []any{database, database, sqldb.CatalogColumnCap + 1})
+	columns, err := queryRows(rc.Ctx, s, completionColumnsSQL, []any{database, database, def, sqldb.CatalogColumnCap + 1})
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range columns {
-		var notes []string
-		if fmt.Sprint(r["column_key"]) == "PRI" {
-			notes = append(notes, "primary key")
-		} else if fmt.Sprint(r["nullable"]) == "NO" {
-			notes = append(notes, "not null")
-		}
-		cat.Column(fmt.Sprint(r["database_name"]), fmt.Sprint(r["relation"]), fmt.Sprint(r["name"]), fmt.Sprint(r["type"]), notes...)
-	}
+	addColumns(cat, columns)
 	routines, err := queryRows(rc.Ctx, s, completionRoutinesSQL, []any{database, database})
 	if err != nil {
 		return nil, err
@@ -82,6 +86,32 @@ func completionRoute(rc *plugin.RequestContext) (any, error) {
 		cat.Function(f.name, f.params, f.returns, f.info)
 	}
 	return cat.Result(), nil
+}
+
+func tableColumnsCompletion(rc *plugin.RequestContext, s *Session, relation string) (any, error) {
+	database, table, ok := sqldb.SplitRelation(relation)
+	if !ok {
+		return nil, fmt.Errorf("%w: relation must be database.table", plugin.ErrInvalidInput)
+	}
+	rows, err := queryRows(rc.Ctx, s, tableColumnsCompletionSQL, []any{database, table, sqldb.CatalogColumnCap})
+	if err != nil {
+		return nil, err
+	}
+	cat := sqldb.NewCatalog(database)
+	addColumns(cat, rows)
+	return cat.Result(), nil
+}
+
+func addColumns(cat *sqldb.Catalog, rows []plugin.TableRow) {
+	for _, r := range rows {
+		var notes []string
+		if fmt.Sprint(r["column_key"]) == "PRI" {
+			notes = append(notes, "primary key")
+		} else if fmt.Sprint(r["nullable"]) == "NO" {
+			notes = append(notes, "not null")
+		}
+		cat.Column(fmt.Sprint(r["database_name"]), fmt.Sprint(r["relation"]), fmt.Sprint(r["name"]), fmt.Sprint(r["type"]), notes...)
+	}
 }
 
 func text(v any) string {

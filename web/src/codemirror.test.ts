@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
 import {
   darkPalette,
   darkTokens,
@@ -8,9 +13,11 @@ import {
 } from "./codemirror";
 import {
   buildSqlSchema,
+  onDemandColumnSource,
   signatureIndex,
   statementTables,
 } from "./codemirrorCompletion";
+import type { CompletionCatalog } from "./types/completion";
 import { callAt } from "./codemirrorSignature";
 import { contrast, paint, parse } from "./test/contrast";
 
@@ -212,5 +219,88 @@ describe("statementTables", () => {
     ]);
     expect(statementTables("UPDATE accounts SET ")).toEqual(["accounts"]);
     expect(statementTables("INSERT INTO `logs` (")).toEqual(["logs"]);
+  });
+});
+
+describe("onDemandColumnSource", () => {
+  const catalog: CompletionCatalog = {
+    defaultNamespace: "shop",
+    columnsOnDemand: true,
+    items: [
+      { label: "shop", type: "namespace" },
+      { label: "orders", type: "table", parent: "shop" },
+      { label: "events", type: "table", parent: "audit" },
+      { label: "kept", type: "table", parent: "shop" },
+      { label: "id", type: "column", parent: "shop.kept" },
+    ],
+  };
+  const columnsOf = (relation: string): CompletionCatalog => ({
+    items: [
+      { label: "id", type: "column", parent: relation, detail: "bigint" },
+      { label: "total", type: "column", parent: relation, detail: "numeric" },
+    ],
+  });
+
+  async function complete(
+    source: NonNullable<ReturnType<typeof onDemandColumnSource>>,
+    doc: string,
+  ): Promise<CompletionResult | null> {
+    const pos = doc.indexOf("|");
+    const state = EditorState.create({ doc: doc.replace("|", "") });
+    return source(new CompletionContext(state, pos, false));
+  }
+
+  it("asks for a left-out table's columns once, after its name and a dot", async () => {
+    const load = vi.fn(async (r: string) => columnsOf(r));
+    const source = onDemandColumnSource(catalog, load)!;
+
+    const first = await complete(source, "SELECT orders.to| FROM orders");
+    expect(first?.options.map((o) => o.label)).toEqual(["id", "total"]);
+    expect(first?.from).toBe("SELECT orders.".length);
+    await complete(source, "SELECT orders.| FROM orders");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith("shop.orders");
+  });
+
+  it("resolves an alias and a qualified name", async () => {
+    const load = vi.fn(async (r: string) => columnsOf(r));
+    const source = onDemandColumnSource(catalog, load)!;
+
+    const aliased = await complete(source, "SELECT e.| FROM audit.events e");
+    expect(aliased?.options).toHaveLength(2);
+    expect(load).toHaveBeenLastCalledWith("audit.events");
+    await complete(source, "SELECT * FROM shop.orders WHERE shop.orders.|");
+    expect(load).toHaveBeenLastCalledWith("shop.orders");
+  });
+
+  it("offers a bare word the columns of the tables its statement reads", async () => {
+    const source = onDemandColumnSource(catalog, async (r) => columnsOf(r))!;
+
+    const result = await complete(source, "SELECT to| FROM orders");
+    expect(result?.options.map((o) => [o.label, o.boost])).toEqual([
+      ["id", 4],
+      ["total", 4],
+    ]);
+  });
+
+  it("leaves tables the catalog carries whole to the catalog", async () => {
+    const load = vi.fn(async (r: string) => columnsOf(r));
+    const source = onDemandColumnSource(catalog, load)!;
+
+    expect(await complete(source, "SELECT kept.| FROM kept")).toBeNull();
+    expect(await complete(source, "SELECT shop.|")).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("asks again after a failed answer", async () => {
+    const load = vi
+      .fn<(r: string) => Promise<CompletionCatalog>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(async (r) => columnsOf(r));
+    const source = onDemandColumnSource(catalog, load)!;
+
+    expect(await complete(source, "SELECT orders.| FROM orders")).toBeNull();
+    const retried = await complete(source, "SELECT orders.| FROM orders");
+    expect(retried?.options).toHaveLength(2);
   });
 });
