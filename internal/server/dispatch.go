@@ -839,7 +839,8 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		// user it took access from is told so here rather than told to retry.
 		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
 			s.auditEvent(ctx, res, models.AuditDenied, denied)
-			_ = c.Close(accessEndedStatus, accessEndedReason)
+			end := accessEnd(denied)
+			_ = c.Close(end.code, end.reason)
 			return
 		}
 		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)

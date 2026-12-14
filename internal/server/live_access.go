@@ -667,10 +667,14 @@ func (s *Server) accessVerdictAtOpen(ctx context.Context, res resolved) error {
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
+		ls.sessionExpiry = sess.ExpiresAt
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
 	defer cancel()
-	denied, _ := newAccessLookup(s).verdict(checkCtx, ls)
+	denied, err := newAccessLookup(s).verdict(checkCtx, ls)
+	if err != nil {
+		s.deps.Logger.Warn("access check of an opening stream failed; it reconnects and is checked again", "route", res.route.ID, "err", err)
+	}
 	return denied
 }
 
