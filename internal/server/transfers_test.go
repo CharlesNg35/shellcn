@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -36,6 +37,7 @@ type memDisk struct {
 	storesShort    int              // uploads keep this many bytes fewer than they read
 	hideDotFor     map[string]bool  // these connections list no dotfiles
 	listings       map[string]int   // first pages listed, per folder
+	intrude        map[string]int   // uploading this file also drops an intruder.bin of that many bytes beside it
 }
 
 var (
@@ -206,6 +208,9 @@ func (memFSPlugin) Routes() []plugin.Route {
 				}
 				_ = src.Close()
 				d.put(target, b[:max(0, len(b)-d.storesShort)])
+				if n, ok := d.intrude[f.Filename]; ok {
+					d.put(path.Join(path.Dir(target), "intruder.bin"), bytes.Repeat([]byte("i"), n))
+				}
 			}
 			return map[string]bool{"ok": true}, nil
 		}),
@@ -744,15 +749,32 @@ func TestAMoveThatKeepsBothListsTheTargetOnlyForTakenNames(t *testing.T) {
 	b.mu.Lock()
 	got := b.listings["/in"]
 	b.mu.Unlock()
-	// One listing to learn the names, one after each of the 2 taken names,
-	// and one to confirm the 18 free names together.
-	if got != 4 {
-		t.Fatalf("the target folder was listed %d times, want 4", got)
+	// One listing to learn the names, one right before and one right after
+	// each of the 2 taken names, and one to confirm the 18 free names together.
+	if got != 6 {
+		t.Fatalf("the target folder was listed %d times, want 6", got)
 	}
 	for _, p := range items {
 		if _, ok := a.get(p); ok {
 			t.Fatalf("%s stayed", p)
 		}
+	}
+}
+
+func TestAKeepBothMoveIntoATakenNameIgnoresWhatOthersWroteEarlier(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/in/z.txt", []byte("zzzzzzz"))
+	a.put("/in/a.txt", []byte("0123456789"))
+	b.put("/out/a.txt", []byte("old"))
+	b.storesShort = 5
+	// Another writer adds a file the size of a.txt while z.txt uploads,
+	// before a.txt's own upload stores it short.
+	b.intrude = map[string]int{"z.txt": 10}
+
+	runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/z.txt", "/in/a.txt"))
+	if got, _ := a.get("/in/a.txt"); string(got) != "0123456789" {
+		t.Fatalf("the original of a short copy is gone: %q", got)
 	}
 }
 

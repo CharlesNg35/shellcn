@@ -320,7 +320,16 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		if before, err = t.namesIn(ctx, folder); err != nil {
 			return err
 		}
-		_, taken = before[e.Name]
+		if _, taken = before[e.Name]; taken {
+			// The copy will land under a name the target picks, found by
+			// what is new since this listing, so it is taken right before
+			// the upload and not trusted from the cache.
+			if before, err = t.filesIn(ctx, folder); err != nil {
+				return err
+			}
+			t.taken[folder] = before
+			_, taken = before[e.Name]
+		}
 	}
 	replacing := t.req.Conflict == conflictOverwrite
 	if replacing && !t.staged {
@@ -398,7 +407,8 @@ func (t *transferRun) filesIn(ctx context.Context, folder string) (map[string]*i
 // namesIn is what a move that keeps both knows of folder's names: one listing
 // the first time, then kept current with the names this transfer itself
 // takes, so a file whose name is free costs no listing of its own and is
-// confirmed with the rest of the folder in settle.
+// confirmed with the rest of the folder in settle. A name it reports taken is
+// listed again right before its upload.
 func (t *transferRun) namesIn(ctx context.Context, folder string) (map[string]*int64, error) {
 	if names, ok := t.taken[folder]; ok {
 		return names, nil
