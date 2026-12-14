@@ -82,12 +82,20 @@ const requiresChange = computed(
     props.source != null &&
     editorConfig.value?.initialContent === undefined,
 );
+// The editor holds back a large document's text while typing, so a guard
+// has it delivered first. Only a held-back change: copying the editor's text
+// over would undo a reload that has set the text but not yet the editor.
+function hasUnsavedEdits(): boolean {
+  editor?.flushChange();
+  return editable.value && changed.value;
+}
+
 useCloseGuard(() =>
-  editable.value && changed.value ? "The editor has unsaved changes." : null,
+  hasUnsavedEdits() ? "The editor has unsaved changes." : null,
 );
 
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: () => editable.value && changed.value,
+  isDirty: hasUnsavedEdits,
   header: "Discard unsaved editor changes?",
   message: "This editor has unsaved changes. Discard them and reload?",
 });
@@ -146,7 +154,7 @@ useConnectionInvalidationRefresh({
   connectionId: () => props.connectionId,
   refresh: load,
   canRefresh: () =>
-    !changed.value &&
+    !hasUnsavedEdits() &&
     !saving.value &&
     !previewing.value &&
     !showDiff.value &&
@@ -267,9 +275,11 @@ async function mountEditor(request = loadRequest): Promise<void> {
       language: language.value,
       readOnly: !editable.value,
       ariaLabel: "Code editor",
+      onDocChanged() {
+        saved.value = false;
+      },
       onChange(value) {
         text.value = value;
-        saved.value = false;
       },
     });
   } catch {

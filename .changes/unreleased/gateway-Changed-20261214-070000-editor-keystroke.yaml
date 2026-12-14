@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: Typing in a large document (over 200,000 characters) no longer copies the whole text out of the editor on every keystroke; the copy is made once typing pauses, on blur, or when the text is read to save or compare
+time: 2026-12-14T07:00:00.000000+00:00

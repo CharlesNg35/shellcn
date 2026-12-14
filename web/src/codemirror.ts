@@ -65,6 +65,7 @@ import type { CompletionCatalog } from "@/types/completion";
 import { completionExtension } from "./codemirrorCompletion";
 import { tags } from "@lezer/highlight";
 import { editorKeymapSync } from "./codemirrorKeymap";
+import { changeReporter, docText } from "./codemirrorChange";
 import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
 import { http } from "@codemirror/legacy-modes/mode/http";
 import { nginx } from "@codemirror/legacy-modes/mode/nginx";
@@ -85,6 +86,8 @@ export interface CodeMirrorEditor {
   readOnly: Compartment;
   theme: Compartment;
   completions: Compartment;
+  // Delivers a change onChange is still holding back for a large document.
+  flushChange: () => void;
 }
 
 export interface CodeMirrorOptions {
@@ -100,6 +103,8 @@ export interface CodeMirrorOptions {
   authoring?: boolean;
   // Fold markers for reading nested documents in a read-only view.
   folding?: boolean;
+  // On a large document this is held back until typing pauses (see
+  // codemirrorChange); onDocChanged fires on every change.
   onChange?: (value: string) => void;
   // Cheaper than onChange for large documents: the caller reads the text
   // only when it needs it.
@@ -859,6 +864,7 @@ export function createCodeMirrorEditor(
   const theme = new Compartment();
   const completions = new Compartment();
   const keymapMode = new Compartment();
+  const changes = options.onChange ? changeReporter(options.onChange) : null;
   const state = EditorState.create({
     doc: options.value,
     extensions: [
@@ -869,11 +875,12 @@ export function createCodeMirrorEditor(
       EditorView.contentAttributes.of({
         "aria-label": options.ariaLabel ?? "Code editor",
       }),
-      EditorView.updateListener.of((update) => {
-        if (!update.docChanged) return;
-        options.onDocChanged?.();
-        options.onChange?.(update.state.doc.toString());
-      }),
+      options.onDocChanged
+        ? EditorView.updateListener.of((update) => {
+            if (update.docChanged) options.onDocChanged?.();
+          })
+        : [],
+      changes?.extension ?? [],
       options.authoring ? authoringSetup : [],
       options.folding && !options.authoring
         ? [foldMarkers(), foldMarkerTheme, keymap.of(foldKeymap)]
@@ -900,6 +907,7 @@ export function createCodeMirrorEditor(
     readOnly,
     theme,
     completions,
+    flushChange: () => changes?.flush(),
   };
 }
 
@@ -992,14 +1000,16 @@ export function createCodeMirrorDiffView(
 }
 
 export function editorValue(editor: CodeMirrorEditor | null): string {
-  return editor?.view.state.doc.toString() ?? "";
+  if (!editor) return "";
+  editor.flushChange();
+  return docText(editor.view.state.doc);
 }
 
 export function setEditorValue(
   editor: CodeMirrorEditor | null,
   value: string,
 ): void {
-  if (!editor || editor.view.state.doc.toString() === value) return;
+  if (!editor || docText(editor.view.state.doc) === value) return;
   editor.view.dispatch({
     changes: { from: 0, to: editor.view.state.doc.length, insert: value },
   });
