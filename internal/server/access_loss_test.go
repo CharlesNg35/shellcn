@@ -71,6 +71,15 @@ func expectAccessEnded(t *testing.T, s *liveSink, what string) {
 	}
 }
 
+// expectSignInEnded wants 4401: the browser session that opened the stream
+// ended, so it reopens only after signing in again.
+func expectSignInEnded(t *testing.T, s *liveSink, what string) {
+	t.Helper()
+	if code := endsWithin(s, 3*time.Second); code != 4401 {
+		t.Fatalf("%s: close status %d, want 4401, final (sign in again)", what, code)
+	}
+}
+
 func expectStillOpen(t *testing.T, s *liveSink, what string) {
 	t.Helper()
 	if code := endsWithin(s, 300*time.Millisecond); code != -1 {
@@ -140,7 +149,7 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 		if r := h.do(t, http.MethodPost, "/api/auth/logout", "op", nil); r.Status != http.StatusOK {
 			t.Fatalf("logout: %d %s", r.Status, r.Body)
 		}
-		expectAccessEnded(t, signedOut, "a stream of the signed-out browser session")
+		expectSignInEnded(t, signedOut, "a stream of the signed-out browser session")
 		expectStillOpen(t, otherDevice, "the same user's stream on another device")
 	})
 	t.Run("an unrelated change ends nothing", func(t *testing.T) {
@@ -157,6 +166,11 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 
 func deniedRows(t *testing.T, h *harness, user, event string) int {
 	t.Helper()
+	return streamAuditRows(t, h, user, event, "denied")
+}
+
+func streamAuditRows(t *testing.T, h *harness, user, event, result string) int {
+	t.Helper()
 	resp := h.do(t, http.MethodGet, "/api/admin/users/"+user+"/audit?event="+event, "admin", nil)
 	var page struct {
 		Items []struct {
@@ -166,7 +180,7 @@ func deniedRows(t *testing.T, h *harness, user, event string) int {
 	_ = json.Unmarshal(resp.Body, &page)
 	n := 0
 	for _, it := range page.Items {
-		if it.Result == "denied" {
+		if it.Result == result {
 			n++
 		}
 	}
@@ -225,7 +239,7 @@ func TestAPasswordChangeEndsTheStreamsOfOlderSessions(t *testing.T) {
 	if r.Status != http.StatusOK {
 		t.Fatalf("change password: %d %s", r.Status, r.Body)
 	}
-	expectAccessEnded(t, stolen, "a stream of a session the password change invalidated")
+	expectSignInEnded(t, stolen, "a stream of a session the password change invalidated")
 
 	updated, _ := h.store.Users.GetByID(ctx, "pw-op")
 	h.sessions["pw-op"] = h.sessionMgr.Create("pw-op", updated.SessionVersion)
@@ -535,13 +549,38 @@ func TestAStreamEndsWhenTheBrowserSessionThatOpenedItExpires(t *testing.T) {
 	h.sessions["op"] = short.Create("op")
 	c := openSink(t, h, "op", "c-op")
 	expectStillOpen(t, c, "a stream before its session expires")
-	if code := endsWithin(c, 3*time.Second); code != 4401 {
-		t.Fatalf("a stream whose session expired: close status %d, want 4401", code)
-	}
+	expectSignInEnded(t, c, "a stream whose session expired")
 	// The audit is read through a fresh admin session, as the old ones expired.
+	// An expiry is the session running its course, not a refused access.
 	h.sessions["admin"] = short.Create("admin")
-	waitUntil(t, time.Second, func() bool { return deniedRows(t, h, "op", "tester.sink") == 1 })
-	if n := deniedRows(t, h, "op", "tester.sink"); n != 1 {
-		t.Fatalf("denied audit rows for the expired stream = %d, want 1", n)
+	waitUntil(t, time.Second, func() bool { return streamAuditRows(t, h, "op", "tester.sink", "ended") == 1 })
+	if n := streamAuditRows(t, h, "op", "tester.sink", "ended"); n != 1 {
+		t.Fatalf("ended audit rows for the expired stream = %d, want 1", n)
+	}
+	if n := deniedRows(t, h, "op", "tester.sink"); n != 0 {
+		t.Fatalf("an expiry was audited as %d denials", n)
+	}
+}
+
+// A stream closed before its session expires leaves its expiry timer stopped:
+// nothing is audited for it when the session would have expired.
+func TestAStreamClosedBeforeItsSessionExpiresRecordsNothingAtExpiry(t *testing.T) {
+	short := auth.NewSessionManager(1200 * time.Millisecond)
+	h := newHarness(t, func(d *server.Deps) { d.SessionMgr = short })
+	h.sessions["op"] = short.Create("op")
+	tok := h.mintTicket(t, "op", "c-op", "tester.sink", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-op/x/tester.sink?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if err := c.Close(websocket.StatusNormalClosure, "done"); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	time.Sleep(1800 * time.Millisecond)
+	h.sessions["admin"] = short.Create("admin")
+	for _, result := range []string{"ended", "denied"} {
+		if n := streamAuditRows(t, h, "op", "tester.sink", result); n != 0 {
+			t.Fatalf("%d %s audit rows for a stream that closed before its session expired", n, result)
+		}
 	}
 }

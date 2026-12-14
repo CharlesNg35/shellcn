@@ -1061,9 +1061,17 @@ loses its open shells too; the browser that changed the password keeps a new
 session and opens new streams.
 
 A stream opened by a browser session ends when that session expires, with 4401
-("Your session has expired. Sign in again to reconnect.") and one denied audit
-row: a timer set when the stream registers ends it on time, and every check
-also refuses a stream whose session has expired. Viewers treat 4401 as final.
+("Your session has expired. Sign in again to reconnect.") and one audit row with
+the result `ended`, not `denied`: the session ran its course, nothing was
+refused. A timer set when the stream registers ends it on time and is stopped
+when the stream ends any other way; every check also refuses a stream whose
+session has expired. Every end of the browser session closes its streams with
+4401: expiry, signing out, and a password change that replaced the session
+("Your session has ended. Sign in again to reconnect."). 4403 is kept for a
+lost permission or credential. Viewers treat both as final. On 4401 the app
+asks the server nothing more and goes to the sign-in page, which shows the
+stream's reason until the next sign-in. Expiry is measured on each instance's
+own clock, so clock skew between instances shifts it by that skew.
 
 A stream that fails the check closes with 4403 ("Your access to this connection
 has ended."), which viewers treat as final (no Reconnect; the connection shows
@@ -1075,7 +1083,8 @@ session scan can miss a session still being opened, and the stream's first
 check closes it instead. For the same reason, a stream still opening when a
 save both changes how its connection is reached and takes its user's access
 away is checked before it would close with the retryable "settings changed"
-status, and closes with 4403 instead. Signing out ends the streams that browser session
+status, and closes with the access verdict instead (4403, or 4401 if its
+browser session ended). Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.

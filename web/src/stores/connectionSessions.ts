@@ -14,8 +14,9 @@ import { cleanupConnection } from "./connectionCleanup";
 import { ConnectCause } from "../panels/connect/connectError";
 import { useConnectionStatusStore } from "./connectionStatus";
 import { useCloseGuardsStore } from "./closeGuards";
-import { SESSION_EXPIRED_CODE, useStreamChannelsStore } from "./streamChannels";
+import { SIGN_IN_ENDED_CODE, useStreamChannelsStore } from "./streamChannels";
 import { useWorkspaceStore } from "./workspace";
+import { useAuthStore } from "./auth";
 import { registerSessionCleanup } from "./session";
 import { announceLifecycle } from "./lifecycleNotices";
 import { useConnectionsStore } from "./connections";
@@ -30,6 +31,7 @@ export const useConnectionSessionsStore = defineStore(
     const ws = useWorkspaceStore();
     const live = useConnectionStatusStore();
     const streams = useStreamChannelsStore();
+    const auth = useAuthStore();
 
     function connectedIds(): string[] {
       return ws.connectedIds();
@@ -231,6 +233,18 @@ export const useConnectionSessionsStore = defineStore(
       const connectionId = key.slice(0, key.indexOf(":"));
       if (!connectionId || !ws.isConnected(connectionId)) return;
       const reason = streams.reason(key);
+      // The browser session itself ended: every request would now fail, so
+      // the stream's reason goes straight to the sign-in page, and the
+      // connection waits disconnected for the next connect after it.
+      if (code === SIGN_IN_ENDED_CODE) {
+        const notice = reason || "Sign in again to reconnect.";
+        ws.setConnected(connectionId, false);
+        cleanupConnection(connectionId);
+        if (connectedIds().length === 0) stopHeartbeat();
+        live.failed(connectionId, notice, { cause: ConnectCause.SignedOut });
+        auth.endSignIn(notice);
+        return;
+      }
       try {
         const session = await connectionSessionStatus(connectionId);
         if (
@@ -239,10 +253,7 @@ export const useConnectionSessionsStore = defineStore(
           reason
         ) {
           live.failed(connectionId, reason, {
-            cause:
-              code === SESSION_EXPIRED_CODE
-                ? ConnectCause.SessionExpired
-                : ConnectCause.AccessEnded,
+            cause: ConnectCause.AccessEnded,
           });
         }
       } catch {

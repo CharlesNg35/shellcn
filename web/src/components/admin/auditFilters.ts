@@ -14,6 +14,7 @@ export const auditResultOptions = [
   { label: "Allowed", value: "allowed" },
   { label: "Denied", value: "denied" },
   { label: "Error", value: "error" },
+  { label: "Ended", value: "ended" },
 ];
 
 export const auditRiskOptions = [

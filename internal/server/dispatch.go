@@ -838,7 +838,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		// The save's own access check ran before this stream registered, so a
 		// user it took access from is told so here rather than told to retry.
 		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
-			s.auditEvent(ctx, res, models.AuditDenied, denied)
+			s.auditEvent(ctx, res, endResult(denied), denied)
 			end := accessEnd(denied)
 			_ = c.Close(end.code, end.reason)
 			return

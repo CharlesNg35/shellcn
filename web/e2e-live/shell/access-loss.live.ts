@@ -15,6 +15,7 @@ import {
 } from "../smoke";
 
 const ENDED = "Your access to this connection has ended.";
+const SIGN_IN_ENDED = "Your session has ended. Sign in again to reconnect.";
 
 async function grant(admin: Page, connId: string, userId: string) {
   const res = await admin.request.post(`/api/connections/${connId}/grants`, {
@@ -120,13 +121,16 @@ test("a password change ends the shells a stolen cookie holds and keeps the new 
 
   await expect
     .poll(async () => (await rawShell(thief)).code, { timeout: 10_000 })
-    .toBe(4403);
-  expect((await rawShell(thief)).reason).toBe(ENDED);
-  console.log("RAW", JSON.stringify(await rawShell(thief)));
-  // The stolen session is signed out, not offered its shell back.
+    .toBe(4401);
+  expect((await rawShell(thief)).reason).toBe(SIGN_IN_ENDED);
+  // The stolen session is signed out, not offered its shell back, and the
+  // sign-in page says why.
   await expect(thief.locator("#login-username")).toBeVisible({
     timeout: 15_000,
   });
+  await expect(thief.getByTestId("sign-in-notice")).toContainText(
+    SIGN_IN_ENDED,
+  );
   expect(await offeredReconnect(thief)).toBe(false);
   await liveShot(thief, "access-loss-stolen-session");
 
@@ -258,6 +262,7 @@ test("unsharing a credential ends the shell that signed in with it", async ({
     timeout: 15_000,
   });
   await expect(main(holder.page).getByText("Access ended")).toBeVisible();
+  await expect(main(holder.page).getByText(ENDED)).toBeVisible();
   await expect(
     main(holder.page).getByText(/the credential it signs in with, was removed/),
   ).toBeVisible();

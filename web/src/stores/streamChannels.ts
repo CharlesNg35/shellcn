@@ -18,8 +18,8 @@ export const ChannelStatus = {
 export type ChannelStatus = (typeof ChannelStatus)[keyof typeof ChannelStatus];
 
 // 4000 + 401 / 403: the stream's sign-in or its access to the connection ended.
-export const SESSION_EXPIRED_CODE = 4401;
-const ACCESS_LOSS_CODES = new Set([SESSION_EXPIRED_CODE, 4403]);
+export const SIGN_IN_ENDED_CODE = 4401;
+const ACCESS_LOSS_CODES = new Set([SIGN_IN_ENDED_CODE, 4403]);
 
 export const EVICTED_REASON = "Disconnected to save resources.";
 

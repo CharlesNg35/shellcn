@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import Message from "primevue/message";
 import { useAuthStore } from "../stores/auth";
 import { ApiError } from "../api/client";
 import AppLogo from "../components/AppLogo.vue";
@@ -161,6 +162,14 @@ function backToPassword(): void {
           </p>
         </div>
 
+        <Message
+          v-if="auth.signInNotice && step === 'password'"
+          severity="info"
+          class="mb-4"
+          data-testid="sign-in-notice"
+        >
+          {{ auth.signInNotice }}
+        </Message>
         <LoginPasswordForm
           v-if="step === 'password'"
           :busy="busy"

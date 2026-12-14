@@ -40,11 +40,15 @@ const accessEndedReason = "Your access to this connection has ended."
 // stream its user may no longer open cannot succeed.
 const accessEndedStatus = websocket.StatusCode(4000 + http.StatusForbidden)
 
-const sessionExpiredReason = "Your session has expired. Sign in again to reconnect."
+const (
+	sessionExpiredReason = "Your session has expired. Sign in again to reconnect."
+	signedOutReason      = "Your session has ended. Sign in again to reconnect."
+)
 
-// sessionExpiredStatus is 4000 + 401: the stream outlived the browser session
-// that opened it, so only signing in again can reopen it.
-const sessionExpiredStatus = websocket.StatusCode(4000 + http.StatusUnauthorized)
+// signInEndedStatus is 4000 + 401: the browser session that opened the stream
+// ended (it expired, signed out, or a password change replaced it), so only
+// signing in again can reopen it. Losing permission is 4403 instead.
+const signInEndedStatus = websocket.StatusCode(4000 + http.StatusUnauthorized)
 
 var errSessionExpired = fmt.Errorf("%w: the browser session that opened this stream expired", plugin.ErrUnauthorized)
 
@@ -55,10 +59,22 @@ type streamEnd struct {
 }
 
 func accessEnd(err error) streamEnd {
-	if errors.Is(err, errSessionExpired) {
-		return streamEnd{sessionExpiredStatus, sessionExpiredReason}
+	switch {
+	case errors.Is(err, errSessionExpired):
+		return streamEnd{signInEndedStatus, sessionExpiredReason}
+	case errors.Is(err, plugin.ErrUnauthorized):
+		return streamEnd{signInEndedStatus, signedOutReason}
 	}
 	return streamEnd{accessEndedStatus, accessEndedReason}
+}
+
+// endResult is how the end of a stream is audited: an expiry is the session
+// running its course, not a refused access.
+func endResult(err error) models.AuditResult {
+	if errors.Is(err, errSessionExpired) {
+		return models.AuditEnded
+	}
+	return models.AuditDenied
 }
 
 // checkMode says what a recheck does when the store cannot answer. A periodic
@@ -91,7 +107,7 @@ type liveStream struct {
 // reach the same verdict.
 func (s *Server) finish(ctx context.Context, ls *liveStream, err error) {
 	ls.ended.Do(func() {
-		s.auditEvent(ctx, ls.res, models.AuditDenied, err)
+		s.auditEvent(ctx, ls.res, endResult(err), err)
 		ls.close(accessEnd(err))
 	})
 }

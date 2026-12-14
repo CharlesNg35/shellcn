@@ -10,7 +10,7 @@ export const ConnectCause = {
   IdentityChanged: "identity_changed",
   // Set by the client when a stream closed because access or the sign-in ended.
   AccessEnded: "access_ended",
-  SessionExpired: "session_expired",
+  SignedOut: "signed_out",
 } as const;
 export type ConnectCause = (typeof ConnectCause)[keyof typeof ConnectCause];
 
@@ -61,9 +61,9 @@ const views: Record<ConnectCause, Omit<ConnectErrorView, "detail">> = {
     title: "Access ended",
     hint: "Your access to this connection, or to the credential it signs in with, was removed. Ask its owner to restore it.",
   },
-  session_expired: {
-    title: "Session expired",
-    hint: "Your sign-in expired. Sign in again to reconnect.",
+  signed_out: {
+    title: "Signed out",
+    hint: "Your sign-in ended: it expired, was signed out, or a password change replaced it. Sign in again to reconnect.",
   },
 };
 
