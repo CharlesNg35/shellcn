@@ -147,8 +147,8 @@ func (sc PreferenceScope) limit() int {
 }
 
 // canonicalJSON gives one spelling per value: object keys sorted, numbers in
-// their shortest form (1.0 and 1 are the same), no whitespace. Two writes of
-// the same value then compare equal however the client built them.
+// one exact form (1.0 and 1 are the same), no whitespace. Two writes of the
+// same value then compare equal however the client built them.
 func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, errors.New("empty")
@@ -168,13 +168,7 @@ func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 func normalizeNumbers(v any) any {
 	switch t := v.(type) {
 	case json.Number:
-		if i, err := t.Int64(); err == nil {
-			return json.Number(strconv.FormatInt(i, 10))
-		}
-		if f, err := t.Float64(); err == nil {
-			return json.Number(strconv.FormatFloat(f, 'g', -1, 64))
-		}
-		return t
+		return json.Number(canonicalNumber(string(t)))
 	case map[string]any:
 		for k, item := range t {
 			t[k] = normalizeNumbers(item)
@@ -185,6 +179,56 @@ func normalizeNumbers(v any) any {
 		}
 	}
 	return v
+}
+
+// maxCanonicalExponent bounds the exponents canonicalNumber rewrites; past it
+// a literal is kept as written, so the digit and point arithmetic below can
+// never overflow.
+const maxCanonicalExponent = 100_000
+
+// canonicalNumber rewrites a JSON number literal exactly, without a float in
+// between, so no digit is lost however large or precise it is: significant
+// digits without leading or trailing zeros, then plain notation for moderate
+// magnitudes and d.ddde±n beyond them.
+func canonicalNumber(lit string) string {
+	sign := ""
+	body := lit
+	if strings.HasPrefix(body, "-") {
+		sign, body = "-", body[1:]
+	}
+	mantissa, expPart, hasExp := strings.Cut(strings.ToLower(body), "e")
+	exp := 0
+	if hasExp {
+		e, err := strconv.Atoi(expPart)
+		if err != nil || e > maxCanonicalExponent || e < -maxCanonicalExponent {
+			return lit
+		}
+		exp = e
+	}
+	intPart, frac, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(intPart+frac, "0")
+	exp -= len(frac)
+	trimmed := strings.TrimRight(digits, "0")
+	exp += len(digits) - len(trimmed)
+	digits = trimmed
+	if digits == "" {
+		return "0"
+	}
+	// The value is digits × 10^exp; point is where its decimal point falls.
+	point := len(digits) + exp
+	switch {
+	case exp >= 0 && point <= 21:
+		return sign + digits + strings.Repeat("0", exp)
+	case exp < 0 && point > 0:
+		return sign + digits[:point] + "." + digits[point:]
+	case exp < 0 && point > -6:
+		return sign + "0." + strings.Repeat("0", -point) + digits
+	}
+	out := sign + digits[:1]
+	if len(digits) > 1 {
+		out += "." + digits[1:]
+	}
+	return out + "e" + strconv.Itoa(point-1)
 }
 
 // DeletePreference removes key and reports whether it existed.

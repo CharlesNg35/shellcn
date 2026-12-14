@@ -12,7 +12,22 @@ const notify = vi.hoisted(() => ({
 const flow = vi.hoisted(() => ({
   lastNodes: null as unknown,
   nodeProps: [] as unknown[],
+  setViewport: null as unknown as ReturnType<typeof vi.fn>,
 }));
+// Every measured element reports this size, so a test can resize the panel.
+const size = vi.hoisted(() => ({ width: 800, height: 600 }));
+
+vi.mock("@vueuse/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@vueuse/core")>();
+  const { ref: vueRef } = await import("vue");
+  const width = vueRef(size.width);
+  const height = vueRef(size.height);
+  Object.defineProperties(size, {
+    width: { get: () => width.value, set: (v: number) => (width.value = v) },
+    height: { get: () => height.value, set: (v: number) => (height.value = v) },
+  });
+  return { ...actual, useElementSize: () => ({ width, height }) };
+});
 
 vi.mock("@/composables/useNotify", () => ({ useNotify: () => notify }));
 vi.mock("@xyflow/vue", async () => {
@@ -26,7 +41,7 @@ vi.mock("@xyflow/vue", async () => {
   return {
     VueFlow: define({
       props: ["nodes", "edges", "onlyRenderVisibleElements"],
-      emits: ["node-click", "node-double-click"],
+      emits: ["node-click", "node-double-click", "move-start"],
       setup(props) {
         watch(
           () => props.nodes,
@@ -35,7 +50,7 @@ vi.mock("@xyflow/vue", async () => {
         );
       },
       template:
-        '<div data-test="graph" class="vue-flow"><button v-for="n in nodes" :key="n.id" type="button" :data-node="n.id" @click="$emit(\'node-click\', { node: n })" @dblclick="$emit(\'node-double-click\', { node: n })">{{ n.data.label }}</button><slot /></div>',
+        '<div data-test="graph" class="vue-flow" @pointerdown="$emit(\'move-start\', { event: $event })"><button v-for="n in nodes" :key="n.id" type="button" :data-node="n.id" @click="$emit(\'node-click\', { node: n })" @dblclick="$emit(\'node-double-click\', { node: n })">{{ n.data.label }}</button><slot /></div>',
     }),
     Background: stub,
     Controls: stub,
@@ -48,7 +63,7 @@ vi.mock("@xyflow/vue", async () => {
       getEdges: vueRef([]),
       addSelectedNodes: vi.fn(),
       updateEdge: vi.fn(),
-      setViewport: vi.fn(() => Promise.resolve(true)),
+      setViewport: (flow.setViewport = vi.fn(() => Promise.resolve(true))),
       viewport: vueRef({ x: 0, y: 0, zoom: 1 }),
       viewportInitialized: computed(() => true),
     }),
@@ -255,6 +270,33 @@ describe("GraphPanel", () => {
     expect(w.text()).toContain("Cache");
     expect(w.get('[data-test="graph-counts"]').text()).toContain("3 nodes");
     w.unmount();
+  });
+
+  it("refits a resized panel until the user moves the view", async () => {
+    vi.useFakeTimers();
+    try {
+      size.width = 800;
+      const wrapper = mountPanel();
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      flow.setViewport.mockClear();
+
+      size.width = 500;
+      await vi.advanceTimersByTimeAsync(200);
+      await flushPromises();
+      expect(flow.setViewport).toHaveBeenCalledTimes(1);
+
+      await wrapper.get("[data-test=graph]").trigger("pointerdown");
+      flow.setViewport.mockClear();
+      size.width = 900;
+      await vi.advanceTimersByTimeAsync(200);
+      await flushPromises();
+      expect(flow.setViewport).not.toHaveBeenCalled();
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+      size.width = 800;
+    }
   });
 
   it("offers a list view of the nodes", async () => {
