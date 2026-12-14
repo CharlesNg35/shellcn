@@ -284,7 +284,8 @@ func openHeldSink(t *testing.T, h *harness, held *heldAudit, user string) (relea
 
 // A browser session that ended while its stream was still opening is caught
 // when the stream registers after a reach change: the stream closes with 4401,
-// sign in again, not the access-ended 4403 or a retryable restart.
+// sign in again, not the access-ended 4403 or a retryable restart, and the end
+// is audited as ended with its reason, since nothing was refused.
 func TestAStreamRegisteredAfterTheRestartScanOfASignedOutSessionGetsSignInAgain(t *testing.T) {
 	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
 	h := newHarness(t, func(d *server.Deps) {
@@ -298,6 +299,18 @@ func TestAStreamRegisteredAfterTheRestartScanOfASignedOutSessionGetsSignInAgain(
 	}
 	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
 	expectSignInEnded(t, release(), "a stream registering after its session signed out")
+	expectEndedNotDenied(t, h, "viewer", "signed out")
+}
+
+func expectEndedNotDenied(t *testing.T, h *harness, user, reason string) {
+	t.Helper()
+	waitUntil(t, time.Second, func() bool { return len(streamAuditErrors(t, h, user, "tester.sink", "ended")) == 1 })
+	if got := streamAuditErrors(t, h, user, "tester.sink", "ended"); len(got) != 1 || !strings.Contains(got[0], reason) {
+		t.Fatalf("ended audit rows = %q, want one naming %q", got, reason)
+	}
+	if n := deniedRows(t, h, user, "tester.sink"); n != 0 {
+		t.Fatalf("a browser session's end was audited as %d denials", n)
+	}
 }
 
 // The same for a session that expired while its stream was opening: 4401, and
@@ -320,8 +333,5 @@ func TestAStreamRegisteredAfterTheRestartScanOfAnExpiredSessionEndsAsExpired(t *
 	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
 	expectSignInEnded(t, release(), "a stream registering after its session expired")
 	h.sessions["admin"] = short.Create("admin")
-	waitUntil(t, time.Second, func() bool { return streamAuditRows(t, h, "viewer", "tester.sink", "ended") == 1 })
-	if n := deniedRows(t, h, "viewer", "tester.sink"); n != 0 {
-		t.Fatalf("an expiry caught at registration was audited as %d denials", n)
-	}
+	expectEndedNotDenied(t, h, "viewer", "session expired")
 }

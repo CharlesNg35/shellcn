@@ -1067,8 +1067,11 @@ refused. A timer set when the stream registers ends it on time and is stopped
 when the stream ends any other way; every check also refuses a stream whose
 session has expired. Every end of the browser session closes its streams with
 4401: expiry, signing out, and a password change that replaced the session
-("Your session has ended. Sign in again to reconnect."). 4403 is kept for a
-lost permission or credential. Viewers treat both as final. On 4401 the app
+("Your session has ended. Sign in again to reconnect."). Each of these is
+audited as `ended` with its reason in the detail (`session expired`, `signed
+out`, `password changed`): a session ending refused nothing, and the sign-out
+or password change that caused it is audited on its own. 4403 and `denied` are
+kept for a lost permission or credential. Viewers treat both as final. On 4401 the app
 asks the server nothing more and goes to the sign-in page, which shows the
 stream's reason until the next sign-in. Expiry is measured on each instance's
 own clock, so clock skew between instances shifts it by that skew.

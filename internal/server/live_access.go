@@ -50,7 +50,11 @@ const (
 // signing in again can reopen it. Losing permission is 4403 instead.
 const signInEndedStatus = websocket.StatusCode(4000 + http.StatusUnauthorized)
 
-var errSessionExpired = fmt.Errorf("%w: the browser session that opened this stream expired", plugin.ErrUnauthorized)
+var (
+	errSessionExpired  = fmt.Errorf("%w: session expired", plugin.ErrUnauthorized)
+	errSignedOut       = fmt.Errorf("%w: signed out", plugin.ErrUnauthorized)
+	errPasswordChanged = fmt.Errorf("%w: password changed", plugin.ErrUnauthorized)
+)
 
 // streamEnd is the close a stream ended from outside sends.
 type streamEnd struct {
@@ -68,10 +72,11 @@ func accessEnd(err error) streamEnd {
 	return streamEnd{accessEndedStatus, accessEndedReason}
 }
 
-// endResult is how the end of a stream is audited: an expiry is the session
-// running its course, not a refused access.
+// endResult is how the end of a stream is audited: a browser session that
+// ended (expired, signed out, replaced by a password change) refused nothing,
+// so only a lost permission or credential is a denial. The error names which.
 func endResult(err error) models.AuditResult {
-	if errors.Is(err, errSessionExpired) {
+	if errors.Is(err, plugin.ErrUnauthorized) {
 		return models.AuditEnded
 	}
 	return models.AuditDenied
@@ -495,11 +500,11 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 			return nil, err
 		}
 		if revoked {
-			return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
+			return errSignedOut, nil
 		}
 	}
 	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
-		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil
+		return errPasswordChanged, nil
 	}
 	conn, err := a.conn(ctx, ls.res.conn.ID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -717,7 +722,7 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 		return
 	}
 	for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.authSession == authSession }) {
-		s.finish(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
+		s.finish(ctx, ls, errSignedOut)
 	}
 }
 

@@ -150,6 +150,7 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 			t.Fatalf("logout: %d %s", r.Status, r.Body)
 		}
 		expectSignInEnded(t, signedOut, "a stream of the signed-out browser session")
+		expectEndedNotDenied(t, h, "op", "signed out")
 		expectStillOpen(t, otherDevice, "the same user's stream on another device")
 	})
 	t.Run("an unrelated change ends nothing", func(t *testing.T) {
@@ -171,20 +172,27 @@ func deniedRows(t *testing.T, h *harness, user, event string) int {
 
 func streamAuditRows(t *testing.T, h *harness, user, event, result string) int {
 	t.Helper()
+	return len(streamAuditErrors(t, h, user, event, result))
+}
+
+// streamAuditErrors returns the error detail of user's event rows with result.
+func streamAuditErrors(t *testing.T, h *harness, user, event, result string) []string {
+	t.Helper()
 	resp := h.do(t, http.MethodGet, "/api/admin/users/"+user+"/audit?event="+event, "admin", nil)
 	var page struct {
 		Items []struct {
 			Result string `json:"result"`
+			Error  string `json:"error"`
 		} `json:"items"`
 	}
 	_ = json.Unmarshal(resp.Body, &page)
-	n := 0
+	var errs []string
 	for _, it := range page.Items {
 		if it.Result == result {
-			n++
+			errs = append(errs, it.Error)
 		}
 	}
-	return n
+	return errs
 }
 
 // An access change this instance never saw (another instance, a direct store
@@ -240,6 +248,7 @@ func TestAPasswordChangeEndsTheStreamsOfOlderSessions(t *testing.T) {
 		t.Fatalf("change password: %d %s", r.Status, r.Body)
 	}
 	expectSignInEnded(t, stolen, "a stream of a session the password change invalidated")
+	expectEndedNotDenied(t, h, "pw-op", "password changed")
 
 	updated, _ := h.store.Users.GetByID(ctx, "pw-op")
 	h.sessions["pw-op"] = h.sessionMgr.Create("pw-op", updated.SessionVersion)
