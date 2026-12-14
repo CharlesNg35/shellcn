@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The sign-in lockout folds the Latin letters MySQL''s default collation equates with a base letter (such as `đ` for `d` or `æ` for `ae`), so locking one of those spellings no longer tells a real account from an unknown name on MySQL.'
+time: 2026-12-14T12:05:00.000000000Z
