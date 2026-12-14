@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import css from "./style.css?raw";
+import {
+  lightHealthyColor,
+  lightThresholdColor,
+} from "./panels/streaming/metrics/units";
 import { contrast, paint, parse } from "./test/contrast";
 
 function token(block: string, name: string): string {
@@ -73,5 +77,24 @@ describe("inline link colour", () => {
         contrast(parse(link).rgb, parse(ground).rgb),
       ).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("gauge arcs and level captions on light panels", () => {
+  const amber700 = "#b45309";
+  it.each([
+    ["healthy", lightHealthyColor],
+    ["warn", lightThresholdColor.warn!],
+    ["critical", lightThresholdColor.critical!],
+  ])("the %s arc keeps 3:1", (_, arc) => {
+    expect(
+      contrast(parse(arc).rgb, parse(surface(0)).rgb),
+    ).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the High caption keeps 4.5:1", () => {
+    expect(
+      contrast(parse(amber700).rgb, parse(surface(0)).rgb),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

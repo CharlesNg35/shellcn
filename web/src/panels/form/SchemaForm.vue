@@ -187,9 +187,9 @@ function seed(): void {
 // edit never hides settings that were changed.
 function openCustomizedGroups(): void {
   const opened = { ...openedGroups.value };
-  for (const group of groups.value) {
-    if (group.collapsed && (group.fields ?? []).some(customized))
-      opened[group.name] = true;
+  for (const group of visibleGroups.value) {
+    if (group.collapsed && group.fields.some(customized))
+      opened[group.id] = true;
   }
   openedGroups.value = opened;
 }

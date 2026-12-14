@@ -998,11 +998,9 @@ export const primeVuePassthrough = {
     toggleIcon: "h-3 w-3",
     contentContainer: "min-w-0",
     content: "flex min-w-0 flex-col gap-4 pt-3",
-    transition: {
-      enterFromClass: "opacity-0",
-      enterActiveClass:
-        "transition-opacity duration-150 ease-out motion-reduce:transition-none",
-    },
+    // Folding hides the fields at once: a fade-out would leave them
+    // focusable while Tab moves on.
+    transition: { css: false },
   },
 
   toolbar: {

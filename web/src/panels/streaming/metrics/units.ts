@@ -107,7 +107,7 @@ export function thresholdLabel(
 
 export const thresholdTextClass: Record<ThresholdLevel, string> = {
   ok: "",
-  warn: "text-amber-600 dark:text-amber-400",
+  warn: "text-amber-700 dark:text-amber-400",
   critical: "text-red-600 dark:text-red-400",
 };
 
@@ -120,3 +120,12 @@ export const thresholdColor: Record<ThresholdLevel, string | null> = {
 // healthyColor marks a thresholded value that is within bounds, so a palette
 // slot that happens to be amber never reads as a warning.
 export const healthyColor = "#10b981";
+
+// On a light surface the default shades fall under 3:1, so a gauge's arc
+// takes the next darker one there.
+export const lightThresholdColor: Record<ThresholdLevel, string | null> = {
+  ok: null,
+  warn: "#d97706",
+  critical: "#dc2626",
+};
+export const lightHealthyColor = "#059669";

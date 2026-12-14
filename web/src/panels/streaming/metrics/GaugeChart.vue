@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import Knob from "primevue/knob";
+import { useTheme } from "@/composables/useTheme";
 import { opsStaleValue } from "@/primevue/preset";
 import StaleCaption from "../../shared/StaleCaption.vue";
 import { seriesColor } from "./chartTheme";
@@ -8,6 +9,8 @@ import {
   formatMetric,
   hasThreshold,
   healthyColor,
+  lightHealthyColor,
+  lightThresholdColor,
   thresholdColor,
   thresholdLabel,
   thresholdLevel,
@@ -47,11 +50,14 @@ const level = computed(() =>
     props.lowerIsWorse,
   ),
 );
+const { isDark } = useTheme();
 const color = computed(
   () =>
-    thresholdColor[level.value] ??
+    (isDark.value ? thresholdColor : lightThresholdColor)[level.value] ??
     (hasThreshold(props.warnAt) || hasThreshold(props.criticalAt)
-      ? healthyColor
+      ? isDark.value
+        ? healthyColor
+        : lightHealthyColor
       : seriesColor(props.colorIndex)),
 );
 
