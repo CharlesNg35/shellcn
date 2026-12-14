@@ -14,7 +14,11 @@ import type { TerminalOutput } from "./flowControl";
 import { terminalLogger } from "./logger";
 import type { TerminalDisplay } from "./preferences";
 import { terminalFontFamily, terminalTheme } from "./themes";
-import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
+import {
+  acquireWebglContext,
+  hasHardwareWebgl,
+  releaseWebglContext,
+} from "./webglBudget";
 import { cancelLayout, requestLayout, type LayoutJob } from "@/lib/layoutBatch";
 import { createResizeDebouncer } from "./resizeDebouncer";
 import { isLayoutDragging, onLayoutDragEnd } from "@/lib/layoutDrag";
@@ -92,7 +96,7 @@ export function useXterm(options: XtermOptions) {
 
   async function enableWebgl(): Promise<void> {
     if (!alive || !active || webgl || webglLoading || !term.value) return;
-    if (!acquireWebglContext()) return;
+    if (!hasHardwareWebgl() || !acquireWebglContext()) return;
     webglLoading = true;
     try {
       const { WebglAddon } = await import("@xterm/addon-webgl");

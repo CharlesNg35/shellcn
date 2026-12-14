@@ -2,7 +2,9 @@ package store
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
@@ -30,23 +32,37 @@ type keyedMySQL struct {
 const mysqlSQLMode = "'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'"
 
 func newMySQLDialector(dsn string) (gorm.Dialector, error) {
-	strict, err := strictMySQLDSN(dsn)
+	strict, replaced, err := strictMySQLDSN(dsn)
 	if err != nil {
 		return nil, err
+	}
+	if replaced != "" {
+		slog.Warn("store: the MySQL DSN's sql_mode is replaced so over-long values fail instead of being truncated",
+			"configured", replaced, "used", mysqlSQLMode)
 	}
 	return keyedMySQL{mysql.Open(strict).(*mysql.Dialector)}, nil
 }
 
-func strictMySQLDSN(dsn string) (string, error) {
+// strictMySQLDSN returns dsn with the strict sql_mode, and the sql_mode it
+// replaced, if the DSN set a different one under any spelling of the key.
+func strictMySQLDSN(dsn string) (strict, replaced string, err error) {
 	cfg, err := mysqldriver.ParseDSN(dsn)
 	if err != nil {
-		return "", fmt.Errorf("mysql dsn: %w", err)
+		return "", "", fmt.Errorf("mysql dsn: %w", err)
 	}
 	if cfg.Params == nil {
 		cfg.Params = map[string]string{}
 	}
+	for key, value := range cfg.Params {
+		if strings.EqualFold(key, "sql_mode") {
+			if value != mysqlSQLMode {
+				replaced = value
+			}
+			delete(cfg.Params, key)
+		}
+	}
 	cfg.Params["sql_mode"] = mysqlSQLMode
-	return cfg.FormatDSN(), nil
+	return cfg.FormatDSN(), replaced, nil
 }
 
 // mysqlTableOptions gives every table a binary, no-pad collation, so keys and
@@ -78,6 +94,19 @@ func (d keyedMySQL) DataTypeOf(field *schema.Field) string {
 // keyColumnChars is the length a key column gets so the widest key it belongs
 // to fits, or 0 when the field is in no key.
 func keyColumnChars(field *schema.Field) int {
+	if n, ok := keyColumnCache.Load(field); ok {
+		return n.(int)
+	}
+	n := computeKeyColumnChars(field)
+	keyColumnCache.Store(field, n)
+	return n
+}
+
+// keyColumnCache holds the length per parsed field; GORM caches schemas, so
+// the same field pointer comes back on every write.
+var keyColumnCache sync.Map
+
+func computeKeyColumnChars(field *schema.Field) int {
 	if field.Schema == nil {
 		return 0
 	}

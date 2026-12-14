@@ -1762,6 +1762,20 @@
               "readOnly": {
                 "type": "boolean"
               },
+              "redacted": {
+                "type": "boolean"
+              },
+              "reveal": {
+                "type": "string"
+              },
+              "revealParams": {
+                "type": "object",
+                "properties": {
+                  "*": {
+                    "type": "string"
+                  }
+                }
+              },
               "severities": {
                 "type": "object",
                 "properties": {
