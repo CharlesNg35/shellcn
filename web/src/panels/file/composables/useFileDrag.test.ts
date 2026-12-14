@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileEntry } from "@/types/projection";
-import { FILE_DRAG_TYPE, useFileDrag } from "./useFileDrag";
+import { FILE_DRAG_TYPE, dragsToDesktop, useFileDrag } from "./useFileDrag";
 
 function transfer() {
   const data = new Map<string, string>();
@@ -38,7 +38,22 @@ function drag(selected = new Set<string>(), scope = "s1") {
 }
 
 describe("useFileDrag", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function chromium(yes: boolean): void {
+    vi.stubGlobal(
+      "navigator",
+      yes
+        ? { userAgentData: { brands: [] }, userAgent: "" }
+        : {
+            userAgent:
+              "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+          },
+    );
+  }
+
   it("offers a desktop download and the selection it belongs to", () => {
+    chromium(true);
     const { d } = drag(new Set(["/w/a.txt", "/w/b.txt"]));
     const dt = transfer();
     d.start({ dataTransfer: dt } as unknown as DragEvent, file);
@@ -71,5 +86,42 @@ describe("useFileDrag", () => {
     const other = drag(new Set(), "s2");
     other.d.drop(ev, dir);
     expect(other.moveInto).not.toHaveBeenCalled();
+  });
+
+  it("does not offer a read-only row as draggable where the desktop drop does nothing", () => {
+    const readOnly = (desktop: boolean) => {
+      chromium(desktop);
+      return useFileDrag({
+        scope: () => "s1",
+        selectedPaths: () => new Set(),
+        downloadUrl: () => "/api/dl?p=a",
+        canMove: () => false,
+        moveInto: vi.fn(),
+      });
+    };
+    expect(readOnly(true).draggable(file)).toBe(true);
+    expect(readOnly(false).draggable(file)).toBe(false);
+
+    const dt = transfer();
+    drag().d.start({ dataTransfer: dt } as unknown as DragEvent, file);
+    expect(dt.data.has("DownloadURL")).toBe(false);
+    expect(dt.data.has(FILE_DRAG_TYPE)).toBe(true);
+  });
+
+  it("detects Chrome on plain HTTP, where userAgentData is missing", () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    });
+    expect(dragsToDesktop()).toBe(true);
+    const dt = transfer();
+    drag().d.start({ dataTransfer: dt } as unknown as DragEvent, file);
+    expect(dt.data.has("DownloadURL")).toBe(true);
+
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+    });
+    expect(dragsToDesktop()).toBe(false);
   });
 });
