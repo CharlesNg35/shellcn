@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A streamed export whose source reported a stale row total is no longer marked truncated when every row was written.'
+time: 2026-12-14T00:02:44.000000000Z
