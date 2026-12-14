@@ -402,7 +402,10 @@ beforeEach(() => {
       canvasOps.push(`clearRect:${x}:${y}:${width}:${height}`),
     fillRect: () => canvasOps.push("fillRect"),
     beginPath: () => canvasOps.push("beginPath"),
-    rect: () => canvasOps.push("rect"),
+    rect: (x: number) => {
+      if (x === -1) throw new Error("bad rect");
+      canvasOps.push("rect");
+    },
     roundRect: () => canvasOps.push("roundRect"),
     moveTo: () => canvasOps.push("moveTo"),
     lineTo: () => canvasOps.push("lineTo"),
@@ -1632,6 +1635,94 @@ describe("streaming stub panels", () => {
     await canvasDrawn();
     expect(rects()).toBe(2);
     w.unmount();
+  });
+
+  describe("a hidden canvas backlog", () => {
+    async function hiddenCanvas() {
+      const shown = ref(true);
+      const Host = defineComponent({
+        setup: () => () =>
+          h(KeepAlive, null, [
+            shown.value
+              ? h(CanvasPanel, { ...props, config: { interactive: true } })
+              : null,
+          ]),
+      });
+      const w = mount(Host, { global: { plugins: [pinia] } });
+      await flushPromises();
+      const socket = streamSockets()[0];
+      socket.emit("open");
+      shown.value = false;
+      await nextTick();
+      canvasOps.length = 0;
+      const send = (commands: unknown[]) =>
+        socket.emit("message", { data: JSON.stringify({ commands }) });
+      const rect = (x: number) => ({
+        type: "rect",
+        x,
+        y: 0,
+        width: 1,
+        height: 1,
+        fill: "#fff",
+      });
+      const show = async () => {
+        shown.value = true;
+        await nextTick();
+      };
+      const replies = (type: string) =>
+        socket.sent.filter((m) => m.includes(`"type":"${type}"`)).length;
+      return { w, send, rect, show, replies, socket };
+    }
+
+    it("answers a request at once, with the drawing before it, while hidden", async () => {
+      const { w, send, rect, replies } = await hiddenCanvas();
+      send([rect(1)]);
+      send([{ type: "measureText", requestId: "m", text: "hi" }]);
+      expect(replies("textMetrics")).toBe(1);
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(1);
+      w.unmount();
+    });
+
+    it("keeps only the drawing after the newest clear of a long backlog", async () => {
+      const { w, send, rect, show, replies } = await hiddenCanvas();
+      // A visible-sized burst that overflows the cap while hidden.
+      for (let i = 0; i < 300; i++) send([rect(i)]);
+      send([{ type: "clear", color: "#000" }, rect(999)]);
+      for (let i = 0; i < 300; i++) send([rect(i)]);
+      await show();
+      for (let i = 0; i < 20; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(301);
+      expect(replies("textMetrics")).toBe(0);
+      w.unmount();
+    });
+
+    it("drops a backlog with no clear and asks the plugin to repaint when shown", async () => {
+      const { w, send, rect, show, socket } = await hiddenCanvas();
+      for (let i = 0; i < 600; i++) send([rect(i)]);
+      const resizes = () =>
+        socket.sent.filter((m) => m.includes('"type":"resize"')).length;
+      const before = resizes();
+      await show();
+      for (let i = 0; i < 5; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect").length).toBeLessThan(600);
+      expect(resizes()).toBe(before + 1);
+      w.unmount();
+    });
+
+    it("replays a backlog over several animation frames, and a bad frame spares the rest", async () => {
+      const { w, send, rect, show } = await hiddenCanvas();
+      for (let i = 0; i < 60; i++) send([rect(i)]);
+      send([rect(-1), { type: "measureText", requestId: "m", text: "x" }]);
+      for (let i = 60; i < 120; i++) send([rect(i)]);
+      await show();
+      await canvasDrawn();
+      const first = canvasOps.filter((op) => op === "rect").length;
+      expect(first).toBeGreaterThan(0);
+      expect(first).toBeLessThan(120);
+      for (let i = 0; i < 5; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(120);
+      w.unmount();
+    });
   });
 
   it("throttles repeated canvas snapshots unless explicitly disabled", async () => {

@@ -11,7 +11,7 @@ import {
 import { useDebounceFn } from "@vueuse/core";
 import { useStream } from "@/composables/useStream";
 import { useTheme } from "@/composables/useTheme";
-import { useRenderGate } from "@/composables/panelLifecycle";
+import { usePanelActive, useRenderGate } from "@/composables/panelLifecycle";
 import PanelLoader from "@/components/PanelLoader.vue";
 import {
   CanvasScaleMode,
@@ -154,13 +154,24 @@ function canvasResizeOptions(): CanvasResizeOptions {
   };
 }
 
-// Frames are a command stream (some commands answer the plugin), so none is
-// dropped: they queue and draw in order once per animation frame, and not at
-// all while the panel is hidden. A long hidden backlog keeps only what follows
-// the newest full clear, since everything before it is painted over.
+// Frames are a command stream, drawn in order and at most a pass per
+// animation frame; none is drawn while the panel is hidden. Commands that
+// answer the plugin (or speak) never wait: a hidden panel draws its backlog
+// and the frame carrying them at once, so a plugin never stalls on a
+// background tab. A long hidden backlog keeps only the drawing since its
+// newest full clear; with no clear it is dropped, and showing the panel asks
+// the plugin to repaint (a resize event).
+const REPLY_COMMANDS = new Set(["measureText", "snapshot", "announce"]);
 const MAX_PENDING_FRAMES = 500;
+const FRAMES_PER_PASS = 50;
+const active = usePanelActive();
 let pendingFrames: CanvasFrame[] = [];
-const gate = useRenderGate(drawPending);
+let repaintWhenShown = false;
+const gate = useRenderGate(drawPending, active);
+
+function answersPlugin(frame: CanvasFrame): boolean {
+  return frame.commands.some((c) => REPLY_COMMANDS.has(c.type));
+}
 
 function onFrame(raw: string): void {
   let frame: CanvasFrame;
@@ -171,11 +182,11 @@ function onFrame(raw: string): void {
     return;
   }
   pendingFrames.push(frame);
-  if (pendingFrames.length > MAX_PENDING_FRAMES) {
-    let from = pendingFrames.length - 1;
-    while (from > 0 && !startsWithFullClear(pendingFrames[from])) from--;
-    if (from > 0) pendingFrames = pendingFrames.slice(from);
+  if (!active.value && answersPlugin(frame)) {
+    drawFrames(pendingFrames.splice(0));
+    return;
   }
+  if (pendingFrames.length > MAX_PENDING_FRAMES) trimBacklog();
   gate.schedule();
 }
 
@@ -184,18 +195,50 @@ function startsWithFullClear(frame: CanvasFrame): boolean {
   return first?.type === "clear" && !("width" in first) && !("height" in first);
 }
 
-function drawPending(): void {
-  const frames = pendingFrames;
-  pendingFrames = [];
-  try {
-    for (const frame of frames) renderer.render(frame, cfg.value?.background);
-  } catch (err) {
-    frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
-    return;
+// Drawing before the newest full clear is painted over, so only its replies
+// are kept, in order.
+function trimBacklog(): void {
+  let from = pendingFrames.length - 1;
+  while (from >= 0 && !startsWithFullClear(pendingFrames[from])) from--;
+  const replies = pendingFrames
+    .slice(0, from < 0 ? pendingFrames.length : from)
+    .map((frame) => ({
+      commands: frame.commands.filter((c) => REPLY_COMMANDS.has(c.type)),
+    }))
+    .filter((frame) => frame.commands.length);
+  if (from < 0) {
+    pendingFrames = replies;
+    repaintWhenShown = true;
+  } else {
+    pendingFrames = [...replies, ...pendingFrames.slice(from)];
   }
-  if (frames.length) {
+}
+
+function drawFrames(frames: CanvasFrame[]): void {
+  let drew = false;
+  for (const frame of frames) {
+    try {
+      renderer.render(frame, cfg.value?.background);
+      drew = true;
+    } catch (err) {
+      frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
+    }
+  }
+  if (drew) {
     hasRenderedFrame.value = true;
     frameError.value = "";
+  }
+}
+
+function drawPending(): void {
+  drawFrames(pendingFrames.splice(0, FRAMES_PER_PASS));
+  if (pendingFrames.length) {
+    gate.schedule();
+    return;
+  }
+  if (repaintWhenShown) {
+    repaintWhenShown = false;
+    sendEvent({ type: "resize", ...renderer.size(), theme: theme.value });
   }
 }
 

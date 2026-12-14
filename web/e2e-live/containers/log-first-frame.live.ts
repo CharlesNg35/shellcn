@@ -4,7 +4,7 @@ import { expect, test } from "../smoke";
 import { logViewport, openContainerTab } from "../observability";
 
 // Counts animation frames in which the log viewport holds lines but none of
-// them is inside its visible box (a blank viewport flash).
+// them with text is inside its visible box (a blank viewport flash).
 async function watchBlankFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { blankFrames: number; framesSeen: number };
@@ -21,7 +21,11 @@ async function watchBlankFrames(page: Page): Promise<void> {
           ...view.querySelectorAll<HTMLElement>('[data-test="log-line"]'),
         ].some((line) => {
           const r = line.getBoundingClientRect();
-          return r.bottom > box.top + 4 && r.top < box.bottom - 4;
+          return (
+            r.bottom > box.top + 4 &&
+            r.top < box.bottom - 4 &&
+            (line.textContent ?? "").trim().length > 0
+          );
         });
         if (!visible) w.blankFrames += 1;
       }
