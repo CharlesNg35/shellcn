@@ -3,6 +3,7 @@ import { ref, shallowRef, watch } from "vue";
 import { closeScope } from "@/stores/closeGuards";
 import type { Action, PanelType, Tab as TabDef } from "@/types/projection";
 import PanelHost from "../core/PanelHost.vue";
+import type { PanelEmits } from "../core/types";
 import LiveKeepAlive from "../core/LiveKeepAlive";
 import { dockTarget } from "./paneDrag";
 
@@ -22,9 +23,7 @@ const props = defineProps<{
   // mounted while hidden.
   rebuildable: (cacheKey: string) => boolean;
 }>();
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-}>();
+const emit = defineEmits<Pick<PanelEmits, "actionDone">>();
 
 const MAX_HIDDEN_REBUILDABLE = 3;
 const recent = ref<string[]>([]);
