@@ -58,7 +58,7 @@ const downloadName = computed(() => {
     :visible="visible"
     modal
     :pt="{
-      root: dialogRoot('max-w-4xl'),
+      root: dialogRoot('max-w-6xl'),
       content: 'min-h-0 overflow-auto p-4',
     }"
     @update:visible="$emit('update:visible', $event)"
@@ -86,12 +86,14 @@ const downloadName = computed(() => {
         :src="src"
         :download-src="downloadSrc"
         :download-name="downloadName"
+        :label="`Terminal recording of ${title}`"
       />
       <VideoPlayer
         v-else
         :src="src"
         :download-src="downloadSrc"
         :download-name="downloadName"
+        :label="`Desktop recording of ${title}`"
       />
     </div>
   </Dialog>

@@ -2,8 +2,10 @@ import { a11yViolations } from "../a11y";
 import { measureDom, measureHeap, megabytes } from "../heap";
 import { recordTerminal } from "../recordings";
 import {
+  announced,
   download,
   elapsedSeconds,
+  expectControlsOnScreen,
   openPlayer,
   player,
   playerFocusTarget,
@@ -111,6 +113,53 @@ test("recordings: a terminal recording plays, seeks, changes speed and is keyboa
   await expect(
     row(page, rec.connectionName).getByRole("button", { name: /^Play/ }),
   ).toBeFocused();
+});
+
+test("recordings: a terminal recording pauses, resumes, jumps to either end, says so to a screen reader and fits any window", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const rec = await recordTerminal(page, [
+    "for i in $(seq 1 40); do echo tick-$i; sleep 0.5; done",
+  ]);
+  await openPlayer(page, rec.connectionName);
+  const region = player(page).getByRole("region", {
+    name: `Terminal recording of ${rec.connectionName}`,
+  });
+  await expect(region).toBeVisible();
+  await settle(page);
+  await expect(playerFocusTarget(page)).toBeFocused();
+
+  await page.keyboard.press("Space");
+  await expect(announced(page)).toHaveText("Playing");
+  await expect.poll(() => elapsedSeconds(page)).toBeGreaterThanOrEqual(2);
+  await page.keyboard.press("Space");
+  await expect(announced(page)).toHaveText(/^Paused at \d+s$/);
+  const pausedAt = await elapsedSeconds(page);
+  await page.waitForTimeout(1_500);
+  expect(await elapsedSeconds(page)).toBe(pausedAt);
+  await page.keyboard.press("Space");
+  await expect(announced(page)).toHaveText("Playing");
+  await expect.poll(() => elapsedSeconds(page)).toBeGreaterThan(pausedAt);
+
+  await page.keyboard.press("End");
+  await expect(announced(page)).toHaveText("Ended");
+  await expect(player(page).locator(".ap-term")).toContainText("tick-40");
+  const end = await elapsedSeconds(page);
+  expect(end).toBeGreaterThanOrEqual(19);
+  await liveShot(page, "recordings-terminal-ended");
+  await page.keyboard.press("Home");
+  await expect.poll(() => elapsedSeconds(page)).toBe(0);
+
+  await expectControlsOnScreen(page);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await liveShot(page, "recordings-terminal-short-window");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await liveShot(page, "recordings-terminal-narrow");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(
+    a11yViolations(page, { include: '[role="dialog"]' }),
+  ).resolves.toEqual([]);
 });
 
 test("recordings: a recording that cannot be loaded says so and offers a retry", async ({

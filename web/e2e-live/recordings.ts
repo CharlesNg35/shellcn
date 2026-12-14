@@ -92,7 +92,11 @@ async function finalizedRecording(
 
 // Waits for text the shell prints later. The terminal's search counts matches
 // when its query changes, so the query is re-entered until it finds the text.
-async function waitForOutput(page: Page, text: string): Promise<void> {
+async function waitForOutput(
+  page: Page,
+  text: string,
+  timeout = 60_000,
+): Promise<void> {
   await page.getByRole("button", { name: "Search terminal" }).click();
   const find = page.getByRole("textbox", {
     name: "Find in terminal",
@@ -106,7 +110,7 @@ async function waitForOutput(page: Page, text: string): Promise<void> {
         await find.fill(text);
         return (await count.textContent())?.trim() ?? "";
       },
-      { timeout: 60_000, intervals: [1_000], message: `"${text}" printed` },
+      { timeout, intervals: [1_000], message: `"${text}" printed` },
     )
     .toMatch(/^[1-9]\d* of \d+$/);
   await closeFind(page);
@@ -117,6 +121,7 @@ async function waitForOutput(page: Page, text: string): Promise<void> {
 export async function recordTerminal(
   page: Page,
   commands: string[],
+  timeout = 60_000,
 ): Promise<RecordedSession> {
   const t = live.targets.ssh;
   const config = {
@@ -151,7 +156,7 @@ export async function recordTerminal(
   // typed line itself does not match).
   await page.keyboard.type("echo rec-$((1+1))-done");
   await page.keyboard.press("Enter");
-  await waitForOutput(page, "rec-2-done");
+  await waitForOutput(page, "rec-2-done", timeout);
   await disconnect(page);
   return {
     connectionId: conn.id,
@@ -160,17 +165,34 @@ export async function recordTerminal(
   };
 }
 
-// Opens a VNC desktop with recording on, keeps it up for `seconds` while the
-// browser captures it, disconnects and waits for the upload to be finalized.
+function desktopConfig(protocol: "vnc" | "rdp"): Record<string, unknown> {
+  if (protocol === "rdp") {
+    const t = live.targets.rdp;
+    return {
+      host: t.host,
+      port: t.port,
+      username: t.user,
+      password: t.password,
+      tls_verification: "insecure",
+    };
+  }
+  const t = live.targets.vnc;
+  return { host: t.host, port: t.port, auth: "password", password: t.password };
+}
+
+// Opens a remote desktop with recording on, keeps it up for `seconds` while
+// the browser captures it, disconnects and waits for the upload to be
+// finalized. during runs while the desktop is up, e.g. to make it repaint.
 export async function recordDesktop(
   page: Page,
   seconds: number,
+  protocol: "vnc" | "rdp" = "vnc",
+  during?: () => Promise<void>,
 ): Promise<RecordedSession> {
-  const t = live.targets.vnc;
   const conn = await createRecordedConnection(
     page,
-    "vnc",
-    { host: t.host, port: t.port, auth: "password", password: t.password },
+    protocol,
+    desktopConfig(protocol),
     { desktop: "auto" },
   );
   await page.goto("/");
@@ -179,7 +201,9 @@ export async function recordDesktop(
     "Connected",
     { timeout: 60_000 },
   );
-  await page.waitForTimeout(seconds * 1_000);
+  const until = Date.now() + seconds * 1_000;
+  await during?.();
+  await page.waitForTimeout(Math.max(0, until - Date.now()));
   await disconnect(page);
   return {
     connectionId: conn.id,

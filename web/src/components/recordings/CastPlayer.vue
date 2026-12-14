@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import Button from "primevue/button";
+import { formatDurationSeconds } from "@/lib/format";
 import AppIcon from "../AppIcon.vue";
 import SkeletonList from "../SkeletonList.vue";
 import PlayerBar from "./PlayerBar.vue";
@@ -9,11 +10,13 @@ const props = defineProps<{
   src: string;
   downloadSrc: string;
   downloadName: string;
+  label: string;
 }>();
 
 interface AsciinemaPlayer {
   dispose(): void;
   getCurrentTime(): number;
+  seek(location: number | string): Promise<unknown>;
   addEventListener(
     name: "error" | "playing" | "pause" | "ended",
     handler: () => void,
@@ -25,8 +28,25 @@ const retryButton = ref<{ $el: HTMLElement } | null>(null);
 const loading = ref(true);
 const failed = ref(false);
 const rate = ref(1);
+const status = ref("");
+const hintId = useId();
 let player: AsciinemaPlayer | null = null;
 let playing = false;
+
+function at(): string {
+  return formatDurationSeconds(player?.getCurrentTime() ?? 0);
+}
+
+// The player's own seek bar is a plain element a screen reader cannot read,
+// so play, pause and the end are announced, and Home and End jump to either
+// end of the recording, which its own shortcuts do not offer.
+function onKey(e: KeyboardEvent): void {
+  if (!player || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "Home") void player.seek(0);
+  else if (e.key === "End") void player.seek("100%");
+  else return;
+  e.preventDefault();
+}
 
 function dispose(): void {
   try {
@@ -61,7 +81,9 @@ async function mount(
     await import("asciinema-player/dist/bundle/asciinema-player.css");
     if (!container.value) return;
     const created = asciinema.create(props.src, container.value, {
-      fit: "width",
+      // Fitting both ways keeps the player's controls on screen in a short
+      // window; the container's height is capped to the viewport.
+      fit: "both",
       // Always shown: keyboard users and reviewers need the time and the
       // seek bar without hovering first.
       controls: true,
@@ -75,9 +97,18 @@ async function mount(
     created.addEventListener("error", () => {
       if (player === created) fail();
     });
-    created.addEventListener("playing", () => (playing = true));
-    created.addEventListener("pause", () => (playing = false));
-    created.addEventListener("ended", () => (playing = false));
+    created.addEventListener("playing", () => {
+      playing = true;
+      status.value = "Playing";
+    });
+    created.addEventListener("pause", () => {
+      playing = false;
+      status.value = `Paused at ${at()}`;
+    });
+    created.addEventListener("ended", () => {
+      playing = false;
+      status.value = "Ended";
+    });
     const target = container.value.querySelector<HTMLElement>("[tabindex]");
     // The dialog focuses its [autofocus] element once it has opened, which
     // would otherwise take focus from a player that was ready first.
@@ -130,7 +161,20 @@ onBeforeUnmount(dispose);
           Retry
         </Button>
       </div>
-      <div v-show="!failed" ref="container" />
+      <div
+        v-show="!failed"
+        ref="container"
+        role="region"
+        :aria-label="label"
+        :aria-describedby="hintId"
+        class="h-[min(calc(100dvh-15rem),75vw)] w-full"
+        @keydown="onKey"
+      />
+      <p :id="hintId" class="sr-only">
+        Space plays or pauses. Left and right arrows seek. Home and End jump to
+        the start and the end.
+      </p>
+      <span role="status" class="sr-only">{{ status }}</span>
     </div>
     <PlayerBar
       v-model:rate="rate"

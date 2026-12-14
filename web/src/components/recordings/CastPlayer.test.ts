@@ -6,6 +6,7 @@ type Handler = () => void;
 interface FakePlayer {
   dispose: () => void;
   getCurrentTime: () => number;
+  seek: (location: number | string) => Promise<void>;
   addEventListener: (name: string, handler: Handler) => void;
   emit: (name: string) => void;
 }
@@ -15,6 +16,7 @@ function fakePlayer(at = 0): FakePlayer {
   return {
     dispose: vi.fn(),
     getCurrentTime: () => at,
+    seek: vi.fn(async () => {}),
     addEventListener: (name, handler) => {
       (handlers[name] ??= []).push(handler);
     },
@@ -34,6 +36,7 @@ const props = {
   src: "/api/recordings/r1/content",
   downloadSrc: "/api/recordings/r1/content?download=1",
   downloadName: "web-r1.cast",
+  label: "Terminal recording of web",
 };
 
 function mountPlayer() {
@@ -60,7 +63,7 @@ describe("CastPlayer", () => {
     const [src, el, opts] = create.mock.calls[0];
     expect(src).toBe(props.src);
     expect(el).toBeInstanceOf(HTMLElement);
-    expect(opts).toMatchObject({ fit: "width", preload: true, speed: 1 });
+    expect(opts).toMatchObject({ fit: "both", preload: true, speed: 1 });
   });
 
   it("says a recording could not be loaded and retries it", async () => {
@@ -135,6 +138,41 @@ describe("CastPlayer", () => {
     await flushPromises();
     expect(document.activeElement).toBe(twice!.element);
     wrapper.unmount();
+  });
+
+  it("jumps to the start and the end with Home and End", async () => {
+    const p = fakePlayer(4);
+    create.mockReturnValueOnce(p);
+    const wrapper = mountPlayer();
+    await flushPromises();
+    const region = wrapper.get('[role="region"]');
+    expect(region.attributes("aria-label")).toBe("Terminal recording of web");
+    const hint = wrapper.get(`#${region.attributes("aria-describedby")}`);
+    expect(hint.text()).toContain("Home and End");
+    await region.trigger("keydown", { key: "End" });
+    await region.trigger("keydown", { key: "Home" });
+    await region.trigger("keydown", { key: "End", ctrlKey: true });
+    expect(p.seek).toHaveBeenNthCalledWith(1, "100%");
+    expect(p.seek).toHaveBeenNthCalledWith(2, 0);
+    expect(p.seek).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces playing, pausing with the position, and the end", async () => {
+    const p = fakePlayer(75);
+    create.mockReturnValueOnce(p);
+    const wrapper = mountPlayer();
+    await flushPromises();
+    const status = () => wrapper.get('[role="status"]').text();
+    expect(status()).toBe("");
+    p.emit("playing");
+    await flushPromises();
+    expect(status()).toBe("Playing");
+    p.emit("pause");
+    await flushPromises();
+    expect(status()).toBe("Paused at 1m 15s");
+    p.emit("ended");
+    await flushPromises();
+    expect(status()).toBe("Ended");
   });
 
   it("offers the recording for download", async () => {
