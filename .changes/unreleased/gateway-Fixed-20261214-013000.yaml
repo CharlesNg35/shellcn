@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'An overflowing tab list fades out at each edge it continues past, so a tab cut by the edge no longer reads as clipped mid-word.'
+time: 2026-12-14T01:30:00.000000000Z
