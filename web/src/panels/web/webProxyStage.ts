@@ -1,4 +1,5 @@
-import { openProxySession } from "@/api/proxy";
+import { openProxySession, type ProxyOpening } from "@/api/proxy";
+import { handOverProxyCode } from "@/api/proxyHandshake";
 import { KEEP_ALIVE_WEB_PROXY_PANELS_MAX } from "@/stores/sessionLimits";
 import { registerSessionCleanup } from "@/stores/session";
 import type {
@@ -27,6 +28,16 @@ export interface WebProxyStageEntry extends WebProxyPanelHandle, StageState {
   error: string | null;
   reloadToken: number;
   generation: number;
+  // Stops waiting for the handshake of the frame's current opening.
+  stopHandOver?: () => void;
+}
+
+// The window of the iframe rendered for an entry, so a code goes only to the
+// frame opened for it.
+function frameWindow(key: string): Window | null | undefined {
+  return document.querySelector<HTMLIFrameElement>(
+    `iframe[data-web-proxy-frame="${CSS.escape(key)}"]`,
+  )?.contentWindow;
 }
 
 const stage = createStageRegistry<WebProxyPanelHandle, WebProxyStageEntry>({
@@ -42,6 +53,7 @@ const stage = createStageRegistry<WebProxyPanelHandle, WebProxyStageEntry>({
     generation: 0,
   }),
   rebuild,
+  destroy: (entry) => entry.stopHandOver?.(),
 });
 
 export const webProxyStageEntries = stage.list;
@@ -106,11 +118,11 @@ export function webProxyAriaLabel(config: WebProxyPanelConfig): string {
   return config.ariaLabel?.trim() || "Proxied web surface";
 }
 
-/** Opens a fresh proxy-origin link for the panel; each link works once. */
+/** Mints a fresh proxy opening for the panel; each code works once. */
 export function webProxyFrameURL(
   connectionId: string,
   config: WebProxyPanelConfig,
-): Promise<string> | null {
+): Promise<ProxyOpening> | null {
   const path = normalizeProxyPath(config.path);
   if (!path) return null;
   return openProxySession(connectionId, path);
@@ -134,6 +146,8 @@ function rebuild(entry: WebProxyStageEntry): void {
   entry.loaded = false;
   entry.error = null;
   entry.src = "";
+  entry.stopHandOver?.();
+  entry.stopHandOver = undefined;
   const generation = ++entry.generation;
   const pending = webProxyFrameURL(entry.connectionId, entry.config);
   if (!pending) {
@@ -141,10 +155,15 @@ function rebuild(entry: WebProxyStageEntry): void {
     return;
   }
   pending.then(
-    (src) => {
+    (opening) => {
       if (entry.generation !== generation) return;
-      entry.src = src;
+      entry.src = opening.url;
       entry.reloadToken += 1;
+      entry.stopHandOver = handOverProxyCode(
+        () => frameWindow(entry.key),
+        opening.url,
+        opening.code,
+      );
     },
     (e: unknown) => {
       if (entry.generation !== generation) return;

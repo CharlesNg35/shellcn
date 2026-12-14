@@ -3,7 +3,9 @@ import {
   connectionId,
   csrfToken,
   deployNginx,
-  mintProxyLink,
+  mintProxyOpening,
+  openProxyURL,
+  redeemProxyOpening,
   removeNginx,
 } from "./proxy";
 
@@ -35,24 +37,27 @@ test("proxied workloads never receive or replace ShellCN credentials", async ({
   const id = await connectionId(page, conn.name);
   const path = `/pods/live/${name}/80/`;
 
-  const link = await mintProxyLink(page, id, path);
-  const proxyOrigin = new URL(link).origin;
+  const opening = await mintProxyOpening(page, id, path);
+  const proxyOrigin = new URL(opening.url).origin;
   await page
     .context()
     .addCookies([
       { name: "app_sid", value: "upstream-own", url: `${proxyOrigin}/` },
     ]);
 
-  const viaApi = await page.request.get(link, {
-    headers: { "X-CSRF-Token": await csrfToken(page) },
-  });
+  const viaApi = await page.request.get(
+    await redeemProxyOpening(page, opening),
+    {
+      headers: { "X-CSRF-Token": await csrfToken(page) },
+    },
+  );
   expect(viaApi.status()).toBe(200);
   const seen = await viaApi.text();
   expect(seen).toContain("app_sid=upstream-own");
   expect(seen).not.toContain("shellcn_");
   expect(seen).toContain("csrf=[]");
 
-  await page.goto(await mintProxyLink(page, id, path));
+  await page.goto(await openProxyURL(page, id, path));
   const navigated = (await page.locator("body").textContent()) ?? "";
   expect(navigated).toContain("cookie=[");
   expect(navigated).not.toContain("shellcn_");

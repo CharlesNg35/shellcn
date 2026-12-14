@@ -6,6 +6,7 @@ import { errorKind } from "@/api/errorKind";
 import { ITEM, nounFor } from "@/lib/plural";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
 import { resolveBrowserURL } from "@/api/proxy";
+import { openInNewTab } from "@/api/proxyHandshake";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
 import { useConnectionsStore } from "@/stores/connections";
 import { useDialogOpener } from "../core/closeGuard";
@@ -380,11 +381,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           ? (result as Record<string, unknown>).url
           : undefined;
       if (typeof raw === "string" && raw) {
-        window.open(
-          await resolveBrowserURL(raw),
-          "_blank",
-          "noopener,noreferrer",
-        );
+        openInNewTab(await resolveBrowserURL(raw));
       }
       pending.value = null;
     } catch (e) {

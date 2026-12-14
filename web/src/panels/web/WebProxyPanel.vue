@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import Button from "primevue/button";
 import { useToast } from "primevue/usetoast";
+import { openInNewTab } from "@/api/proxyHandshake";
 import AppIcon from "@/components/AppIcon.vue";
 import type { PanelProps } from "@/panels/core/types";
 import PanelError from "@/panels/shared/PanelError.vue";
@@ -49,7 +50,7 @@ async function openExternal(): Promise<void> {
   const pending = webProxyFrameURL(props.connectionId, config.value);
   if (!pending) return;
   try {
-    window.open(await pending, "_blank", "noopener,noreferrer");
+    openInNewTab(await pending);
   } catch (e) {
     toast.add({
       severity: "error",

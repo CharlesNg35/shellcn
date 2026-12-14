@@ -45,6 +45,7 @@ onUnmounted(() => {
           :key="`${entry.key}:${entry.reloadToken}`"
           class="block h-full w-full border-0 bg-white dark:bg-surface-950"
           :src="entry.src"
+          :data-web-proxy-frame="entry.key"
           :title="webProxyAriaLabel(entry.config)"
           :aria-label="webProxyAriaLabel(entry.config)"
           :sandbox="webProxySandboxPolicy(entry.config)"
