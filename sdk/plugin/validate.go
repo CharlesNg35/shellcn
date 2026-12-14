@@ -303,6 +303,7 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 			add("action %q is missing a Label", a.ID)
 		}
 		validateConfirmTemplates(a, routes, add)
+		validateConfirmNotes(a, routes, add)
 		if a.Noun != nil && (a.Noun.One == "" || a.Noun.Other == "") {
 			add("action %q noun needs both its one and other forms", a.ID)
 		}

@@ -13,6 +13,7 @@ import { useDockStore, type DockItem } from "@/stores/dock";
 import { confirmTone, isDangerous, needsConfirmation } from "./actionRules";
 import {
   confirmHeader,
+  confirmConsequence,
   confirmMessage,
   confirmPhrase,
   isCritical,
@@ -159,6 +160,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           ? `Enter the number of selected ${nounFor(list.length, action.noun)}.`
           : "",
       message: confirmMessage(action, list, ctx),
+      consequence: confirmConsequence(action, list, ctx),
       phrase,
       tone: confirmTone(action, phrase),
       targets:

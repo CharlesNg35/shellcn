@@ -4,6 +4,7 @@ import {
   actionVerb,
   selectionTitle,
   confirmHeader,
+  confirmConsequence,
   confirmMessage,
   confirmPhrase,
   isCritical,
@@ -79,6 +80,47 @@ describe("action targets", () => {
     expect(
       confirmHeader(restore, [backup], { input: { vmid: "300" }, option: {} }),
     ).toBe("Restore 300");
+  });
+
+  it("adds a confirm note only while its input condition holds", () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore",
+      routeId: "restore",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      confirmText: "Restore this backup archive into ${option.vmid}.",
+      confirmNotes: [
+        {
+          when: { allOf: [{ field: "force", op: "eq", value: true }] },
+          text: "${option.vmid} and its current disks are replaced.",
+        },
+      ],
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [
+              { key: "vmid", label: "VMID", type: "text" },
+              { key: "force", label: "Overwrite", type: "toggle" },
+            ],
+          },
+        ],
+      },
+    };
+    const option = { vmid: "VM 100 (web)" };
+    const off = { input: { vmid: "100" }, option };
+    const on = { input: { vmid: "100", force: true }, option };
+    expect(confirmMessage(restore, [], off)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], off)).toBe("");
+    expect(confirmMessage(restore, [], on)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], on)).toBe(
+      "VM 100 (web) and its current disks are replaced.",
+    );
   });
 
   it("keeps a target readable when its template cannot resolve", () => {

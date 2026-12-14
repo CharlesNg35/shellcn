@@ -49,3 +49,40 @@ func TestConfirmTemplatesAndCriticalWhenValidate(t *testing.T) {
 		t.Fatal("an empty selector purges everything and must be critical")
 	}
 }
+
+func TestConfirmNotesValidateAndProject(t *testing.T) {
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	input := &plugin.Schema{Groups: []plugin.Group{{Name: "Restore", Fields: []plugin.Field{
+		{Key: "force", Label: "Overwrite", Type: plugin.FieldToggle},
+	}}}}
+	overwrite := &plugin.Condition{AllOf: []plugin.Rule{{Field: "force", Op: plugin.OpEq, Value: true}}}
+	build := func(notes []plugin.ConfirmNote, in *plugin.Schema) error {
+		m := plugin.Manifest{
+			APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
+			Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
+			Actions: []plugin.Action{{ID: "restore", Label: "Restore", RouteID: "x.restore", Confirm: true, ConfirmText: "Restore it.", ConfirmNotes: notes}},
+		}
+		return plugin.Validate(m, []plugin.Route{{ID: "x.restore", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive, Input: in, Handle: noop}})
+	}
+	if err := build([]plugin.ConfirmNote{{When: overwrite, Text: "${input.force} replaces its disks."}}, input); err != nil {
+		t.Fatalf("valid notes rejected: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		notes []plugin.ConfirmNote
+		in    *plugin.Schema
+	}{
+		"no condition":  {[]plugin.ConfirmNote{{Text: "x"}}, input},
+		"no text":       {[]plugin.ConfirmNote{{When: overwrite}}, input},
+		"unknown field": {[]plugin.ConfirmNote{{When: &plugin.Condition{AllOf: []plugin.Rule{{Field: "nope", Op: plugin.OpEq, Value: true}}}, Text: "x"}}, input},
+		"no input":      {[]plugin.ConfirmNote{{When: overwrite, Text: "x"}}, nil},
+		"unknown token": {[]plugin.ConfirmNote{{When: overwrite, Text: "${input.nope} is replaced."}}, input},
+	} {
+		if err := build(tc.notes, tc.in); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	m := plugin.Manifest{Actions: []plugin.Action{{ID: "restore", RouteID: "x.restore", ConfirmNotes: []plugin.ConfirmNote{{When: overwrite, Text: "Its disks are replaced."}}}}}
+	if proj := plugin.BuildProjection(m, nil); len(proj.Actions) != 1 || len(proj.Actions[0].ConfirmNotes) != 1 {
+		t.Fatalf("confirm notes not projected: %+v", proj.Actions)
+	}
+}

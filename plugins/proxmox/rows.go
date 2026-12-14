@@ -157,3 +157,24 @@ func numInt(v any) int64 { return int64(numFloat(v)) }
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 func ptr[T any](v T) *T { return &v }
+
+// nextVMID is the cluster's next free VMID, or "" when the token may not ask:
+// it only adds a suggestion.
+func (s *Session) nextVMID(ctx context.Context) string {
+	if s.nextIDRefused.Load() {
+		return ""
+	}
+	var out any
+	if err := s.do(ctx, func(c *pmox.Client) error { return c.Get(ctx, "/cluster/nextid", &out) }); err != nil {
+		// do already retried with a fresh ticket, so a refusal now is the
+		// user's permissions, not an expired login.
+		if errors.Is(err, pmox.ErrNotAuthorized) {
+			s.nextIDRefused.Store(true)
+		}
+		return ""
+	}
+	if id := fmt.Sprint(out); validVMID(id) {
+		return id
+	}
+	return ""
+}

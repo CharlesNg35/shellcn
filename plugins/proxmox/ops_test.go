@@ -18,7 +18,7 @@ func TestValidators(t *testing.T) {
 		ok   []string
 		bad  []string
 	}{
-		{"vmid", validVMID, []string{"100", "9", "999999999"}, []string{"", "0", "01", "abc", "-1", "10.5", "12345678901"}},
+		{"vmid", validVMID, []string{"100", "101", "999999999"}, []string{"", "0", "9", "99", "01", "abc", "-1", "10.5", "1000000000", "12345678901"}},
 		{"node", validNode, []string{"pve", "pve-1", "node.example", "n0"}, []string{"", "-bad", "../etc", "a b", "no/slash"}},
 		{"disk", validDisk, []string{"scsi0", "virtio1", "sata15", "ide0"}, []string{"", "scsi", "0scsi", "scsi-0", "SCSI0"}},
 		{"size", validSize, []string{"50G", "+10G", "100", "8M", "2T", "512K"}, []string{"", "G", "+", "0G", "-5G", "10GB", "10g"}},

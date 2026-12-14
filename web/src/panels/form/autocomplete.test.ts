@@ -6,6 +6,7 @@ import { primeVuePassthrough } from "@/primevue/preset";
 import FormField from "./FormField.vue";
 import type { Field } from "@/types/projection";
 import { labelledByName } from "@/test/accname";
+import { installOverlayEscape } from "@/primevue/overlayEscape";
 
 const typeField: Field = {
   key: "type",
@@ -93,5 +94,129 @@ describe("autocomplete field", () => {
     await input.setValue("10");
     await vi.waitFor(() => expect(listShown()).toBe(true));
     w.unmount();
+  });
+  it("lets the first Escape reach the dialog once a search has run and the list is closed", async () => {
+    const field: Field = {
+      key: "type",
+      label: "Type",
+      type: "autocomplete",
+      options: [
+        { label: "integer", value: "integer" },
+        { label: "text", value: "text" },
+      ],
+    };
+    const w = mount(FormField, {
+      attachTo: document.body,
+      props: {
+        field,
+        modelValue: "",
+        "onUpdate:modelValue": (v: unknown) => w.setProps({ modelValue: v }),
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const input = w.find("input");
+    const listShown = () => document.querySelector('[role="listbox"]') !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+
+    for (const text of ["te", "zz"]) {
+      await input.setValue(text);
+      await settle();
+      // Close the list (or its empty state) the way a click elsewhere does.
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await settle();
+      expect(listShown()).toBe(false);
+      reachedDialog.mockClear();
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      expect(reachedDialog, `after searching ${text}`).toHaveBeenCalledTimes(1);
+    }
+
+    // Emptying the field schedules no search, so Escape is the dialog's too.
+    await input.setValue("t");
+    await input.setValue("");
+    reachedDialog.mockClear();
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    expect(reachedDialog).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", reachedDialog);
+    w.unmount();
+  });
+  it("cancels the pending search on Escape before the list ever opened", async () => {
+    const field: Field = {
+      key: "vmid",
+      label: "VMID",
+      type: "autocomplete",
+      options: [{ label: "VM 100 (web)", value: "100" }],
+    };
+    const w = mount(FormField, {
+      attachTo: document.body,
+      props: {
+        field,
+        modelValue: "",
+        "onUpdate:modelValue": (v: unknown) => w.setProps({ modelValue: v }),
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const input = w.find("input");
+    const listShown = () => document.querySelector('[role="listbox"]') !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+
+    await input.setValue("1");
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    await settle();
+    expect(listShown()).toBe(false);
+    expect(reachedDialog).not.toHaveBeenCalled();
+
+    // With no search pending, Escape is the dialog's again.
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    expect(reachedDialog).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", reachedDialog);
+    expect(w.emitted("update:modelValue")?.at(-1)).toEqual(["1"]);
+
+    await input.setValue("10");
+    await settle();
+    expect(listShown()).toBe(true);
+    w.unmount();
+  });
+  it("claims the Escape that cancels a pending search so the dialog never sees it", async () => {
+    const dispose = installOverlayEscape();
+    const surface = document.createElement("div");
+    surface.setAttribute("data-pc-name", "dialog");
+    document.body.appendChild(surface);
+    const w = mount(FormField, {
+      attachTo: surface,
+      props: { field: typeField, modelValue: "" },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+    try {
+      const input = w.find("input");
+      await input.setValue("t");
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reachedDialog).not.toHaveBeenCalled();
+
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reachedDialog).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", reachedDialog);
+      w.unmount();
+      surface.remove();
+      dispose();
+    }
   });
 });

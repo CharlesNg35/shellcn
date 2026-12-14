@@ -416,7 +416,10 @@ func guestOptions(kind string) plugin.Handler {
 		if err != nil {
 			return nil, err
 		}
-		rows := make([]plugin.TableRow, 0, len(guests))
+		rows := make([]plugin.TableRow, 0, len(guests)+1)
+		if next := s.nextVMID(rc.Ctx); next != "" {
+			rows = append(rows, plugin.TableRow{"value": next, "label": fmt.Sprintf("%s (next free VMID)", next), "vmid": next})
+		}
 		for _, g := range guests {
 			vmid := str(g["vmid"])
 			rows = append(rows, plugin.TableRow{

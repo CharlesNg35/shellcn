@@ -1042,6 +1042,13 @@ const (
 	OpenURL OpenTarget = "url"
 )
 
+// ConfirmNote is a confirm-dialog sentence shown when When, evaluated over the
+// action's input values, matches.
+type ConfirmNote struct {
+	When *Condition `json:"when"`
+	Text string     `json:"text"`
+}
+
 // Action is a UI affordance over a route.
 type Action struct {
 	ID      string            `json:"id"`
@@ -1059,6 +1066,10 @@ type Action struct {
 	Risk        RiskLevel `json:"risk,omitempty"`
 	Confirm     bool      `json:"confirm,omitempty"`
 	ConfirmText string    `json:"confirmText,omitempty"`
+	// ConfirmNotes are sentences the confirm dialog adds after ConfirmText
+	// when the action's input matches, e.g. "Its disks are replaced." only
+	// with overwrite on.
+	ConfirmNotes []ConfirmNote `json:"confirmNotes,omitempty"`
 	// Target names the row or resource an action applies to in its confirm
 	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
 	// ConfirmPhrase is what the user types to confirm a critical or privileged
