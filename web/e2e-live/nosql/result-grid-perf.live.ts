@@ -1,4 +1,4 @@
-import { perfSpec, startPerf } from "../perf";
+import { perfSpec, startPerf, type PerfReport } from "../perf";
 import { measureMemory } from "../heap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 import {
@@ -11,9 +11,9 @@ import {
 
 perfSpec();
 
-// Budget from the UX audit: rendering a 500-row result raises no long task.
-// It is checked on the median run, so one burst of host contention does
-// not fail it; the worst run is reported next to it.
+const OPEN_RUNS = 3;
+const OPEN_LONGEST_TASK_MS = 110;
+const OPEN_BLOCKING_MS = 80;
 
 test("result grid perf: mongo documents open and scroll", async ({
   page,
@@ -22,24 +22,47 @@ test("result grid perf: mongo documents open and scroll", async ({
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await connectLive("mongodb");
-  await expandTree(page, ["Databases", "shop"]);
-  const stop = await startPerf(page);
-  const t0 = Date.now();
-  await openTreeItem(page, "customers");
-  await expect(
-    main(page).getByText("customer1@example.test").first(),
-  ).toBeVisible({ timeout: 30_000 });
-  report("mongo-open-ms", Date.now() - t0);
-  await page.waitForTimeout(300);
-  const open = await stop();
+  const firstDoc = main(page).getByText("customer1@example.test").first();
+  const opens: PerfReport[] = [];
+  for (let i = 0; i < OPEN_RUNS; i++) {
+    if (i > 0) {
+      // Each open is a cold mount: the tab is closed and the page reloaded.
+      await main(page).getByRole("button", { name: "Close customers" }).click();
+      await expect(firstDoc).toBeHidden();
+      await page.reload();
+      await main(page)
+        .getByRole("button", { name: "Connect", exact: true })
+        .click();
+    }
+    await expandTree(page, ["Databases", "shop"]);
+    const stop = await startPerf(page);
+    const t0 = Date.now();
+    await openTreeItem(page, "customers");
+    await expect(firstDoc).toBeVisible({ timeout: 30_000 });
+    report("mongo-open-ms", Date.now() - t0);
+    await page.waitForTimeout(300);
+    opens.push(await stop());
+  }
+  const median = (pick: (r: PerfReport) => number) =>
+    opens.map(pick).sort((a, b) => a - b)[Math.floor(OPEN_RUNS / 2)]!;
+  const open = {
+    medianLongestMs: median((r) => r.longestMs),
+    medianBlockingMs: median((r) => r.blockingMs),
+    runs: opens.map(({ longestMs, blockingMs }) => ({ longestMs, blockingMs })),
+  };
   report("mongo-open", open);
+  // A regression guard, not the goal: the open still mounts in one task
+  // (about 80 ms longest, 40 ms blocking), so these only catch it getting worse.
+  if (strict) {
+    expect(open.medianLongestMs).toBeLessThan(OPEN_LONGEST_TASK_MS);
+    expect(open.medianBlockingMs).toBeLessThan(OPEN_BLOCKING_MS);
+  }
   const nodes = await page.evaluate(
     () => document.querySelectorAll("main *").length,
   );
   report("mongo-dom-nodes", nodes);
   const stopScroll = await startPerf(page);
   await scrollResults(page);
-  // Report only: the collection panel still mounts in one task.
   report("mongo-scroll", await stopScroll());
 });
 
