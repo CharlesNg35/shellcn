@@ -1522,13 +1522,21 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   on the shared site ("cookie bombing"). It cannot replace or read the app session,
   but it can push requests past a front proxy's header size limit, which then
   answers 400 until the user clears the site's cookies. A request that reaches
-  ShellCN with more than 16 session or proxy cookies (a browser sends at most one
-  per path, so the rest were planted) is refused, and the response expires
-  ShellCN's own cookie names on every path and parent domain that request
-  matched. That signs the user out and ends the flood without touching other
-  apps' cookies on the domain (`Clear-Site-Data` would sign the user out of every
-  app on the registrable domain). A flood of other cookie names, or one the front
-  proxy refuses first, still needs the cookies cleared by hand. A ShellCN user who can open
+  ShellCN with more than 16 copies of the auth cookies it reads (a browser sends
+  at most one per path, so the rest were planted) is refused with 400. Only the
+  names the request reads count: over HTTPS the app reads only the
+  `__Host-` session, which no sibling site can set, so planted plain session
+  cookies cannot trigger the refusal there; the proxy origin counts the proxy
+  cookie and both session names its grant check reads. The response expires a
+  fixed, small set: the plain session and proxy cookies host-only at `/`, the
+  proxy cookie at the connection's proxy path, and the plain session on the
+  configured public host. Nothing is derived from the request's Host or path,
+  so the reply cannot be inflated, and the `__Host-` session is never expired.
+  Copies planted on a parent domain or a deeper path are beyond that set; the
+  400 tells the user to clear the site's cookies. Other apps' cookies are never
+  touched (`Clear-Site-Data` would sign the user out of every app on the
+  registrable domain). A flood of other cookie names, or one the front proxy
+  refuses first, also needs the cookies cleared by hand. A ShellCN user who can open
   a connection can also hand another user of that same connection a
   `proxy-auth` link minted by themselves; following it swaps that connection's
   proxy session to the sender's identity. Both users already reach the same

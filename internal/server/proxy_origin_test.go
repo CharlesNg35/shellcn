@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/config"
@@ -343,60 +344,129 @@ func TestProxyCookieFixationIsRefused(t *testing.T) {
 	}
 }
 
+type floodReply struct {
+	status  int
+	header  http.Header
+	body    string
+	cookies []*http.Cookie
+}
+
+func sendWithCookies(t *testing.T, req *http.Request, junk string, n int, cookies ...*http.Cookie) floodReply {
+	t.Helper()
+	for i := range n {
+		req.AddCookie(&http.Cookie{Name: junk, Value: fmt.Sprintf("junk-%d", i)})
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return floodReply{resp.StatusCode, resp.Header, string(body), resp.Cookies()}
+}
+
+func expiries(t *testing.T, label string, cookies []*http.Cookie) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	for _, c := range cookies {
+		if c.MaxAge >= 0 {
+			t.Errorf("%s set cookie %s instead of expiring it", label, c.Name)
+		}
+		out[c.Name+" "+c.Path+" "+c.Domain] = true
+	}
+	return out
+}
+
 func TestCookieFloodIsRefusedAndOnlyShellCNCookiesExpired(t *testing.T) {
 	h := newHarness(t)
 	_, client := h.openProxy(t, "op", "c-op", "/app")
 	mine := proxyCookieOf(t, h, client, "c-op")
 	app := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID}
 	foreign := &http.Cookie{Name: "sso_session", Value: "other-app"}
-	type reply struct {
-		status  int
-		header  http.Header
-		cookies []*http.Cookie
-	}
-	send := func(url string, extra int, cookies ...*http.Cookie) reply {
+	get := func(url string) *http.Request {
 		req, _ := http.NewRequest(http.MethodGet, url, nil)
-		for i := range extra {
-			req.AddCookie(&http.Cookie{Name: auth.ProxyCookieName, Value: fmt.Sprintf("junk-%d", i)})
-		}
-		for _, c := range cookies {
-			req.AddCookie(c)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		return reply{resp.StatusCode, resp.Header, resp.Cookies()}
+		return req
 	}
 	proxyURL := h.proxy.URL + "/api/connections/c-op/proxy/app"
-	if got := send(proxyURL, 3, mine); got.status != http.StatusOK {
+	if got := sendWithCookies(t, get(proxyURL), auth.ProxyCookieName, 3, mine); got.status != http.StatusOK {
 		t.Fatalf("a few stray cookies must not lock the user out: %d", got.status)
 	}
-	for url, want := range map[string]string{
-		proxyURL:                  "/api/connections/c-op/proxy/",
-		h.ts.URL + "/api/auth/me": "/api/auth/",
+	for _, tc := range []struct {
+		url, junk string
+		want      []string
+	}{
+		{proxyURL, auth.ProxyCookieName, []string{auth.ProxyCookieName + " / ", auth.ProxyCookieName + " /api/connections/c-op/proxy/ ", auth.SessionCookieName + " / "}},
+		{h.ts.URL + "/api/auth/me", auth.SessionCookieName, []string{auth.SessionCookieName + " / "}},
 	} {
-		got := send(url, server.MaxAuthCookies, mine, app, foreign)
+		got := sendWithCookies(t, get(tc.url), tc.junk, server.MaxAuthCookies, mine, app, foreign)
 		if got.status != http.StatusBadRequest || got.header.Get("Clear-Site-Data") != "" {
-			t.Errorf("%s: got %d, Clear-Site-Data %q; want 400 and no site-wide clearing", url, got.status, got.header.Get("Clear-Site-Data"))
+			t.Errorf("%s: got %d, Clear-Site-Data %q; want 400 and no site-wide clearing", tc.url, got.status, got.header.Get("Clear-Site-Data"))
 		}
-		expired := map[string]bool{}
-		for _, c := range got.cookies {
-			if c.MaxAge >= 0 {
-				t.Errorf("%s set cookie %s instead of expiring it", url, c.Name)
-			}
-			expired[c.Name+" "+c.Path] = true
+		if !strings.Contains(got.body, "clear this site's cookies") {
+			t.Errorf("%s: the refusal does not tell the user to clear the site's cookies: %q", tc.url, got.body)
 		}
-		for _, key := range []string{auth.ProxyCookieName + " /", auth.ProxyCookieName + " " + want, auth.SessionCookieName + " /", auth.SessionCookieName + " " + want} {
+		expired := expiries(t, tc.url, got.cookies)
+		for _, key := range tc.want {
 			if !expired[key] {
-				t.Errorf("%s: no expiry for %q among %v", url, key, expired)
+				t.Errorf("%s: no expiry for %q among %v", tc.url, key, expired)
 			}
 		}
 		for key := range expired {
-			if strings.HasPrefix(key, "sso_session") {
-				t.Errorf("%s expired another app's cookie %q", url, key)
+			if strings.HasPrefix(key, "sso_session") || strings.HasPrefix(key, auth.SessionCookieNameFor(true)) {
+				t.Errorf("%s expired %q", tc.url, key)
 			}
 		}
+	}
+}
+
+// The refusal runs before sign-in, so what it sends must not grow with the
+// request: a long Host or path once produced tens of thousands of headers.
+func TestACookieFloodReplyStaysSmallWhateverTheRequest(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.PublicURL = &url.URL{Scheme: "http", Host: "shellcn.example.com"} })
+	host := strings.Repeat("a.", 8000) + "example.com"
+	path := "/api/connections/c-op/proxy" + strings.Repeat("/x", 500)
+	for _, tc := range []struct{ url, junk string }{
+		{h.ts.URL + path, auth.SessionCookieName},
+		{h.proxy.URL + path, auth.ProxyCookieName},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, tc.url, nil)
+		req.Host = host
+		start := time.Now()
+		got := sendWithCookies(t, req, tc.junk, server.MaxAuthCookies+1)
+		elapsed := time.Since(start)
+		if got.status != http.StatusBadRequest {
+			t.Fatalf("%s: got %d, want 400", tc.url, got.status)
+		}
+		if n := len(got.header.Values("Set-Cookie")); n > 4 {
+			t.Errorf("%s: %d Set-Cookie headers for a %d-byte Host, want at most 4", tc.url, n, len(host))
+		}
+		if elapsed > 2*time.Second {
+			t.Errorf("%s: the refusal took %s", tc.url, elapsed)
+		}
+		expired := expiries(t, tc.url, got.cookies)
+		if !expired[auth.SessionCookieName+" / shellcn.example.com"] {
+			t.Errorf("%s: no expiry on the configured public host among %v", tc.url, expired)
+		}
+	}
+}
+
+// Over HTTPS the session is read only from the __Host- cookie, which a sibling
+// site cannot set, so plain session cookies it plants cannot sign the user out.
+func TestPlantedPlainSessionCookiesCannotSignOutAnHTTPSUser(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.PublicURL = &url.URL{Scheme: "https", Host: "shellcn.example.com"} })
+	req, _ := http.NewRequest(http.MethodGet, h.ts.URL+"/api/auth/me", nil)
+	own := &http.Cookie{Name: auth.SessionCookieNameFor(true), Value: h.sessions["op"].ID}
+	got := sendWithCookies(t, req, auth.SessionCookieNameFor(false), server.MaxAuthCookies+1, own)
+	if got.status != http.StatusOK {
+		t.Fatalf("planted plain session cookies over HTTPS: got %d %s, want 200", got.status, got.body)
+	}
+	if len(got.cookies) != 0 {
+		t.Fatalf("the reply changed cookies: %v", got.cookies)
+	}
+	if _, ok := h.sessionMgr.Get(h.sessions["op"].ID); !ok {
+		t.Fatal("the user's session ended")
 	}
 }

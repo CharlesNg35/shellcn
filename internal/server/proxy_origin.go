@@ -39,7 +39,7 @@ func (s *Server) proxyRoutes() chi.Router {
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
 	}
-	r.Use(s.refuseCookieFlood)
+	r.Use(s.refuseProxyCookieFlood)
 	r.Use(crossOriginGuard(nil))
 	r.Get(proxyAuthPath, s.handleProxyAuth)
 	r.With(s.requireProxySession).HandleFunc("/api/connections/{id}/proxy/*", s.handleConnectionProxy)
