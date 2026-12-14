@@ -82,6 +82,16 @@ describe("keymap on Windows and Linux", () => {
     expect(press({ key: "\\", code: "Backslash", altKey: true })?.command).toBe(
       KeyCommand.ToggleTree,
     );
+    expect(press({ key: ".", code: "Period", altKey: true })?.command).toBe(
+      KeyCommand.MoveTab,
+    );
+    expect(press({ key: ",", code: "Comma", altKey: true })?.command).toBe(
+      KeyCommand.NextPane,
+    );
+    expect(
+      press({ key: ".", code: "Period", ctrlKey: true }, undefined, true)
+        ?.command,
+    ).toBe(KeyCommand.MoveTab);
   });
 
   it("leaves Alt chords to text fields, where AltGr types characters", () => {
