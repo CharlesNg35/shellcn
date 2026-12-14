@@ -11,13 +11,17 @@ import (
 )
 
 func TestAFullDiskOrQuotaReadsAsActionable(t *testing.T) {
+	// Server texts verbatim, as the SMB and Windows statuses word them.
+	smbFull := "response error: An operation failed because the disk was full."
+	smbQuota := "response error: Insufficient quota exists to complete the operation."
+	windowsFull := "There is not enough space on the disk."
 	for _, err := range []error{
 		&fs.PathError{Op: "write", Path: "/a", Err: syscall.ENOSPC},
 		errors.New("cat: write error: No space left on device"),
 		errors.New("sh: can't create /a: Disk quota exceeded"),
-		errors.New("response error: An operation failed because the disk was full."),
-		errors.New("response error: Insufficient quota exists to complete the operation."),
-		fmt.Errorf("%w: upload: There is not enough space on the disk.", plugin.ErrUnavailable),
+		errors.New(smbFull),
+		errors.New(smbQuota),
+		fmt.Errorf("%w: upload: %s", plugin.ErrUnavailable, windowsFull),
 	} {
 		got := mapClientError(nil, err)
 		if !errors.Is(got, plugin.ErrTooLarge) || got.Error() != NoSpace().Error() {
