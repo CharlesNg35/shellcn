@@ -10,7 +10,7 @@ trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "${log:-}"' EXIT
 
 case "$engine" in
 postgresql)
-  docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=shellcn -e POSTGRES_DB=shellcn -p 127.0.0.1::5432 "$image" >/dev/null
+  docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=shellcn -e POSTGRES_DB=shellcn -p 127.0.0.1::5432 "$image" postgres -c max_prepared_transactions=10 >/dev/null
   ready="pg_isready -h 127.0.0.1 -U postgres -d shellcn && psql -h 127.0.0.1 -U postgres -d shellcn -c 'select 1'"
   port=5432
   ;;

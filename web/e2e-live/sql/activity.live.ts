@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
-import { snap } from "../snap";
+import { snap, snapOverlay } from "../snap";
 import { expect, grid, main, openTreeItem, test } from "../smoke";
 
 interface Victim {
@@ -407,6 +407,122 @@ test("postgresql activity: a read-only connection offers no signals", async ({
   ).toHaveCount(0);
   await snap(page, "pg-read-only-selection");
   expect(sleeper.proc.exitCode).toBeNull();
+});
+
+function shopSql(sql: string): string {
+  return docker(
+    "exec",
+    targetContainer("postgres"),
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-tAc",
+    sql,
+  ).trim();
+}
+
+// The table is committed first: a prepared transaction that created it would
+// hold its catalog lock until resolved and block the next prepare.
+function prepareLive(gid: string): void {
+  shopSql("CREATE TABLE IF NOT EXISTS live_prepared (gid text)");
+  shopSql(
+    `BEGIN; INSERT INTO live_prepared VALUES ('${gid}'); PREPARE TRANSACTION '${gid}'`,
+  );
+}
+
+test("postgresql activity: a prepared transaction is committed or rolled back from the Prepared tab", async ({
+  page,
+  connectLive,
+}) => {
+  shopSql("DROP TABLE IF EXISTS live_prepared");
+  prepareLive("live-prep-commit");
+  prepareLive("live-prep-rollback");
+  try {
+    await connectLive("postgresql-writable");
+    await openActivity(page, "Prepared");
+    await expect(row(page, "live-prep-commit")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(row(page, "live-prep-rollback")).toContainText("shop");
+    await snap(page, "pg-prepared-transactions");
+
+    await row(page, "live-prep-commit").getByRole("checkbox").check();
+    await main(page).getByRole("button", { name: "Commit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Commit" });
+    await expect(dialog).toContainText(
+      "Its changes become permanent and the locks it holds are released.",
+    );
+    await expect(
+      dialog.getByRole("button", { name: "Commit", exact: true }),
+    ).toBeDisabled();
+    await snapOverlay(page, "pg-prepared-commit-confirm");
+    await typeConfirmation(dialog, "live-prep-commit");
+    await dialog.getByRole("button", { name: "Commit", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect(
+      page.getByText("Prepared transaction committed"),
+    ).toBeVisible();
+    await expect(row(page, "live-prep-commit")).toHaveCount(0);
+    await expect
+      .poll(async () => (await page.request.get("/api/audit/me")).text(), {
+        message:
+          "the commit's audit row carries the typed gid and the database",
+      })
+      .toContain('"confirmed":"live-prep-commit"');
+    expect(await (await page.request.get("/api/audit/me")).text()).toContain(
+      '"database":"shop"',
+    );
+
+    await runSelectionAction(
+      page,
+      "live-prep-rollback",
+      "Roll back",
+      "live-prep-rollback",
+    );
+    await expect(row(page, "live-prep-rollback")).toHaveCount(0);
+    await expect(
+      main(page).getByText(/No prepared transactions/),
+    ).toBeVisible();
+    expect(shopSql("SELECT string_agg(gid, ',') FROM live_prepared")).toBe(
+      "live-prep-commit",
+    );
+    expect(
+      shopSql(
+        "SELECT count(*) FROM pg_prepared_xacts WHERE gid LIKE 'live-prep-%'",
+      ),
+    ).toBe("0");
+  } finally {
+    for (const gid of shopSql(
+      "SELECT gid FROM pg_prepared_xacts WHERE gid LIKE 'live-prep-%'",
+    ).split("\n")) {
+      if (gid) shopSql(`ROLLBACK PREPARED '${gid}'`);
+    }
+    shopSql("DROP TABLE IF EXISTS live_prepared");
+  }
+});
+
+test("postgresql activity: a read-only connection cannot resolve a prepared transaction", async ({
+  page,
+  connectLive,
+}) => {
+  prepareLive("live-prep-read-only");
+  try {
+    await connectLive("postgresql");
+    await openActivity(page, "Prepared");
+    await row(page, "live-prep-read-only").getByRole("checkbox").check();
+    await expect(main(page).getByText("1 selected")).toBeVisible();
+    await expect(
+      main(page).getByRole("button", { name: "Commit" }),
+    ).toHaveCount(0);
+    await expect(
+      main(page).getByRole("button", { name: "Roll back" }),
+    ).toHaveCount(0);
+  } finally {
+    shopSql("ROLLBACK PREPARED 'live-prep-read-only'");
+    shopSql("DROP TABLE IF EXISTS live_prepared");
+  }
 });
 
 test("mysql activity: kill query and kill connection reach the server", async ({

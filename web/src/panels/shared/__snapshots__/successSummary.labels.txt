@@ -225,6 +225,8 @@ postgresql postgresql.table.drop [Drop table]: Table dropped | 2 tables dropped
 postgresql postgresql.view.drop [Drop view]: View dropped | 2 views dropped
 postgresql postgresql.session.cancel [Cancel query]: Query canceled | Cancel the running query of 2 sessions succeeded
 postgresql postgresql.session.terminate [Terminate session]: Session terminated | 2 sessions terminated
+postgresql postgresql.prepared.commit [Commit]: Prepared transaction committed
+postgresql postgresql.prepared.rollback [Roll back]: Prepared transaction rolled back
 mysql mysql.database.create [Create database]: Database created
 mysql mysql.table.create [Create table]: Table created
 mysql mysql.column.add [Add column]: Column added
