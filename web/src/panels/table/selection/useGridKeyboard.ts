@@ -11,6 +11,16 @@ export interface CellRange {
   cols: ColumnSpec[];
 }
 
+// The tree a treegrid's rows form, by visible row index.
+export interface GridTreeKeys {
+  item: (
+    index: number,
+  ) => { expandable: boolean; expanded: boolean; moreOf?: string } | undefined;
+  toggle: (index: number) => void;
+  expandSiblings: (index: number) => void;
+  parentIndex: (index: number) => number;
+}
+
 export interface GridKeyboardOptions {
   root: () => HTMLElement | null | undefined;
   rows: Ref<Row[]>;
@@ -24,6 +34,7 @@ export interface GridKeyboardOptions {
   scrollToRow?: (index: number) => void;
   onRangeChange?: (rows: number, cols: number) => void;
   onLeaveTop?: (col: number) => void;
+  tree?: () => GridTreeKeys | null;
 }
 
 const PAGE_STEP = 10;
@@ -220,9 +231,48 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     if (e.defaultPrevented) e.stopPropagation();
   }
 
+  // The treegrid keys on a row's first cell (cells-only focus): Right opens a
+  // closed row, Left closes an open one or goes to the parent row, Enter
+  // toggles, and * opens every sibling. Elsewhere the arrows move by cell.
+  function handleTreeKey(e: KeyboardEvent, f: CellPos): boolean {
+    const tree = opts.tree?.();
+    const item = tree?.item(f.row);
+    if (!tree || !item || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === "*") {
+      e.preventDefault();
+      tree.expandSiblings(f.row);
+      return true;
+    }
+    if (f.col !== 0 || e.shiftKey) return false;
+    switch (e.key) {
+      case "ArrowRight":
+        if (!item.expandable || item.expanded) return false;
+        e.preventDefault();
+        tree.toggle(f.row);
+        return true;
+      case "ArrowLeft": {
+        e.preventDefault();
+        if (item.expanded) {
+          tree.toggle(f.row);
+          return true;
+        }
+        const parent = tree.parentIndex(f.row);
+        if (parent >= 0) focusCell({ row: parent, col: 0 });
+        return true;
+      }
+      case "Enter":
+        if (!item.expandable) return false;
+        e.preventDefault();
+        tree.toggle(f.row);
+        return true;
+    }
+    return false;
+  }
+
   function handleKey(e: KeyboardEvent, cell: HTMLElement): void {
     const f = focused.value;
     if (!f) return;
+    if (handleTreeKey(e, f)) return;
     const mod = e.ctrlKey || e.metaKey;
     const lastRow = opts.rows.value.length - 1;
     const lastCol = opts.columns.value.length - 1;

@@ -158,11 +158,19 @@ func (s *Server) handleLoginMFA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	var revokeErr error
 	if sess, ok := sessionFrom(ctx); ok {
-		s.deps.SessionMgr.Destroy(sess.ID)
+		revokeErr = s.deps.SessionMgr.Destroy(sess.ID)
 		s.endSignedOutStreams(ctx, sess.ID)
 	}
 	auth.ClearSessionCookie(w, s.secureRequest(r))
+	if revokeErr != nil {
+		// This instance refuses the token, but another instance or a restart
+		// would not, so the user is told the sign-out did not take everywhere.
+		s.auditAuth(ctx, user, logoutEvent, models.AuditError, revokeErr)
+		writeError(w, s.deps.Logger, revokeErr)
+		return
+	}
 	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

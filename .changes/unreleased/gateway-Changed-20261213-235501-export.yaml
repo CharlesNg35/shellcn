@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'A streamed export is named after the table the user sees, and its toast and notification name the table and format ("Exported 4,000 rows of customers (CSV)"), so the outcome still reads clearly after leaving the view. A first page that already fills the row cap is checked against the next page, so a file cut there is named `-truncated` and a complete one is not.'
+time: 2026-12-13T22:52:19.000000000Z

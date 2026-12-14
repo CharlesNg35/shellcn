@@ -333,10 +333,10 @@ func (s *Session) execCapture(ctx context.Context, id string, command []string, 
 	}
 	defer resp.Close()
 	if stdin != nil {
-		go func() {
+		plugin.Go("docker exec input", func() {
 			_, _ = io.Copy(resp.Conn, stdin)
 			_ = resp.CloseWrite()
-		}()
+		})
 	}
 	var stdout, stderr bytes.Buffer
 	if _, err := stdcopy.StdCopy(&stdout, &stderr, resp.Reader); err != nil {
@@ -388,11 +388,13 @@ func (s *Session) execStream(ctx context.Context, id string, command []string) (
 		return nil, err
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker exec stream", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
+		defer resp.Close()
 		_, err := stdcopy.StdCopy(pw, io.Discard, resp.Reader)
 		resp.Close()
 		_ = pw.CloseWithError(err)
-	}()
+	})
 	return pr, nil
 }
 

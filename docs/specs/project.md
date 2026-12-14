@@ -740,9 +740,28 @@ the editor chooses (for example the route and database) to filter history. The
 list is paged in the store (`limit`, `before` cursor), and a search decrypts one
 batch at a time until the page is full.
 
+*User preferences.* Small per-user settings that should follow the user across
+browsers live on the server: `/api/me/preferences` for the user's own values
+(later the choices now kept in `useUserStorage`), and
+`/api/connections/{id}/preferences` for values kept on one connection (a
+dashboard's layout), behind the connection's `connection.use` access. Both
+offer `GET ?prefix=` and `GET`/`PUT`/`DELETE /{key}` with a `{"value": <json>}`
+body. Nobody but the owner, admins included, reads or changes them. Values are
+stored in plain text, so they hold UI choices only, never secrets or
+credentials. The server
+enforces the key shape (a lowercase namespace and up to six dot-separated
+parts, at most 128 characters), at most 16 KiB of JSON per value, 500 of the
+user's own keys and 100 keys per connection, counted apart so values left on a
+connection the user can no longer reach never fill their own room. The cap
+check and the write are atomic per user. Values are stored canonically (sorted
+object keys, numbers in their shortest form), and writing the value already
+stored changes nothing, so only a real change or a removal leaves one
+`preference.update` or `preference.delete` audit row; the row names the key,
+never the value.
+
 *Deleting a connection* deletes everything users kept on it
 (`Store.DeleteConnectionData`): grants, placements, plugin storage, AI chats and
-their messages, query history and saved queries. Audit entries, recordings and
+their messages, query history, saved queries and preferences. Audit entries, recordings and
 revoked agent enrollments stay as the record of what happened. A store test seeds
 every model with a `connection_id` column and fails when a new one is neither
 deleted nor listed as kept with a reason.
@@ -918,8 +937,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     would read as formulas.
   - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
     is truncated only if a row remains past the cap. A file known to be cut
-    when it starts (the source's total exceeds the cap) is named
-    `…-truncated-…`, and a truncated NDJSON file ends with a
+    before its headers go out (its first page fills the cap and the next page
+    still holds rows) is named `…-truncated-…`; a source's total, which can be
+    stale, never names it. A cut found later is carried by the outcome, and
+    a truncated NDJSON file ends with a
     `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
     and the notification history even after the user leaves the view.
   - Authorization runs again when the download starts, then every 50 pages or
@@ -989,6 +1010,18 @@ a kind select). The control's value is merged into the source params, so the
 plugin filters server-side and the page reloads. The user's choice is
 remembered per table.
 
+`TableConfig.Tree` shows the rows as a hierarchy (a process tree). The source's
+rows are the roots. A row's children are fetched lazily from the same source with
+the parent param (default `parent`) set to the row's `IDKey` value, and each
+family pages with its own cursor behind a "Load more…" row. A refresh refetches
+the expanded families. `HasChildrenKey` names a bool column that tells which rows
+can expand. `WhenParam` ties the tree to a control toggle ("Tree view"), so the
+flat list stays the default. While the search box or a column filter is active,
+the matches are listed flat. In-memory plugins serve all of this with
+`plugin.TreeRows` (`sdk/plugin/tree_rows.go`). The grid becomes an ARIA treegrid:
+on a row's first cell, Right expands, Left collapses or moves to the parent,
+Enter toggles and `*` expands the siblings.
+
 ### 7.4 WebSocket authentication
 
 WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
@@ -1027,7 +1060,10 @@ row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too, by whichever check ends the stream: a stream's
 socket is accepted before its plugin session is acquired, so a revoke's own
 session scan can miss a session still being opened, and the stream's first
-check closes it instead. Signing out ends the streams that browser session
+check closes it instead. For the same reason, a stream still opening when a
+save both changes how its connection is reached and takes its user's access
+away is checked before it would close with the retryable "settings changed"
+status, and closes with 4403 instead. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
@@ -1263,7 +1299,16 @@ an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS
 signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
 `Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
 prefer. Every copy of the session cookie on a request is checked: junk copies are
-ignored, and two valid sessions for different users are refused. Every
+ignored, and two valid sessions for different users are refused. The session
+is a signed token, so signing out records its digest in the store
+(`revoked_sessions`) until the token would have expired: the sign-out holds
+after a restart and on every instance sharing the store, and a request whose
+revocation the store cannot confirm is refused. An open stream treats that as
+a failed lookup instead, which its periodic check tolerates a few times, so a
+short store outage does not end every terminal. A sign-out the store did not
+keep still clears the cookie and ends the session on this instance, but answers
+with an error, since another instance would still accept the cookie. Expired
+entries are pruned every ten minutes. Every
 state-changing request to `/api` (any method but GET, HEAD and OPTIONS) must come
 from the app's own origin: Go's `http.CrossOriginProtection` checks
 `Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no

@@ -62,7 +62,7 @@ func (s *Session) watch(pc *pooledClient) {
 	if s.alive.interval <= 0 {
 		return
 	}
-	go s.keepAlive(pc, s.alive)
+	plugin.Go("ssh keepalive", func() { s.keepAlive(pc, s.alive) })
 }
 
 func (s *Session) keepAlive(pc *pooledClient, k keepalive) {
@@ -78,12 +78,12 @@ func (s *Session) keepAlive(pc *pooledClient, k keepalive) {
 		case <-ticker.C:
 		}
 		replied := make(chan struct{})
-		go func() {
+		plugin.Go("ssh keepalive request", func() {
 			// Any reply, even a refusal, proves the server is there.
 			if _, _, err := pc.client.SendRequest("keepalive@openssh.com", true, nil); err == nil {
 				close(replied)
 			}
-		}()
+		})
 		select {
 		case <-replied:
 			missed = 0

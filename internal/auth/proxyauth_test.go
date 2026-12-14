@@ -69,11 +69,13 @@ func TestProxyCredentialsAreNotAppSessions(t *testing.T) {
 func TestSessionDestroyRevokesByDigest(t *testing.T) {
 	m := auth.NewSessionManager(time.Hour)
 	sess := m.Create("u1")
-	if m.RevokedDigest(auth.SessionDigest(sess.ID)) {
+	if m.RevokedForRequest(context.Background(), auth.SessionDigest(sess.ID)) {
 		t.Fatal("live session reported revoked")
 	}
-	m.Destroy(sess.ID)
-	if !m.RevokedDigest(auth.SessionDigest(sess.ID)) {
+	if err := m.Destroy(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !m.RevokedForRequest(context.Background(), auth.SessionDigest(sess.ID)) {
 		t.Fatal("destroyed session not revoked by digest")
 	}
 	if _, ok := m.Get(sess.ID); ok {

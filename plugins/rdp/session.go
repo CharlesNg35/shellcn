@@ -77,8 +77,7 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if sess.opts.viewOnly {
 		sink = nil
 	}
-	served := make(chan error, 1)
-	go func() { served <- fb.Serve(sink) }()
+	served := plugin.GoErr("rdp framebuffer", func() error { return fb.Serve(sink) })
 	return d.wait(served)
 }
 

@@ -29,3 +29,14 @@ export function resolvedPanelConfig(
 ): Record<string, unknown> {
   return activePanelVariant(panel, data)?.config ?? panel.config ?? {};
 }
+
+// panelVariantData is what a container panel's children match their
+// visibleWhen and variants against: the selected record, else the resource.
+export function panelVariantData(props: {
+  record?: Record<string, unknown> | null;
+  resource?: object | null;
+}): Record<string, unknown> {
+  if (props.record) return { ...props.record };
+  if (props.resource) return { ...props.resource };
+  return {};
+}

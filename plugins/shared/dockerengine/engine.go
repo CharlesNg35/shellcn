@@ -780,11 +780,13 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 		return &logsChannel{Reader: logs, close: logs.Close}, nil
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker logs", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
+		defer func() { _ = logs.Close() }()
 		_, err := stdcopy.StdCopy(pw, pw, logs)
 		_ = logs.Close()
 		_ = pw.CloseWithError(err)
-	}()
+	})
 	return &logsChannel{Reader: pr, close: pr.Close}, nil
 }
 

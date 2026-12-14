@@ -9,7 +9,7 @@
 set -euo pipefail
 
 all="shell sql nosql files containers desktop k8s directory proxmox"
-declare -A shards=([shell]=1 [sql]=1 [nosql]=1 [files]=2 [containers]=3 [desktop]=1 [k8s]=1 [directory]=1 [proxmox]=1)
+declare -A shards=([shell]=1 [sql]=3 [nosql]=1 [files]=2 [containers]=4 [desktop]=1 [k8s]=2 [directory]=1 [proxmox]=1)
 
 profile_of() {
   case $1 in

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBusyAction } from "@/composables/useBusyAction";
 import { computed, ref, watch } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
@@ -45,7 +46,9 @@ const phase = ref<TaskPhase>("running");
 const failure = ref<string | null>(null);
 const percent = ref<number | null>(null);
 const busy = ref<"retry" | "cancel" | null>(null);
-const reconnecting = ref(false);
+const { busy: reconnecting, run: onReconnect } = useBusyAction(() =>
+  reconnect(),
+);
 
 function onFrame(frame: string): void {
   const parsed = parseTaskFrame(frame);
@@ -193,15 +196,6 @@ async function retry(): Promise<void> {
   clearLines();
   following.value = true;
   await onReconnect();
-}
-
-async function onReconnect(): Promise<void> {
-  reconnecting.value = true;
-  try {
-    await reconnect();
-  } finally {
-    reconnecting.value = false;
-  }
 }
 
 const showInitialLoader = computed(

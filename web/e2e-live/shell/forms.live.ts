@@ -161,3 +161,16 @@ test("the connection API returns field-located validation errors", async ({
     expect.arrayContaining(["host", "port"]),
   );
 });
+
+test("the ssh form works by keyboard alone and Enter focuses the first error", async ({
+  page,
+}) => {
+  const dialog = await openAddConnection(page, "SSH");
+  await dialog.locator("#conn-name").focus();
+  await page.keyboard.type(uniqueName("forms-kbd"));
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator('[role="combobox"]:focus')).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(await fieldControl(dialog, "host")).toBeFocused();
+});

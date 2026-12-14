@@ -97,10 +97,10 @@ func (s *Session) Filesystem() (*sftp.Client, error) {
 		return current, nil
 	}
 	gone := make(chan struct{})
-	go func() {
+	plugin.Go("sftp client wait", func() {
+		defer close(gone)
 		_ = client.Wait()
-		close(gone)
-	}()
+	})
 	s.sftp, s.sftpSession, s.sftpRelease, s.sftpGone = client, sshSess, release, gone
 	return client, nil
 }
@@ -162,7 +162,7 @@ func (s *Session) HealthCheck(context.Context) error {
 	for _, pc := range live {
 		if _, _, err = pc.client.SendRequest("keepalive@openssh.com", true, nil); err == nil {
 			if pc != primary {
-				go func() { _ = s.replacePrimary(s.ctx, primary) }()
+				plugin.Go("ssh primary replace", func() { _ = s.replacePrimary(s.ctx, primary) })
 			}
 			return nil
 		}
@@ -247,7 +247,7 @@ func startShell(ctx context.Context, sshSess *ssh.Session, params map[string]str
 		outW:    outW,
 		done:    make(chan struct{}),
 	}
-	go ch.copyOutput(stdout, stderr)
+	plugin.Go("ssh shell output", func() { ch.copyOutput(stdout, stderr) })
 	return ch, nil
 }
 
@@ -312,13 +312,12 @@ func (c *terminalChannel) copyOutput(readers ...io.Reader) {
 	var wg sync.WaitGroup
 	for _, r := range readers {
 		wg.Add(1)
-		go func() {
+		plugin.Go("ssh output copy", func() {
 			defer wg.Done()
 			_, _ = io.Copy(c.outW, r)
-		}()
+		})
 	}
-	wait := make(chan error, 1)
-	go func() { wait <- c.session.Wait() }()
+	wait := plugin.GoErr("ssh session wait", c.session.Wait)
 	select {
 	case <-c.ctx.Done():
 	case err := <-wait:

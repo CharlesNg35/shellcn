@@ -79,6 +79,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
 			t.Run("savedQueries", func(t *testing.T) { testSavedQueries(t, f.open(t)) })
+			t.Run("preferences", func(t *testing.T) { testPreferences(t, f.open(t)) })
 			t.Run("aiMessagesDeleteFrom", func(t *testing.T) { testAIMessagesDeleteFrom(t, f.open(t)) })
 		})
 	}

@@ -78,7 +78,8 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		opts := *base
 		opts.Container = c
 		wg.Add(1)
-		go func(container string, opts corev1.PodLogOptions) {
+		container, opts := c, opts
+		plugin.Go("kubernetes pod logs", func() {
 			defer wg.Done()
 			stream, err := s.Clientset().CoreV1().Pods(ns).GetLogs(pod, &opts).Stream(rc.Ctx)
 			if err != nil {
@@ -91,7 +92,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 			}
 			defer func() { _ = stream.Close() }()
 			_ = logmerge.Copy(rc.Ctx, out, stream, logmerge.Prefix(container))
-		}(c, opts)
+		})
 	}
 	wg.Wait()
 	return nil
@@ -151,7 +152,8 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 		opts := *opts
 		opts.Container = target.container
 		wg.Add(1)
-		go func(podName, containerName string, opts corev1.PodLogOptions) {
+		podName, containerName, opts := target.pod, target.container, opts
+		plugin.Go("kubernetes workload logs", func() {
 			defer wg.Done()
 			stream, err := s.Clientset().CoreV1().Pods(o.GetNamespace()).GetLogs(podName, &opts).Stream(rc.Ctx)
 			if err != nil {
@@ -160,7 +162,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 			}
 			defer func() { _ = stream.Close() }()
 			_ = logmerge.Copy(rc.Ctx, out, stream, logmerge.Prefix(podName+"/"+containerName))
-		}(target.pod, target.container, opts)
+		})
 	}
 	wg.Wait()
 	return nil

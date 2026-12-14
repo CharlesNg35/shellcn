@@ -222,7 +222,7 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		rp = rp.WithContext(webproxy.WithPrefixMarker(rp.Context(), c.Value))
 	}
 	webproxy.StripGatewayCookies(rp.Header)
-	s.auditEvent(ctx, res, models.AuditAllowed, nil)
+	s.proxyAudit.request(ctx, res, rp)
 	proxier.ServeHTTPProxy(w, rp)
 }
 
@@ -835,6 +835,13 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	if s.settingsGeneration(res.conn.ID) != settings {
 		// The session may have dialed with the settings the save replaced.
 		s.deps.Sessions.Close(session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID})
+		// The save's own access check ran before this stream registered, so a
+		// user it took access from is told so here rather than told to retry.
+		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
+			s.auditEvent(ctx, res, models.AuditDenied, denied)
+			_ = c.Close(accessEndedStatus, accessEndedReason)
+			return
+		}
 		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)
 		return
 	}
@@ -868,14 +875,14 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
 		if keepAlive.controlReader {
-			go discardWebSocketReads(streamCtx, c, cancel)
+			plugin.Go("stream control reader", func() { discardWebSocketReads(streamCtx, c, cancel) })
 		}
-		go func() {
+		plugin.Go("stream keepalive", func() {
 			if err := transport.KeepAliveWebSocketWhenIdle(streamCtx, c, conn.LastActive); err != nil {
 				cancel()
 				_ = c.CloseNow()
 			}
-		}()
+		})
 	}
 	out, flushOut := s.streamOutput(res, conn)
 	out = s.withMetricsHistory(res, handle, out)
@@ -890,7 +897,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	err = res.route.Stream(rc, client)
+	err = plugin.Safely("stream "+res.route.ID, func() error { return res.route.Stream(rc, client) })
 	// The line framer's partial line goes out through the UTF-8 wire before
 	// the wire itself is flushed and the stream is closed.
 	flushOut()

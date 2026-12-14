@@ -254,7 +254,9 @@ func TestSessionDestroyRevokesToken(t *testing.T) {
 	if _, ok := m.Get(s.ID); !ok {
 		t.Fatal("session should start valid")
 	}
-	m.Destroy(s.ID)
+	if err := m.Destroy(s.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := m.Get(s.ID); ok {
 		t.Fatal("destroyed session should be rejected")
 	}
