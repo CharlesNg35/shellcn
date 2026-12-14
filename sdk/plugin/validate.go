@@ -789,6 +789,9 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 			checkReadSource(fmt.Sprintf("resource %q columnsSource", rt.Kind), *rt.ColumnsSource)
 		}
 		checkRevealColumns(fmt.Sprintf("resource %q", rt.Kind), rt.Columns, routes, add)
+		for _, col := range rt.Columns {
+			checkBoolLabels(fmt.Sprintf("resource %q", rt.Kind), col, add)
+		}
 		checkActionIDs(fmt.Sprintf("resource %q toolbar", rt.Kind), rt.Actions.Toolbar)
 		checkActionIDs(fmt.Sprintf("resource %q row", rt.Kind), rt.Actions.Row)
 		checkActionIDs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Actions.Detail)
@@ -1311,6 +1314,16 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 		}
 	}
 	validateColumnSizing(ctx, col, add)
+	checkBoolLabels(ctx, col, add)
+}
+
+func checkBoolLabels(ctx string, col Column, add func(string, ...any)) {
+	if col.BoolLabels == nil {
+		return
+	}
+	if col.Type != ColumnBool || len(col.BoolLabels) != 2 || strings.TrimSpace(col.BoolLabels[0]) == "" || strings.TrimSpace(col.BoolLabels[1]) == "" {
+		add("%s column %q boolLabels needs a bool column and two non-empty labels (true, false)", ctx, col.Key)
+	}
 }
 
 var cssLength = regexp.MustCompile(`^\d+(\.\d+)?(rem|px)$`)

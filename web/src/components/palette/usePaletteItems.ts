@@ -3,6 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { fetchPage } from "@/api/dataSource";
 import { useAuthStore } from "@/stores/auth";
 import { useConnectionsStore } from "@/stores/connections";
+import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { useConnectionDialogsStore } from "@/stores/connectionDialogs";
 import { useConnectionSessionsStore } from "@/stores/connectionSessions";
 import { usePaletteActionStore } from "@/stores/paletteAction";
@@ -41,6 +42,7 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
   const router = useRouter();
   const auth = useAuthStore();
   const conns = useConnectionsStore();
+  const status = useConnectionStatusStore();
   const ws = useWorkspaceStore();
   const sessions = useConnectionSessionsStore();
   const dialogs = useConnectionDialogsStore();
@@ -221,7 +223,12 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
         .map((aid) => byId.get(aid))
         .filter((a): a is Action => Boolean(a))
         // The same rule the header bar applies to its single, record-less target.
-        .filter((a) => isActionShown(a, 1, []) && isActionEnabled(a, []))
+        .filter(
+          (a) =>
+            !status.blockedReason(id, a.routeId) &&
+            isActionShown(a, 1, []) &&
+            isActionEnabled(a, []),
+        )
         .map((a) => ({
           id: `action:${a.id}`,
           group: PaletteGroup.Actions,

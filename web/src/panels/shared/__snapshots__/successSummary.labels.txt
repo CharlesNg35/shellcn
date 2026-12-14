@@ -225,6 +225,13 @@ postgresql postgresql.table.drop [Drop table]: Table dropped | 2 tables dropped
 postgresql postgresql.view.drop [Drop view]: View dropped | 2 views dropped
 postgresql postgresql.session.cancel [Cancel query]: Query canceled | Cancel the running query of 2 sessions succeeded
 postgresql postgresql.session.terminate [Terminate session]: Session terminated | 2 sessions terminated
+postgresql postgresql.extension.create [Install extension]: Install extension succeeded
+postgresql postgresql.extension.update [Update]: Extension "web-1" updated
+postgresql postgresql.extension.drop [Drop extension]: Extension "web-1" dropped
+postgresql postgresql.trigger.create [Create trigger]: Trigger created
+postgresql postgresql.trigger.enable [Enable]: Trigger "web-1" enabled | 2 triggers enabled
+postgresql postgresql.trigger.disable [Disable]: Trigger "web-1" disabled | 2 triggers disabled
+postgresql postgresql.trigger.drop [Drop trigger]: Trigger "web-1" dropped | 2 triggers dropped
 mysql mysql.database.create [Create database]: Database created
 mysql mysql.table.create [Create table]: Table created
 mysql mysql.column.add [Add column]: Column added

@@ -108,6 +108,7 @@ export interface Column {
   priority?: ColumnPriority;
   truncate?: TruncateMode;
   textKey?: string;
+  boolLabels?: [string, string];
 }
 
 export const ColumnPriority = { High: "high", Low: "low" } as const;

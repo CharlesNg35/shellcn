@@ -183,7 +183,7 @@ const CELL = gridClasses.bodyCell;
         <BoolValue
           v-else-if="boolValue(row[col.key], col.type) !== null"
           :value="boolValue(row[col.key], col.type)!"
-          :words="['true', 'false']"
+          :words="col.boolLabels ?? ['true', 'false']"
           compact
         />
         <AppIcon

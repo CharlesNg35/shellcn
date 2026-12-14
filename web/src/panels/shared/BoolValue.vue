@@ -15,6 +15,7 @@ withDefaults(
 
 <template>
   <span
+    v-tooltip.top="compact ? (value ? words[0] : words[1]) : undefined"
     data-bool
     :data-value="value"
     class="inline-flex items-center gap-1.5"

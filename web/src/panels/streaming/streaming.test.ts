@@ -9,6 +9,7 @@ import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
+import { ConnectionSessionState } from "@/api/connectionSession";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
@@ -224,6 +225,7 @@ const mockCodeMirror = vi.hoisted(() => ({
   languageSets: [] as string[],
   marks: [] as unknown[],
   selection: { from: 0, to: 0 },
+  echoSetValue: false,
 }));
 const mockNoVnc = vi.hoisted(() => ({
   instances: [] as Array<{ disconnectCalls: number }>,
@@ -249,7 +251,9 @@ vi.mock("../../codemirror", () => ({
     return { destroy() {}, syncTheme() {} };
   },
   editorValue: () => mockCodeMirror.value,
-  setEditorValue: () => {},
+  setEditorValue: (_editor: unknown, value: string) => {
+    if (mockCodeMirror.echoSetValue) mockCodeMirror.onChange?.(value);
+  },
   setEditorCompletions: (
     _editor: unknown,
     catalog: { items: Array<{ label: string }> },
@@ -3377,6 +3381,128 @@ describe("streaming stub panels", () => {
         },
       },
     ]);
+    w.unmount();
+  });
+
+  it("opens read-only when the session blocks the save route", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({ body: "select 1" }));
+    useConnectionStatusStore().applySession("c1", {
+      state: ConnectionSessionState.Connected,
+      blockedRoutes: { "db.view.replace": "This connection is read-only." },
+    } as never);
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.view.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.view.replace",
+          saveMethod: "PUT",
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.findAll("button").some((b) => b.text().includes("Save"))).toBe(
+      false,
+    );
+    w.unmount();
+  });
+
+  it("shows a refused save in full as a dismissible alert that clears on the next edit", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const reason =
+      "the statement changes another function than the one opened (a new name or argument list creates a new function); edit this function's body or options, or create the new one from the SQL tab";
+    installFetch((_url, init) => {
+      if (init?.method === "PUT")
+        return { status: 400, body: { error: reason } };
+      return { body: "select 1" };
+    });
+    mockCodeMirror.value = "select 1";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.function.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.function.replace",
+          saveMethod: "PUT",
+        },
+      },
+    });
+    await flushPromises();
+    const save = () =>
+      w
+        .findAll("button")
+        .find((b) => b.text().includes("Save"))!
+        .trigger("click");
+    mockCodeMirror.onChange?.("select 2");
+    await flushPromises();
+    await save();
+    await flushPromises();
+
+    const alert = w.find('[data-test="save-error"] [role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain(
+      "The statement changes another function than the one opened" +
+        reason.slice(
+          "the statement changes another function than the one opened".length,
+        ),
+    );
+    expect(alert.classes().join(" ")).not.toContain("truncate");
+    expect(alert.find(".truncate").exists()).toBe(false);
+
+    mockCodeMirror.onChange?.("select 3");
+    await flushPromises();
+    expect(w.find('[data-test="save-error"]').exists()).toBe(false);
+
+    await save();
+    await flushPromises();
+    await w
+      .find('[data-test="save-error"] [data-pc-section="closebutton"]')
+      .trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="save-error"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("keeps the saved state when the save answers with the server's canonical text", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch((_url, init) => {
+      if (init?.method === "PUT")
+        return { body: { ok: true, content: "SELECT id\n  FROM t;" } };
+      return { body: "select id from t" };
+    });
+    mockCodeMirror.value = "select id from t";
+    mockCodeMirror.echoSetValue = true;
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.view.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.view.replace",
+          saveMethod: "PUT",
+          refreshField: "content",
+          originalKey: "original",
+          saveToast: { summary: "Definition saved" },
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("select id from t where 1 = 1");
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((b) => b.text().includes("Save"))!
+      .trigger("click");
+    await flushPromises();
+
+    expect(w.text()).toContain("Definition saved");
+    mockCodeMirror.echoSetValue = false;
     w.unmount();
   });
 

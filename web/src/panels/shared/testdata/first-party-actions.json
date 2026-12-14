@@ -1674,6 +1674,69 @@
     "bulk": true
   },
   {
+    "plugin": "postgresql",
+    "id": "postgresql.extension.create",
+    "label": "Install extension"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.extension.update",
+    "label": "Update",
+    "noun": {
+      "one": "extension",
+      "other": "extensions"
+    },
+    "target": "${record.name}"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.extension.drop",
+    "label": "Drop extension",
+    "noun": {
+      "one": "extension",
+      "other": "extensions"
+    },
+    "target": "${record.name}"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.trigger.create",
+    "label": "Create trigger"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.trigger.enable",
+    "label": "Enable",
+    "noun": {
+      "one": "trigger",
+      "other": "triggers"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.trigger.disable",
+    "label": "Disable",
+    "noun": {
+      "one": "trigger",
+      "other": "triggers"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.trigger.drop",
+    "label": "Drop trigger",
+    "noun": {
+      "one": "trigger",
+      "other": "triggers"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
     "plugin": "mysql",
     "id": "mysql.database.create",
     "label": "Create database"

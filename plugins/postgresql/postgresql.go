@@ -3,6 +3,7 @@ package postgresql
 
 import (
 	"context"
+	"slices"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -29,7 +30,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Tree:                append(tree(), activityTree()...),
 		DefaultNode:         "databases",
 		Resources:           append(resources(), activityResources()...),
-		Actions:             append(actions(), activityActions()...),
+		Actions:             slices.Concat(actions(), activityActions(), extensionActions(), triggerActions()),
 		Streams: []plugin.Stream{
 			{ID: "postgresql.query", Kind: plugin.StreamQuery, RouteID: "postgresql.query"},
 		},
@@ -37,7 +38,12 @@ func (p *Plugin) Manifest() plugin.Manifest {
 }
 
 func (p *Plugin) Routes() []plugin.Route {
-	return append(append(append(routes(), activityRoutes()...), roleRoutes()...), consoleRoutes()...)
+	out := append(routes(), activityRoutes()...)
+	out = append(out, roleRoutes()...)
+	out = append(out, consoleRoutes()...)
+	out = append(out, extensionRoutes()...)
+	out = append(out, triggerRoutes()...)
+	return append(out, definitionRoutes()...)
 }
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
@@ -96,6 +102,7 @@ func databaseResource() plugin.ResourceType {
 				{Key: "schemas", Label: "Schemas", Icon: plugin.Lucide("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.schemas.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: schemasTableConfig([]string{"postgresql.schema.drop"})},
 				{Key: "tables", Label: "Tables", Icon: plugin.Lucide("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.tables.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: tablesTableConfig([]string{"postgresql.table.create.in_database"}, []string{"postgresql.table.truncate", "postgresql.table.drop"})},
 				{Key: "relations", Label: "Relationships", Icon: plugin.Lucide("workflow"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "postgresql.relations.graph", Params: map[string]string{"database": "${resource.uid}"}}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
+				extensionsTab(),
 				sqlTab("query", "SELECT now();", "${resource.uid}", ""),
 			},
 		},
@@ -138,6 +145,7 @@ func tableResource() plugin.ResourceType {
 				{Key: "columns", Label: "Columns", Icon: plugin.Lucide("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"postgresql.column.add"}, []string{"postgresql.column.rename", "postgresql.column.alter", "postgresql.column.drop"})},
 				{Key: "indexes", Label: "Indexes", Icon: plugin.Lucide("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"postgresql.index.create"}, []string{"postgresql.index.drop"})},
 				{Key: "constraints", Label: "Constraints", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"postgresql.constraint.add"}, []string{"postgresql.constraint.drop"})},
+				triggersTab(),
 				{Key: "ddl", Label: "DDL", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
 				sqlTab("query", "SELECT * FROM ${resource.namespace}.${resource.name} LIMIT 100;", "${resource.scope}", "${resource.namespace}"),
 			},
@@ -155,7 +163,7 @@ func viewResource() plugin.ResourceType {
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
 			{Key: "data", Label: "Data", Icon: plugin.Lucide("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
-			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.view.definition", Params: tableParams()}, Config: sqlDocument()},
+			viewDefinitionTab(),
 			sqlTab("query", "SELECT * FROM ${resource.namespace}.${resource.name} LIMIT 100;", "${resource.scope}", "${resource.namespace}"),
 		}},
 	}
@@ -166,7 +174,7 @@ func functionResource() plugin.ResourceType {
 		Kind: "function", Title: "Functions",
 		List: plugin.DataSource{RouteID: "postgresql.functions.list"}, Columns: functionColumns(),
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.function.definition", Params: map[string]string{"oid": "${resource.uid}", "database": "${resource.scope}"}}, Config: sqlDocument()},
+			functionDefinitionTab(),
 		}},
 	}
 }

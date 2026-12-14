@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '`Column.BoolLabels` names a bool column''s true and false values (e.g. `{"Installed", "Not installed"}`). The grid announces the matching label and shows it as a tooltip on the icon, instead of a bare "true"/"false". Validation requires a bool column and two non-empty labels.'
+time: 2026-12-14T09:00:00Z

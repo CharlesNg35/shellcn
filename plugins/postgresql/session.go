@@ -237,3 +237,32 @@ func (s *Session) Close() error {
 	}
 	return nil
 }
+
+const readOnlyReason = "This connection is read-only. Turn off read-only mode in its settings to make changes."
+
+// readOnlyOpen are the changing routes a read-only connection keeps: the
+// console runs each statement in a read-only transaction, and cancelling
+// one's own query changes nothing.
+var readOnlyOpen = map[string]bool{"postgresql.query": true, "postgresql.query.cancel": true}
+
+// readOnlyBlocked lists every other changing route; it is built once, as the
+// core consults it on each request.
+var readOnlyBlocked = sync.OnceValue(func() map[string]string {
+	blocked := map[string]string{}
+	for _, route := range (&Plugin{}).Routes() {
+		if route.Risk == plugin.RiskSafe || readOnlyOpen[route.ID] {
+			continue
+		}
+		blocked[route.ID] = readOnlyReason
+	}
+	return blocked
+})
+
+// BlockedRoutes refuses those routes on a read-only connection, so panels
+// hide their actions and open editors read-only.
+func (s *Session) BlockedRoutes() map[string]string {
+	if !s.opts.ReadOnly {
+		return nil
+	}
+	return readOnlyBlocked()
+}
