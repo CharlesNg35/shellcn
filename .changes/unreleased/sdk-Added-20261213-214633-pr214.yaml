@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Reveal for table cells.** `Column.Reveal` names a `RevealsSecret` route and `Column.RevealParams` its params, interpolated against the row; a redacted cell then offers Reveal and Hide. Validation requires the column to be `Redacted` and the route to be `RevealsSecret`.'
+time: 2026-12-13T21:46:33.000000000Z

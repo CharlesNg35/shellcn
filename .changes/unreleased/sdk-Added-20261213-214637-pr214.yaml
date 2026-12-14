@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Show-once routes run only from actions.** Validation refuses a `ShowOnce` route as a panel source, a form submit target or any other panel route reference.'
+time: 2026-12-13T21:46:37.000000000Z

@@ -79,7 +79,7 @@ onBeforeUnmount(stop);
     :aria-label="`Resize ${label}`"
     :aria-valuenow="Math.round(width)"
     :aria-valuemin="min"
-    tabindex="0"
+    tabindex="-1"
     data-test="column-resize-handle"
     class="absolute inset-y-0 -right-1 z-[2] w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-1.5 after:left-1/2 after:w-px after:-translate-x-1/2 after:bg-surface-300 after:opacity-0 after:transition-opacity hover:after:bg-primary-500 hover:after:opacity-100 focus-visible:after:w-0.5 focus-visible:after:bg-primary-500 focus-visible:after:opacity-100 dark:after:bg-surface-600"
     @pointerdown="onPointerDown"

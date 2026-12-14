@@ -25,17 +25,23 @@ type RedactWhen struct {
 // segment matched regardless of case, whose last segment may be a glob over
 // key names, where * matches
 // any run of characters including "/" and "." ("config.*password*" masks
-// "app/db/password"), and When holds the row-conditional rules.
+// "app/db/password"), When holds the row-conditional rules, and Credentials
+// are paths whose strings only have their embedded credentials masked.
 type Redaction struct {
-	Paths []string
-	When  []RedactWhen
+	Paths       []string
+	When        []RedactWhen
+	Credentials []string
 }
 
 // Redaction returns what the route masks in its responses.
-func (r Route) Redaction() Redaction { return Redaction{Paths: r.Redact, When: r.RedactWhen} }
+func (r Route) Redaction() Redaction {
+	return Redaction{Paths: r.Redact, When: r.RedactWhen, Credentials: r.RedactCredentials}
+}
 
 // Empty reports whether nothing is masked.
-func (r Redaction) Empty() bool { return len(r.Paths) == 0 && len(r.When) == 0 }
+func (r Redaction) Empty() bool {
+	return len(r.Paths) == 0 && len(r.When) == 0 && len(r.Credentials) == 0
+}
 
 // RedactionOf joins the redactions of every route.
 func RedactionOf(routes []Route) Redaction {
@@ -43,6 +49,7 @@ func RedactionOf(routes []Route) Redaction {
 	for _, rt := range routes {
 		out.Paths = append(out.Paths, rt.Redact...)
 		out.When = append(out.When, rt.RedactWhen...)
+		out.Credentials = append(out.Credentials, rt.RedactCredentials...)
 	}
 	return out
 }
@@ -81,6 +88,11 @@ func RedactResult(result any, r Redaction) (any, error) {
 			obj[key] = RedactedValue
 		}
 	})
+	eachPath(doc, r.Credentials, func(obj map[string]any, key string) {
+		if v, ok := obj[key].(string); ok {
+			obj[key] = MaskSecretValue(v)
+		}
+	})
 	return doc, nil
 }
 
@@ -102,6 +114,11 @@ func EchoesRedactedValue(body []byte, r Redaction) bool {
 		}
 	}
 	r.visitPaths(doc, check)
+	eachPath(doc, r.Credentials, func(obj map[string]any, key string) {
+		if v, ok := obj[key].(string); ok && strings.Contains(v, RedactedValue) {
+			found = true
+		}
+	})
 	// A conditional field is checked whatever its row holds now: the write
 	// may change the very values the condition reads.
 	for _, rule := range r.When {
@@ -123,7 +140,12 @@ func (r Redaction) visit(doc any, mask func(obj map[string]any, key string)) {
 }
 
 func (r Redaction) visitPaths(doc any, fn func(obj map[string]any, key string)) {
-	for _, p := range r.Paths {
+	eachPath(doc, r.Paths, fn)
+}
+
+// eachPath calls fn for every key that one of paths names in doc.
+func eachPath(doc any, paths []string, fn func(obj map[string]any, key string)) {
+	for _, p := range paths {
 		parts := splitPath(p)
 		if len(parts) == 0 {
 			continue

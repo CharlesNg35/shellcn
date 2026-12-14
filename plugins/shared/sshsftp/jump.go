@@ -176,7 +176,7 @@ func (j *jumpHop) DialContext(ctx context.Context, network, addr string) (net.Co
 			return nil, fmt.Errorf("%w: the jump host refused to open %s (%s); check AllowTcpForwarding on the jump host", plugin.ErrUnavailable, addr, refused.Message)
 		}
 		if attempt > 0 || ctx.Err() != nil {
-			return nil, fmt.Errorf("%w: reach %s through the jump host: %v", plugin.ErrUnavailable, addr, err)
+			return nil, fmt.Errorf("%w: reach %s through the jump host: %v", plugin.ErrUnavailable, addr, err) //nolint:errorlint // a dial cause such as a cancelled context must not reclassify an unreachable target
 		}
 		j.drop(pc)
 	}

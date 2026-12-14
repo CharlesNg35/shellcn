@@ -37,7 +37,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		}
 	}
 	qualified := sqldb.Qualified(schema, table)
-	where, args, next, err := rowsWhere(req, cols, s.opts.RedactPatterns)
+	where, args, next, err := rowsWhere(req, cols, s.opts.MaskedColumns)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
 	if err != nil {
 		return nil, err
 	}
@@ -67,13 +67,13 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	attachRowKeys(rows, pk, s.opts.RedactPatterns)
+	attachRowKeys(rows, pk, s.opts.MaskedColumns)
 	fks, err := foreignKeys(rc.Ctx, pool, s.opts.QueryTimeout, rc.ParamOrQuery("database"), schema, table)
 	if err != nil {
 		return nil, err
 	}
 	attachForeignKeys(rows, fks)
-	redactRows(rows, s.opts.RedactPatterns)
+	s.opts.MaskedColumns.MaskRecords(rows)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
 }
 
@@ -81,12 +81,12 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 // $1; next is the first free placeholder. Sort and filter fields must be real,
 // non-redacted columns of cols, and the free-text search reads only the
 // non-redacted ones.
-func rowsWhere(req plugin.PageRequest, cols, patterns []string) (where string, args []any, next int, err error) {
-	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+func rowsWhere(req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (where string, args []any, next int, err error) {
+	if err := sqldb.CheckViewColumns(req, cols, mask); err != nil {
 		return "", nil, 0, err
 	}
 	conds := []string{}
-	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
 	if search != "" {
 		conds = append(conds, search)
 	}
@@ -141,8 +141,8 @@ func attachForeignKeys(rows []plugin.TableRow, fks map[string]plugin.ResourceIde
 // echoes back for UPDATE/DELETE. The grid stays read-only when the table has no
 // primary key, or when a key column is itself sensitive (so a redacted value is
 // never shipped raw inside _key).
-func attachRowKeys(rows []plugin.TableRow, pk, patterns []string) {
-	if len(pk) == 0 || sqldb.AnyColumnRedacted(pk, patterns) {
+func attachRowKeys(rows []plugin.TableRow, pk []string, mask plugin.ColumnMask) {
+	if len(pk) == 0 || mask.MasksAny(pk) {
 		return
 	}
 	for _, r := range rows {

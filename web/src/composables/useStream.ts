@@ -37,6 +37,8 @@ export interface UseStreamOptions {
   keepLive?: () => boolean;
   // Caps the replayed frames by approximate heap size too.
   replayBytes?: number;
+  // Stamps frames with running per-socket offsets (see ChannelOptions.measure).
+  measure?: (data: string) => number;
 }
 
 export type StreamFrameHandler = (data: string, frame: StreamFrame) => void;
@@ -159,6 +161,7 @@ export function useStream(
         title: panel.title.value,
         bufferLimit: options.replayLimit,
         bufferBytes: options.replayBytes,
+        measure: options.measure,
       };
       if (force) store.reopen(handleKey, factory, channelOptions);
       else store.ensure(handleKey, factory, channelOptions);
