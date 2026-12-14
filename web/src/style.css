@@ -316,6 +316,32 @@ textarea:focus-visible,
   content: "";
 }
 
+/* An overflowing tab list fades out at each edge it continues past, so a tab
+   the edge cuts reads as going on rather than clipped mid-word. */
+:where([data-pc-name="tablist"] > [data-pc-section="content"]) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--tab-fade-start, 0px),
+    #000 calc(100% - var(--tab-fade-end, 0px)),
+    transparent
+  );
+}
+
+:where(
+  [data-pc-name="tablist"]:has(> [data-pc-section="prevbutton"])
+    > [data-pc-section="content"]
+) {
+  --tab-fade-start: 4rem;
+}
+
+:where(
+  [data-pc-name="tablist"]:has(> [data-pc-section="nextbutton"])
+    > [data-pc-section="content"]
+) {
+  --tab-fade-end: 4rem;
+}
+
 :where(
   [data-pc-name="tablist"] [data-pc-section="prevbutton"],
   [data-pc-name="tablist"] [data-pc-section="nextbutton"]
