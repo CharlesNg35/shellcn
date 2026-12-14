@@ -214,19 +214,17 @@ function trimBacklog(): void {
   }
 }
 
+// A frame's error stays shown until a full repaint (a frame opening with a
+// full clear) draws cleanly, so a broken frame is never silently wiped.
 function drawFrames(frames: CanvasFrame[]): void {
-  let drew = false;
   for (const frame of frames) {
     try {
       renderer.render(frame, cfg.value?.background);
-      drew = true;
+      hasRenderedFrame.value = true;
+      if (startsWithFullClear(frame)) frameError.value = "";
     } catch (err) {
       frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
     }
-  }
-  if (drew) {
-    hasRenderedFrame.value = true;
-    frameError.value = "";
   }
 }
 
@@ -238,6 +236,7 @@ function drawPending(): void {
   }
   if (repaintWhenShown) {
     repaintWhenShown = false;
+    renderer.render({ commands: [{ type: "clear" }] }, cfg.value?.background);
     sendEvent({ type: "resize", ...renderer.size(), theme: theme.value });
   }
 }

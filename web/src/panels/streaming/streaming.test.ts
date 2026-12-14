@@ -1702,10 +1702,36 @@ describe("streaming stub panels", () => {
       const resizes = () =>
         socket.sent.filter((m) => m.includes('"type":"resize"')).length;
       const before = resizes();
+      // What the canvas had done when the resize went out.
+      let opsAtResize: string[] = [];
+      const send0 = socket.send.bind(socket);
+      socket.send = (data: string) => {
+        if (data.includes('"type":"resize"')) opsAtResize = [...canvasOps];
+        send0(data);
+      };
       await show();
       for (let i = 0; i < 5; i++) await canvasDrawn();
       expect(canvasOps.filter((op) => op === "rect").length).toBeLessThan(600);
       expect(resizes()).toBe(before + 1);
+      expect(opsAtResize.some((op) => op.startsWith("clearRect"))).toBe(true);
+      w.unmount();
+    });
+
+    it("keeps a frame's error until a full repaint draws cleanly", async () => {
+      const { w, send, rect, show } = await hiddenCanvas();
+      await show();
+      send([rect(-1)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).toContain("Invalid canvas frame");
+      send([rect(1)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).toContain("Invalid canvas frame");
+      send([{ type: "clear", color: "#000" }, rect(2)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).not.toContain("Invalid canvas frame");
       w.unmount();
     });
 

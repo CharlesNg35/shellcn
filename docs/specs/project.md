@@ -809,7 +809,12 @@ A panel whose stream must also survive live-budget eviction passes `keepLive` to
 `useStream`.
 
 `canvas` uses a JSON wire protocol via typed SDK structs (`sdk/plugin/canvas`) with
-`ScaleMode` (`resize`/`fit`/`scroll`). `PanelWasm` declares `WasmConfig` (not
+`ScaleMode` (`resize`/`fit`/`scroll`). Frames draw in order at most once per
+animation frame and not while the panel is hidden; commands that answer the
+plugin (`measureText`, `snapshot`, `announce`) never wait. A hidden backlog with
+no full clear is dropped past a cap: the browser clears the canvas and sends a
+`resize` event. Every `resize` event, even at an unchanged size, asks for a full
+repaint. `PanelWasm` declares `WasmConfig` (not
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming
 allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
