@@ -1,0 +1,4 @@
+project: sdk
+kind: Breaking
+body: '**Breaking for API clients: critical requests need the typed confirmation.** The gateway refuses a request to a `Critical` route, or one whose input matches `CriticalWhen`, with `428 Precondition Required` unless its `X-ShellCN-Confirm` header (`plugin.ConfirmHeader`, percent-encoded, at most `plugin.ConfirmHeaderMaxBytes` = 512 bytes) equals the phrase the gateway derives from the request. The 428 body carries a `confirmation` prompt: `expected`, `action`, `targets` and `count`. Phrases are compared with `plugin.CanonicalPhrase` (control and format characters removed, NFC, trimmed, case kept). The UI and the AI tools send it after the user confirms; a script calling a critical route directly must now send it too. The audit row records the gateway''s phrase as `confirmed`, only after it matched.'
+time: 2026-12-13T21:47:19.000000000Z

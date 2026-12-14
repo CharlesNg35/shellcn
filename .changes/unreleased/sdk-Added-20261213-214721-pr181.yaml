@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**A download route cannot be critical.** Validation rejects a file browser `routes.download` that names a `Critical` or `CriticalWhen` route, because a download is fetched by navigation and carries no confirmation; the gateway also mints no download ticket for one. Make the critical step an action that prepares the file, and download it from a route that is not critical.'
+time: 2026-12-13T21:47:21.000000000Z

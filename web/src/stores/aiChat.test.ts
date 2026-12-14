@@ -328,6 +328,24 @@ describe("aiChat store", () => {
       type: "confirm",
       toolId: "t2",
     });
+
+    st.pendingConfirm = {
+      toolId: "t3",
+      toolName: "demo_drop",
+      routeId: "demo.drop",
+      risk: RiskLevel.Destructive,
+      destructive: true,
+      critical: true,
+      target: "prod-db",
+      params: {},
+      body: {},
+    };
+    store.resolveConfirm(CONN, true, { phrase: "prod-db" });
+    expect(turnControl).toHaveBeenLastCalledWith(CONN, "turn-1", {
+      type: "confirm",
+      toolId: "t3",
+      phrase: "prod-db",
+    });
   });
 
   it("remembers non-destructive write approvals by conversation and route", () => {

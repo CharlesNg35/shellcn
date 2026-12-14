@@ -73,10 +73,10 @@ func (r *aiTurnRegistry) control(userID, connID, turnID string, req aiTurnContro
 		turn.cancel()
 		return nil
 	case "confirm":
-		turn.confirmer.deliver(req.ToolID, true)
+		turn.confirmer.deliver(req.ToolID, tools.Approval{Approved: true, Typed: req.Phrase})
 		return nil
 	case "reject":
-		turn.confirmer.deliver(req.ToolID, false)
+		turn.confirmer.deliver(req.ToolID, tools.Approval{})
 		return nil
 	default:
 		return plugin.ErrInvalidInput
@@ -87,15 +87,15 @@ type aiTurnConfirmer struct {
 	turnID    string
 	emit      func(any) bool
 	mu        sync.Mutex
-	decisions map[string]chan bool
+	decisions map[string]chan tools.Approval
 }
 
 func newAITurnConfirmer(turnID string, emit func(any) bool) *aiTurnConfirmer {
-	return &aiTurnConfirmer{turnID: turnID, emit: emit, decisions: map[string]chan bool{}}
+	return &aiTurnConfirmer{turnID: turnID, emit: emit, decisions: map[string]chan tools.Approval{}}
 }
 
-func (cf *aiTurnConfirmer) Confirm(ctx context.Context, req tools.ConfirmRequest) (bool, error) {
-	ch := make(chan bool, 1)
+func (cf *aiTurnConfirmer) Confirm(ctx context.Context, req tools.ConfirmRequest) (tools.Approval, error) {
+	ch := make(chan tools.Approval, 1)
 	cf.mu.Lock()
 	cf.decisions[req.ToolCallID] = ch
 	cf.mu.Unlock()
@@ -112,23 +112,23 @@ func (cf *aiTurnConfirmer) Confirm(ctx context.Context, req tools.ConfirmRequest
 		Critical: req.Critical, Target: req.Target,
 		Params: req.Params, Body: req.Body,
 	}) {
-		return false, context.Canceled
+		return tools.Approval{}, context.Canceled
 	}
 	select {
-	case ok := <-ch:
-		return ok, nil
+	case answer := <-ch:
+		return answer, nil
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return tools.Approval{}, ctx.Err()
 	}
 }
 
-func (cf *aiTurnConfirmer) deliver(toolID string, ok bool) {
+func (cf *aiTurnConfirmer) deliver(toolID string, answer tools.Approval) {
 	cf.mu.Lock()
 	ch := cf.decisions[toolID]
 	cf.mu.Unlock()
 	if ch != nil {
 		select {
-		case ch <- ok:
+		case ch <- answer:
 		default:
 		}
 	}
@@ -158,6 +158,8 @@ type aiWorkspaceContext struct {
 type aiTurnControlRequest struct {
 	Type   string `json:"type"`
 	ToolID string `json:"toolId"`
+	// Phrase is what the user typed to approve a critical tool call.
+	Phrase string `json:"phrase,omitempty"`
 }
 
 type aiTurnFrame struct {

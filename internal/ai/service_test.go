@@ -19,7 +19,7 @@ import (
 
 type nopInvoker struct{}
 
-func (nopInvoker) InvokeRoute(context.Context, models.User, string, string, map[string]string, []byte) (any, error) {
+func (nopInvoker) InvokeRoute(context.Context, models.User, string, string, map[string]string, []byte, string) (any, error) {
 	return nil, nil
 }
 

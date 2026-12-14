@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,5 +74,18 @@ func TestProjectionListsPrivilegedWrites(t *testing.T) {
 	got := plugin.BuildProjection(m, routeMap(routes)).PrivilegedRoutes
 	if len(got) != 1 || got[0] != "sample.config.save" {
 		t.Fatalf("PrivilegedRoutes = %v; want only the privileged write (not reads, not the shell stream)", got)
+	}
+}
+
+func TestProjectionListsCriticalWrites(t *testing.T) {
+	m, routes := sampleManifest()
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	routes = append(routes,
+		plugin.Route{ID: "sample.stack.apply", Method: plugin.MethodPut, Path: "/stacks/{name}", Permission: "sample.admin", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "sample.stack.apply", Handle: noop},
+		plugin.Route{ID: "sample.stack.edit", Method: plugin.MethodPut, Path: "/stacks/{name}/draft", Permission: "sample.admin", Risk: plugin.RiskWrite, AuditEvent: "sample.stack.edit", Handle: noop},
+	)
+	got := plugin.BuildProjection(m, routeMap(routes)).CriticalRoutes
+	if !slices.Contains(got, "sample.stack.apply") || slices.Contains(got, "sample.stack.edit") {
+		t.Fatalf("CriticalRoutes = %v; want the critical write and not the plain one", got)
 	}
 }

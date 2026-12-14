@@ -43,4 +43,7 @@ export interface PluginProjection {
   panelConfigSchemas?: Record<string, PanelConfigSchema>;
   // privilegedRoutes are the write routes a panel save confirms by a typed phrase.
   privilegedRoutes?: string[];
+  // criticalRoutes are the write routes the gateway holds for its own typed
+  // phrase; a save through one is confirmed in the gateway's dialog.
+  criticalRoutes?: string[];
 }

@@ -68,7 +68,7 @@ describe("AiActionConfirm", () => {
     await findButton(wrapper, "Reject")!.trigger("click");
     await findButton(wrapper, "Approve")!.trigger("click");
     expect(wrapper.emitted("reject")).toBeTruthy();
-    expect(wrapper.emitted("approve")).toEqual([[true]]);
+    expect(wrapper.emitted("approve")).toEqual([[true, ""]]);
   });
 
   it("needs the typed target name before running a critical action", async () => {
@@ -83,10 +83,12 @@ describe("AiActionConfirm", () => {
     await input.setValue("prod");
     await run().trigger("click");
     expect(wrapper.emitted("approve")).toBeUndefined();
+    await input.setValue("Prod-db");
+    expect(run().attributes("disabled")).toBeDefined();
     await input.setValue("prod-db");
     expect(run().attributes("disabled")).toBeUndefined();
     await run().trigger("click");
-    expect(wrapper.emitted("approve")).toEqual([[false]]);
+    expect(wrapper.emitted("approve")).toEqual([[false, "prod-db"]]);
   });
 
   describe("focus", () => {
