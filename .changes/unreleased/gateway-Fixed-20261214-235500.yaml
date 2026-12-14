@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'Metrics gauges draw as rings in both themes instead of a solid black disc, the AI-providers link in connection settings reaches 4.5:1 contrast, a folded form group hides its fields at once when folded, and editing a connection opens a folded group whose values were changed.'
+time: 2026-12-14T23:55:00.000000000Z

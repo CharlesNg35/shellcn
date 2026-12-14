@@ -315,10 +315,6 @@ test("ai chat: a long answer streamed far faster than a real model holds the fra
   page,
   connectLive,
 }) => {
-  test.fail(
-    true,
-    "LIVE-017: the drawer drops to about a third of its idle frame rate while streaming",
-  );
   const frames = await streamLongAnswer(page, connectLive);
   // Raw fps depends on the machine, so the stream is held to the idle rate
   // measured on the same page.

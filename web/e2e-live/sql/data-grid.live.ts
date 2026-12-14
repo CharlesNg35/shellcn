@@ -100,6 +100,44 @@ test("data grid: the search and a column filter are marked in the cells", async 
   await snap(page, "filter-matches-marked");
 });
 
+test("data grid: the last row scrolls clear of the more-columns chip", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  const chip = main(page).locator('[data-test="scroll-hint"]');
+  await expect(chip).toBeVisible();
+  const overlaps = async (target: Locator) => {
+    const a = (await target.boundingBox())!;
+    const b = (await chip.boundingBox())!;
+    return (
+      a.x < b.x + b.width &&
+      b.x < a.x + a.width &&
+      a.y < b.y + b.height &&
+      b.y < a.y + a.height
+    );
+  };
+
+  // A keyboard jump to the last row stops with its cells above the chip.
+  await cell(page, "email", 0).click();
+  await page.keyboard.press("Control+ArrowDown");
+  const lastRow = grid(page).locator("tbody tr").last();
+  await expect(lastRow.locator("td:focus")).toHaveCount(1);
+  for (const td of await lastRow.locator("td[data-col]").all()) {
+    if (await td.isVisible()) expect(await overlaps(td)).toBe(false);
+  }
+
+  // So does scrolling to the very bottom.
+  await main(page)
+    .locator('[data-test="grid-scroller"]')
+    .evaluate((el) => (el.scrollTop = el.scrollHeight));
+  for (const td of await lastRow.locator("td[data-col]").all()) {
+    if (await td.isVisible()) expect(await overlaps(td)).toBe(false);
+  }
+  await snap(page, "last-row-clear-of-chip");
+});
+
 test("data grid: multi-sort by two columns", async ({ page, connectLive }) => {
   await connectLive("postgresql");
   await openCustomers(page);
