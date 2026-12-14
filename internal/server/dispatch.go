@@ -803,6 +803,13 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	if s.settingsGeneration(res.conn.ID) != settings {
 		// The session may have dialed with the settings the save replaced.
 		s.deps.Sessions.Close(session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID})
+		// The save's own access check ran before this stream registered, so a
+		// user it took access from is told so here rather than told to retry.
+		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
+			s.auditEvent(ctx, res, models.AuditDenied, denied)
+			_ = c.Close(accessEndedStatus, accessEndedReason)
+			return
+		}
 		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)
 		return
 	}

@@ -584,6 +584,21 @@ func (s *Server) recheckGrantee(ctx context.Context, connectionID, userID string
 	go s.recheckLiveAccess(context.WithoutCancel(ctx), func(u, c string) bool { return u == userID && c == connectionID })
 }
 
+// accessVerdictAtOpen re-authorises a stream that has not registered yet. A
+// store that cannot answer gives no verdict: the stream is checked again once
+// it opens.
+func (s *Server) accessVerdictAtOpen(ctx context.Context, res resolved) error {
+	ls := &liveStream{res: res, credentials: s.credentialRefs(res.conn)}
+	if sess, ok := sessionFrom(ctx); ok {
+		ls.authSession = sess.ID
+		ls.sessionVersion = sess.SessionVersion
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
+	denied, _ := newAccessLookup(s).verdict(checkCtx, ls)
+	return denied
+}
+
 // recheckConnection runs in the request: callers close the connection's
 // sessions next, and its streams must end with the access verdict first.
 func (s *Server) recheckConnection(ctx context.Context, connectionID string) {

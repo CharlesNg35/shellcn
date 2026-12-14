@@ -5,12 +5,17 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/server"
+	"github.com/charlesng35/shellcn/internal/service"
 	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/store"
 )
 
 func putConnection(t *testing.T, h *harness, id, body string) {
@@ -112,4 +117,59 @@ func TestAReachChangeThatAlsoEndsAccessClosesWithTheAccessVerdict(t *testing.T) 
 	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); ok {
 		t.Fatal("the reach change left the owner's session open")
 	}
+}
+
+// gatedProtocolSettings holds the next protocol-settings read, the first step
+// of a stream's session acquire, until the test releases it.
+type gatedProtocolSettings struct {
+	store.ProtocolSettingStore
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedProtocolSettings) List(ctx context.Context) ([]models.ProtocolSetting, error) {
+	if g.armed.CompareAndSwap(true, false) {
+		close(g.entered)
+		<-g.release
+	}
+	return g.ProtocolSettingStore.List(ctx)
+}
+
+// A stream still opening when the save lands registers after the save's own
+// access check, then sees the settings moved. A user the save took access
+// from must hear that, not be told to reconnect.
+func TestAStreamOpeningThroughAReachChangeThatEndsAccessGetsTheAccessVerdict(t *testing.T) {
+	gate := &gatedProtocolSettings{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		gate.ProtocolSettingStore = d.Store.ProtocolSettings
+		d.Protocols = service.NewProtocolService(gate)
+	})
+	grant := grantView(t, h, "c-op", "viewer")
+	tok := h.mintTicket(t, "viewer", "c-op", "tester.sink", nil)
+	gate.armed.Store(true)
+	type dialed struct {
+		c   *websocket.Conn
+		err error
+	}
+	done := make(chan dialed, 1)
+	go func() {
+		c, err := h.dialWS(t, "viewer", "/api/connections/c-op/x/tester.sink?ticket="+tok)
+		done <- dialed{c, err}
+	}()
+	select {
+	case <-gate.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never started acquiring its session")
+	}
+	if err := h.store.Grants.Delete(context.Background(), grant); err != nil {
+		t.Fatal(err)
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	close(gate.release)
+	d := <-done
+	if d.err != nil {
+		t.Fatalf("dial: %v", d.err)
+	}
+	expectAccessEnded(t, watchSink(t, d.c), "a stream opening through a save that ended its access")
 }
