@@ -65,7 +65,7 @@ import {
   RowClickAction,
   TruncateMode,
 } from "@/types/projection";
-import type { PanelProps } from "../core/types";
+import type { PanelEmits, PanelProps } from "../core/types";
 import { useEmbedded } from "../core/embedded";
 import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
@@ -155,10 +155,7 @@ import { parentIndex } from "./tree/flattenTree";
 import { useTreeRows } from "./tree/useTreeRows";
 
 const props = defineProps<PanelProps>();
-const emit = defineEmits<{
-  select: [row: Row];
-  actionDone: [action: Action, result?: Record<string, unknown>];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const toast = useToast();
 const announcer = useAnnouncer();
