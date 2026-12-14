@@ -19,6 +19,10 @@ const (
 	// ProxyCookieName authenticates the proxy origin. It is scoped to one
 	// connection's proxy path and never valid on the app origin.
 	ProxyCookieName = "shellcn_proxy"
+	// ProxyHostCookieName replaces ProxyCookieName on a per-connection proxy
+	// host over https. A __Host- cookie can only be set by its own host, so a
+	// proxied page on a sibling subdomain cannot plant another user's session.
+	ProxyHostCookieName = "__Host-shellcn_proxy"
 	// ProxyCodeTTL bounds the one-time code that carries a user from the app
 	// origin to the proxy origin.
 	ProxyCodeTTL = 30 * time.Second
@@ -47,6 +51,9 @@ type proxyClaims struct {
 	SessionDigest  string `json:"sid"`
 	SessionVersion int    `json:"ver"`
 	SessionExpiry  int64  `json:"sexp,omitempty"`
+	// AppOrigin is the app origin that minted a code; only a window of that
+	// origin may hand the code to the proxy origin.
+	AppOrigin string `json:"org,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -77,11 +84,13 @@ func SessionDigest(token string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// MintCode issues the one-time code that opens connectionID's proxy for sess.
-func (p *ProxyAuth) MintCode(sess Session, connectionID string) string {
+// MintCode issues the one-time code that opens connectionID's proxy for sess,
+// to be handed over by a window of appOrigin.
+func (p *ProxyAuth) MintCode(sess Session, connectionID, appOrigin string) string {
 	now := time.Now()
 	return p.sign(proxyClaims{
 		Purpose:        purposeProxyCode,
+		AppOrigin:      appOrigin,
 		SessionDigest:  SessionDigest(sess.ID),
 		SessionVersion: sess.SessionVersion,
 		SessionExpiry:  sess.ExpiresAt.Unix(),
@@ -97,11 +106,15 @@ func (p *ProxyAuth) MintCode(sess Session, connectionID string) string {
 	})
 }
 
-// RedeemCode verifies and consumes a code for connectionID.
-func (p *ProxyAuth) RedeemCode(ctx context.Context, code, connectionID string) (ProxyGrant, error) {
+// RedeemCode verifies and consumes a code for connectionID that a window of
+// appOrigin handed over.
+func (p *ProxyAuth) RedeemCode(ctx context.Context, code, connectionID, appOrigin string) (ProxyGrant, error) {
 	claims, err := p.parse(code, purposeProxyCode, connectionID)
 	if err != nil {
 		return ProxyGrant{}, err
+	}
+	if claims.AppOrigin == "" || claims.AppOrigin != appOrigin {
+		return ProxyGrant{}, ErrProxyAuthInvalid
 	}
 	ttl := time.Until(claims.ExpiresAt.Time)
 	if ttl <= 0 || claims.ID == "" {
@@ -149,9 +162,15 @@ func (p *ProxyAuth) ParseSession(token, connectionID string) (ProxyGrant, error)
 
 // SetProxyCookie stores a proxy session on the proxy origin, scoped to one
 // connection's proxy path. Strict same-site keeps other sites from riding it.
-func SetProxyCookie(w http.ResponseWriter, token, path string, expires time.Time, secure bool) {
+// On a host of its own over https (ownHost) it is a __Host- cookie for the
+// whole host instead, which sibling hosts cannot overwrite.
+func SetProxyCookie(w http.ResponseWriter, token, path string, expires time.Time, secure, ownHost bool) {
+	name := ProxyCookieName
+	if ownHost && secure {
+		name, path = ProxyHostCookieName, "/"
+	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     ProxyCookieName,
+		Name:     name,
 		Value:    token,
 		Path:     path,
 		HttpOnly: true,

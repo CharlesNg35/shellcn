@@ -17,6 +17,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/telemetry"
+	"github.com/charlesng35/shellcn/internal/weborigin"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -40,7 +41,8 @@ func (s *Server) proxyRoutes() chi.Router {
 		r.Use(s.accessLog)
 	}
 	r.Use(crossOriginGuard(nil))
-	r.Get(proxyAuthPath, s.handleProxyAuth)
+	r.Get(proxyAuthPath, s.handleProxyAuthPage)
+	r.With(requireJSONBody).Post(proxyAuthPath, s.handleProxyAuth)
 	r.With(s.requireProxySession).HandleFunc("/api/connections/{id}/proxy/*", s.handleConnectionProxy)
 	r.NotFound(s.proxyFallback)
 	return r
@@ -50,11 +52,15 @@ type proxySessionRequest struct {
 	Path string `json:"path"`
 }
 
+// proxySessionResponse is where to open a connection's proxy and the code the
+// opening window hands to it. The code never travels in a URL, so a link
+// alone cannot sign anyone in.
 type proxySessionResponse struct {
-	URL string `json:"url"`
+	URL  string `json:"url"`
+	Code string `json:"code"`
 }
 
-// handleProxySession mints the link that carries the signed-in user to one
+// handleProxySession mints the code that carries the signed-in user to one
 // connection's proxy on the proxy origin.
 func (s *Server) handleProxySession(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -82,20 +88,75 @@ func (s *Server) handleProxySession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := connProxyPrefix(conn.ID) + path
-	q := url.Values{"code": {s.deps.ProxyAuth.MintCode(sess, conn.ID)}, "next": {next}}
-	writeJSON(w, http.StatusOK, proxySessionResponse{URL: s.proxyBase(r, conn.ID) + proxyAuthPath + "?" + q.Encode()})
+	code := s.deps.ProxyAuth.MintCode(sess, conn.ID, s.appOrigin(r))
+	writeJSON(w, http.StatusOK, proxySessionResponse{
+		URL:  s.proxyBase(r, conn.ID) + proxyAuthPath + "?" + url.Values{"next": {next}}.Encode(),
+		Code: code,
+	})
 }
 
-func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
+// appOrigin is the app origin a request came from: its Origin header, which
+// cross-origin protection has already matched to the app, or else the
+// public origin.
+func (s *Server) appOrigin(r *http.Request) string {
+	if o, ok := weborigin.Parse(r.Header.Get("Origin")); ok {
+		return o.Serialized()
+	}
+	if o, ok := weborigin.From(s.publicScheme(r, "https", "http"), s.publicHost(r)); ok {
+		return o.Serialized()
+	}
+	return ""
+}
+
+// handleProxyAuthPage serves the page that receives a code from the app
+// window that opened it. A link carrying a code is refused: anyone could send
+// one to a victim and sign them in as someone else.
+func (s *Server) handleProxyAuthPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	next := r.URL.Query().Get("next")
-	connID, ok := proxyTargetConnection(next)
+	connID, ok := proxyTargetConnection(r.URL.Query().Get("next"))
 	if !ok || !s.proxyHostAllowed(r, connID) {
 		http.NotFound(w, r)
 		return
 	}
-	grant, err := s.deps.ProxyAuth.RedeemCode(r.Context(), r.URL.Query().Get("code"), connID)
+	if r.URL.Query().Has("code") {
+		s.writeProxyAuthRequired(w)
+		return
+	}
+	writeProxyHandshakePage(w)
+}
+
+type proxyAuthRequest struct {
+	Code string `json:"code"`
+	// Origin is the origin of the window that sent the code, as the browser
+	// reported it to the handshake page.
+	Origin string `json:"origin"`
+	Next   string `json:"next"`
+}
+
+// handleProxyAuth redeems a code the handshake page received. The page is
+// same-origin with the proxy, and the code must have been minted for the app
+// origin whose window handed it over.
+func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req proxyAuthRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
+		s.writeProxyAuthRequired(w)
+		return
+	}
+	connID, ok := proxyTargetConnection(req.Next)
+	if !ok || !s.proxyHostAllowed(r, connID) {
+		http.NotFound(w, r)
+		return
+	}
+	from, okFrom := weborigin.Parse(r.Header.Get("Origin"))
+	proxy, okProxy := weborigin.Parse(s.proxyBase(r, connID))
+	sender, okSender := weborigin.Parse(req.Origin)
+	if !okFrom || !okProxy || !okSender || from != proxy {
+		s.writeProxyAuthRequired(w)
+		return
+	}
+	grant, err := s.deps.ProxyAuth.RedeemCode(r.Context(), req.Code, connID, sender.Serialized())
 	if err != nil {
 		s.writeProxyAuthRequired(w)
 		return
@@ -104,8 +165,16 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		s.writeProxyAuthRequired(w)
 		return
 	}
-	auth.SetProxyCookie(w, s.deps.ProxyAuth.IssueSession(grant), connProxyPrefix(connID)+"/", grant.ExpiresAt, strings.HasPrefix(s.proxyBase(r, connID), "https:"))
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	auth.SetProxyCookie(w, s.deps.ProxyAuth.IssueSession(grant), connProxyPrefix(connID)+"/", grant.ExpiresAt, proxy.Scheme == "https", s.proxyHostCookie())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// proxyHostCookie reports whether proxy sessions live in a __Host- cookie:
+// each connection has an https host of its own. Only that name is then
+// accepted, since a sibling host can plant the plain one.
+func (s *Server) proxyHostCookie() bool {
+	o := s.deps.ProxyOrigin
+	return o != nil && o.Wildcard && o.Scheme == "https"
 }
 
 // requireProxySession authenticates a proxy-origin request with the proxy
@@ -139,10 +208,14 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 // cookies that disagree on the user refuse the request: a page can plant a
 // second app session next to the victim's to make the binding ambiguous.
 func (s *Server) proxyGrantFromCookies(r *http.Request, connID string) (auth.ProxyGrant, bool) {
+	name := auth.ProxyCookieName
+	if s.proxyHostCookie() {
+		name = auth.ProxyHostCookieName
+	}
 	var found auth.ProxyGrant
 	ok := false
 	for _, c := range r.Cookies() {
-		if c.Name != auth.ProxyCookieName {
+		if c.Name != name {
 			continue
 		}
 		grant, err := s.deps.ProxyAuth.ParseSession(c.Value, connID)

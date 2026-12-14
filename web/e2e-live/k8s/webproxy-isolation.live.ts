@@ -6,7 +6,8 @@ import {
   csrfToken,
   deployNginx,
   embedLikePanel,
-  mintProxyLink,
+  mintProxyOpening,
+  redeemProxyOpening,
   removeNginx,
 } from "./proxy";
 
@@ -73,14 +74,14 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
   await page.evaluate(() =>
     localStorage.setItem("shellcn-live-secret", "app-only"),
   );
-  const link = await mintProxyLink(
+  const opening = await mintProxyOpening(
     page,
     id,
     `${path}?app=${encodeURIComponent(appOrigin)}&atk=${attacker}:attacker-pw-123`,
   );
-  expect(new URL(link).origin).not.toBe(appOrigin);
+  expect(new URL(opening.url).origin).not.toBe(appOrigin);
 
-  await embedLikePanel(page, link);
+  await embedLikePanel(page, opening);
   const frame = page.frameLocator("#live-proxy-frame");
   await expect(
     frame.getByRole("heading", { name: "upstream app" }),
@@ -104,7 +105,7 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
   expect(String(got.redirectTab)).toMatch(/^blocked/);
   expect(String(got.redirectEscape)).toMatch(/^blocked/);
   // A service worker can only ever control the proxy origin.
-  expect(String(got.serviceWorker)).toContain(new URL(link).origin);
+  expect(String(got.serviceWorker)).toContain(new URL(opening.url).origin);
   expect(
     await page.evaluate(
       async () => (await navigator.serviceWorker.getRegistrations()).length,
@@ -126,7 +127,8 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
   expect((await page.request.get("/api/auth/me")).status()).toBe(200);
   expect(await page.evaluate(() => localStorage.getItem("probe"))).toBeNull();
 
-  // A replayed link is refused.
-  const replay = await page.request.get(link, { maxRedirects: 0 });
-  expect(replay.status()).toBe(401);
+  // The code the frame already redeemed is refused when replayed.
+  await expect(redeemProxyOpening(page, opening)).rejects.toThrow(
+    /proxy-auth 401/,
+  );
 });

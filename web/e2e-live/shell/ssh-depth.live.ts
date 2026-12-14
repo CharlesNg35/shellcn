@@ -168,6 +168,9 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
   await expect(opened.getByRole("heading", { name: tunnelPage })).toBeVisible({
     timeout: 20_000,
   });
+  // The tab took its proxy code from the app, then dropped its opener.
+  expect(new URL(opened.url()).pathname).not.toContain("proxy-auth");
+  expect(await opened.evaluate(() => window.opener)).toBeNull();
   // A popup left behind the app tab paints no frames to capture.
   await opened.bringToFront();
   await opened.screenshot({

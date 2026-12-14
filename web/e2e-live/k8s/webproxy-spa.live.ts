@@ -14,7 +14,7 @@ import {
   connectionId,
   deployNginx,
   embedLikePanel,
-  mintProxyLink,
+  mintProxyOpening,
   removeNginx,
 } from "./proxy";
 
@@ -69,7 +69,7 @@ test("a real Vite SPA runs inside the web proxy panel", async ({
 
   await embedLikePanel(
     page,
-    await mintProxyLink(page, id, `/pods/live/${name}/80/`),
+    await mintProxyOpening(page, id, `/pods/live/${name}/80/`),
   );
   const frame = page.frameLocator("#live-proxy-frame");
   await expect(frame.getByRole("heading", { name: "proxied spa" })).toBeVisible(

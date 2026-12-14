@@ -19,34 +19,56 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
-// mintProxyURL asks the app for the link that opens connID's proxy.
-func (h *harness) mintProxyURL(t *testing.T, userID, connID, path string) (string, apiResp) {
+// mintProxy asks the app for where to open connID's proxy and the code the
+// opening window hands to it.
+func (h *harness) mintProxy(t *testing.T, userID, connID, path string) (string, string, apiResp) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"path": path})
 	resp := h.do(t, http.MethodPost, "/api/connections/"+connID+"/proxy-session", userID, strings.NewReader(string(body)))
 	if resp.Status != http.StatusOK {
-		return "", resp
+		return "", "", resp
 	}
 	var out struct {
-		URL string `json:"url"`
+		URL  string `json:"url"`
+		Code string `json:"code"`
 	}
-	if err := json.Unmarshal(resp.Body, &out); err != nil || out.URL == "" {
+	if err := json.Unmarshal(resp.Body, &out); err != nil || out.URL == "" || out.Code == "" {
 		t.Fatalf("proxy-session: bad body %s", resp.Body)
 	}
-	return out.URL, resp
+	return out.URL, out.Code, resp
 }
 
-// openProxy walks the browser flow: mint on the app, follow the link to the
-// proxy origin, land on the proxied page with the proxy cookie in a jar.
+// handOver does what the handshake page does with a code an app window posted
+// to it: redeem it same-origin on the proxy, naming the sender's origin.
+func handOver(t *testing.T, c *http.Client, link, code, sender string) apiResp {
+	t.Helper()
+	u, _ := url.Parse(link)
+	body, _ := json.Marshal(map[string]string{"code": code, "origin": sender, "next": u.Query().Get("next")})
+	req, _ := http.NewRequest(http.MethodPost, u.Scheme+"://"+u.Host+u.Path, strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", u.Scheme+"://"+u.Host)
+	return send(t, c, req)
+}
+
+// openProxy walks the browser flow: mint on the app, load the handshake page
+// on the proxy origin, hand the code over from the app's origin, and land on
+// the proxied page with the proxy cookie in a jar.
 func (h *harness) openProxy(t *testing.T, userID, connID, path string) (apiResp, *http.Client) {
 	t.Helper()
-	link, resp := h.mintProxyURL(t, userID, connID, path)
+	link, code, resp := h.mintProxy(t, userID, connID, path)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
 	if link == "" {
 		return resp, client
 	}
-	return fetch(t, client, http.MethodGet, link), client
+	if page := fetch(t, client, http.MethodGet, link); page.Status != http.StatusOK {
+		return page, client
+	}
+	if done := handOver(t, client, link, code, h.ts.URL); done.Status != http.StatusNoContent {
+		return done, client
+	}
+	u, _ := url.Parse(link)
+	return fetch(t, client, http.MethodGet, u.Scheme+"://"+u.Host+u.Query().Get("next")), client
 }
 
 func fetch(t *testing.T, c *http.Client, method, target string) apiResp {
@@ -71,7 +93,7 @@ func send(t *testing.T, c *http.Client, req *http.Request) apiResp {
 
 func TestProxyOriginOpensConnectionProxy(t *testing.T) {
 	h := newHarness(t)
-	link, resp := h.mintProxyURL(t, "op", "c-op", "/services/default/app/80/en/login")
+	link, _, resp := h.mintProxy(t, "op", "c-op", "/services/default/app/80/en/login")
 	if link == "" {
 		t.Fatalf("mint: %d %s", resp.Status, resp.Body)
 	}
@@ -133,14 +155,13 @@ func TestProxySessionMintRequiresCSRF(t *testing.T) {
 
 func TestProxyCodeIsSingleUse(t *testing.T) {
 	h := newHarness(t)
-	link, _ := h.mintProxyURL(t, "op", "c-op", "/app")
-	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	first := fetch(t, noFollow, http.MethodGet, link)
-	if first.Status != http.StatusSeeOther {
-		t.Fatalf("first redeem: want 303, got %d", first.Status)
+	link, code, _ := h.mintProxy(t, "op", "c-op", "/app")
+	if strings.Contains(link, code) || strings.Contains(link, "code=") {
+		t.Fatalf("the code travels in the link %s", link)
 	}
-	if got := first.Header.Get("Location"); got != "/api/connections/c-op/proxy/app" {
-		t.Fatalf("redirect to %q", got)
+	first := handOver(t, http.DefaultClient, link, code, h.ts.URL)
+	if first.Status != http.StatusNoContent {
+		t.Fatalf("first hand-over: want 204, got %d (%s)", first.Status, first.Body)
 	}
 	setCookie := first.Header.Get("Set-Cookie")
 	for _, want := range []string{auth.ProxyCookieName + "=", "Path=/api/connections/c-op/proxy/", "HttpOnly", "SameSite=Strict"} {
@@ -148,21 +169,81 @@ func TestProxyCodeIsSingleUse(t *testing.T) {
 			t.Fatalf("proxy cookie %q lacks %q", setCookie, want)
 		}
 	}
-	if again := fetch(t, noFollow, http.MethodGet, link); again.Status != http.StatusUnauthorized {
+	if again := handOver(t, http.DefaultClient, link, code, h.ts.URL); again.Status != http.StatusUnauthorized {
 		t.Fatalf("replayed code: want 401, got %d", again.Status)
+	}
+}
+
+// An attacker can send a victim a link to the proxy, or put their own code
+// in it; neither signs the victim in.
+func TestProxyAuthLinkAloneSignsNobodyIn(t *testing.T) {
+	h := newHarness(t)
+	link, code, _ := h.mintProxy(t, "op", "c-op", "/app")
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	page := fetch(t, noFollow, http.MethodGet, link)
+	if page.Status != http.StatusOK || page.Header.Get("Set-Cookie") != "" {
+		t.Fatalf("handshake page: %d, cookie %q", page.Status, page.Header.Get("Set-Cookie"))
+	}
+	csp := page.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'none'", "script-src 'nonce-", "connect-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("handshake CSP %q lacks %q", csp, want)
+		}
+	}
+	if page.Header.Get("Cache-Control") != "no-store" || page.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("handshake page caching or referrer headers: %v", page.Header)
+	}
+	planted := fetch(t, noFollow, http.MethodGet, link+"&code="+url.QueryEscape(code))
+	if planted.Status != http.StatusUnauthorized || planted.Header.Get("Set-Cookie") != "" {
+		t.Fatalf("GET with ?code=: want 401 and no cookie, got %d %q", planted.Status, planted.Header.Get("Set-Cookie"))
+	}
+	if ok := handOver(t, http.DefaultClient, link, code, h.ts.URL); ok.Status != http.StatusNoContent {
+		t.Fatalf("a code offered in a link must stay unused: %d", ok.Status)
+	}
+}
+
+func TestProxyCodeFromAnotherOriginIsRefused(t *testing.T) {
+	h := newHarness(t)
+	link, code, _ := h.mintProxy(t, "op", "c-op", "/app")
+	if resp := handOver(t, http.DefaultClient, link, code, "https://evil.example"); resp.Status != http.StatusUnauthorized {
+		t.Fatalf("code handed over by a foreign window: want 401, got %d", resp.Status)
+	}
+	u, _ := url.Parse(link)
+	post := func(origin, contentType string) int {
+		body, _ := json.Marshal(map[string]string{"code": code, "origin": h.ts.URL, "next": u.Query().Get("next")})
+		req, _ := http.NewRequest(http.MethodPost, u.Scheme+"://"+u.Host+u.Path, strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", contentType)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		return send(t, http.DefaultClient, req).Status
+	}
+	if got := post("https://evil.example", "application/json"); got != http.StatusForbidden && got != http.StatusUnauthorized {
+		t.Errorf("POST from another origin: want refused, got %d", got)
+	}
+	if got := post(h.ts.URL, "application/json"); got != http.StatusForbidden && got != http.StatusUnauthorized {
+		t.Errorf("POST from the app origin itself: want refused, got %d", got)
+	}
+	if got := post("", "application/json"); got != http.StatusUnauthorized {
+		t.Errorf("POST without Origin: want 401, got %d", got)
+	}
+	if got := post(u.Scheme+"://"+u.Host, "text/plain"); got != http.StatusUnsupportedMediaType {
+		t.Errorf("form-style POST: want 415, got %d", got)
+	}
+	if ok := handOver(t, http.DefaultClient, link, code, h.ts.URL); ok.Status != http.StatusNoContent {
+		t.Fatalf("refused attempts must not spend the code: %d", ok.Status)
 	}
 }
 
 func TestProxyCodeBoundToConnectionAndProxyPaths(t *testing.T) {
 	h := newHarness(t)
-	link, _ := h.mintProxyURL(t, "op", "c-op", "/app")
+	link, code, _ := h.mintProxy(t, "op", "c-op", "/app")
 	u, _ := url.Parse(link)
-	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, next := range []string{"/api/auth/me", "/api/connections/c-boom/proxy/app", "//evil.example/api/connections/c-op/proxy/", "/api/connections/c-op/proxy/../../../auth/me"} {
 		q := u.Query()
 		q.Set("next", next)
 		u.RawQuery = q.Encode()
-		if resp := fetch(t, noFollow, http.MethodGet, u.String()); resp.Status == http.StatusSeeOther {
+		if resp := handOver(t, http.DefaultClient, u.String(), code, h.ts.URL); resp.Status == http.StatusNoContent {
 			t.Errorf("next %q was accepted", next)
 		}
 	}
@@ -250,7 +331,7 @@ func TestDedicatedProxyOriginRouting(t *testing.T) {
 	h := newHarness(t, func(d *server.Deps) {
 		d.ProxyOrigin = &config.ProxyOrigin{Scheme: "https", Host: "proxy.example.com", Wildcard: true}
 	})
-	link, resp := h.mintProxyURL(t, "op", "c-op", "/app")
+	link, code, resp := h.mintProxy(t, "op", "c-op", "/app")
 	if link == "" {
 		t.Fatalf("mint: %d %s", resp.Status, resp.Body)
 	}
@@ -258,22 +339,56 @@ func TestDedicatedProxyOriginRouting(t *testing.T) {
 	if !strings.HasSuffix(u.Host, ".proxy.example.com") || u.Scheme != "https" {
 		t.Fatalf("link %s is not on the configured wildcard origin", link)
 	}
-	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	handOverAt := func(host, origin string) apiResp {
+		body, _ := json.Marshal(map[string]string{"code": code, "origin": h.ts.URL, "next": u.Query().Get("next")})
+		req, _ := http.NewRequest(http.MethodPost, h.ts.URL+u.Path, strings.NewReader(string(body)))
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		return send(t, http.DefaultClient, req)
+	}
 
 	// The app listener routes the proxy host to the proxy handler.
 	req, _ := http.NewRequest(http.MethodGet, h.ts.URL+u.RequestURI(), nil)
 	req.Host = u.Host
-	if resp := send(t, noFollow, req); resp.Status != http.StatusSeeOther {
-		t.Fatalf("proxy host on app listener: want 303, got %d (%s)", resp.Status, resp.Body)
+	if resp := send(t, http.DefaultClient, req); resp.Status != http.StatusOK {
+		t.Fatalf("proxy host on app listener: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
 
 	// Another connection's subdomain cannot be used for c-op.
-	link2, _ := h.mintProxyURL(t, "op", "c-op", "/app")
-	u2, _ := url.Parse(link2)
-	req, _ = http.NewRequest(http.MethodGet, h.ts.URL+u2.RequestURI(), nil)
-	req.Host = "c0000.proxy.example.com"
-	if resp := send(t, noFollow, req); resp.Status != http.StatusNotFound {
+	if resp := handOverAt("c0000.proxy.example.com", "https://c0000.proxy.example.com"); resp.Status != http.StatusNotFound {
 		t.Fatalf("foreign subdomain: want 404, got %d", resp.Status)
+	}
+
+	// Its own host gets a __Host- cookie, which sibling hosts cannot plant.
+	done := handOverAt(u.Host, "https://"+u.Host)
+	if done.Status != http.StatusNoContent {
+		t.Fatalf("hand-over on the connection's host: want 204, got %d (%s)", done.Status, done.Body)
+	}
+	setCookie := done.Header.Get("Set-Cookie")
+	for _, want := range []string{auth.ProxyHostCookieName + "=", "Path=/;", "Secure", "HttpOnly", "SameSite=Strict"} {
+		if !strings.Contains(setCookie+";", want) {
+			t.Errorf("proxy cookie %q lacks %q", setCookie, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(setCookie), "domain=") {
+		t.Errorf("a __Host- cookie must not name a domain: %q", setCookie)
+	}
+	token := strings.TrimPrefix(strings.SplitN(setCookie, ";", 2)[0], auth.ProxyHostCookieName+"=")
+	req, _ = http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/proxy/app", nil)
+	req.Host = u.Host
+	req.AddCookie(&http.Cookie{Name: auth.ProxyHostCookieName, Value: token})
+	if resp := send(t, http.DefaultClient, req); resp.Status != http.StatusOK {
+		t.Fatalf("proxied page with the __Host- cookie: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+
+	// A sibling host can set the plain cookie name for the parent domain, so
+	// that name carries no grant here.
+	req, _ = http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/proxy/app", nil)
+	req.Host = u.Host
+	req.AddCookie(&http.Cookie{Name: auth.ProxyCookieName, Value: token})
+	if resp := send(t, http.DefaultClient, req); resp.Status != http.StatusUnauthorized {
+		t.Fatalf("plain proxy cookie on a per-connection host: want 401, got %d", resp.Status)
 	}
 }
 

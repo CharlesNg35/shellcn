@@ -14,11 +14,27 @@ const mint = vi.hoisted(() => vi.fn());
 vi.mock("@/api/proxy", () => ({ openProxySession: mint }));
 
 let minted = 0;
-function proxyLink(connectionId: string, path: string): string {
+function proxyLink(connectionId: string, path: string) {
   minted += 1;
-  return `http://proxy.test/__shellcn/proxy-auth?code=${minted}&next=${encodeURIComponent(
-    `/api/connections/${encodeURIComponent(connectionId)}/proxy${path}`,
-  )}`;
+  return {
+    url: `http://proxy.test/__shellcn/proxy-auth?next=${encodeURIComponent(
+      `/api/connections/${encodeURIComponent(connectionId)}/proxy${path}`,
+    )}`,
+    code: `code-${minted}`,
+  };
+}
+
+function ready(
+  source: Window | null | undefined,
+  origin = "http://proxy.test",
+) {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      source,
+      origin,
+      data: { type: "shellcn.proxy-auth.ready" },
+    }),
+  );
 }
 
 function mountPanel(config: Record<string, unknown> = {}) {
@@ -46,7 +62,7 @@ describe("WebProxyPanel", () => {
     disposeWebProxyStage();
   });
 
-  it("loads the frame from a one-time link on the proxy origin", async () => {
+  it("loads the frame from the proxy origin, with no code in its URL", async () => {
     mount(WebProxyStage);
     mountPanel({ path: "/workspace/?q=one#files" });
     await flushPromises();
@@ -54,11 +70,34 @@ describe("WebProxyPanel", () => {
     expect(mint).toHaveBeenCalledWith("conn/1", "/workspace/?q=one#files");
     const iframe = document.body.querySelector("iframe");
     expect(iframe?.getAttribute("src")).toBe(
-      `http://proxy.test/__shellcn/proxy-auth?code=1&next=${encodeURIComponent(
+      `http://proxy.test/__shellcn/proxy-auth?next=${encodeURIComponent(
         "/api/connections/conn%2F1/proxy/workspace/?q=one#files",
       )}`,
     );
     expect(iframe?.getAttribute("title")).toBe("Proxied web surface");
+  });
+
+  it("hands the code only to its own frame on the proxy origin", async () => {
+    mount(WebProxyStage);
+    mountPanel({ path: "/app" });
+    await flushPromises();
+    const frame = document.body.querySelector("iframe")!.contentWindow!;
+    const post = vi.spyOn(frame, "postMessage").mockImplementation(() => {});
+    const other = document.createElement("iframe");
+    document.body.append(other);
+
+    ready(other.contentWindow);
+    ready(frame, "http://evil.test");
+    expect(post).not.toHaveBeenCalled();
+
+    ready(frame);
+    ready(frame);
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith(
+      { type: "shellcn.proxy-auth.code", code: "code-1" },
+      "http://proxy.test",
+    );
+    other.remove();
   });
 
   it("rejects paths outside the connection proxy mount", async () => {
@@ -81,7 +120,7 @@ describe("WebProxyPanel", () => {
     expect(wrapper.text()).toContain("Could not open this app: forbidden");
   });
 
-  it("opens a fresh link when the frame is reloaded", async () => {
+  it("opens a fresh code when the frame is reloaded", async () => {
     mount(WebProxyStage);
     const wrapper = mountPanel({ path: "/app" });
     await flushPromises();
@@ -93,7 +132,14 @@ describe("WebProxyPanel", () => {
     expect(mint).toHaveBeenCalledTimes(2);
     const second = document.body.querySelector("iframe");
     expect(second).not.toBe(first);
-    expect(second?.getAttribute("src")).toContain("code=2");
+    const post = vi
+      .spyOn(second!.contentWindow!, "postMessage")
+      .mockImplementation(() => {});
+    ready(second!.contentWindow);
+    expect(post).toHaveBeenCalledWith(
+      { type: "shellcn.proxy-auth.code", code: "code-2" },
+      "http://proxy.test",
+    );
   });
 
   it("uses a conservative sandbox unless capabilities opt in", async () => {
@@ -129,7 +175,12 @@ describe("WebProxyPanel", () => {
 
   it("opens the proxied URL in a new tab when enabled", async () => {
     mount(WebProxyStage);
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const tab = document.createElement("iframe");
+    document.body.append(tab);
+    const post = vi
+      .spyOn(tab.contentWindow!, "postMessage")
+      .mockImplementation(() => {});
+    const open = vi.spyOn(window, "open").mockReturnValue(tab.contentWindow);
     const wrapper = mountPanel({ path: "/app", openExternal: true });
     await flushPromises();
 
@@ -138,11 +189,16 @@ describe("WebProxyPanel", () => {
 
     expect(mint).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenCalledWith(
-      expect.stringContaining("code=2"),
+      expect.stringContaining("/__shellcn/proxy-auth?next="),
       "_blank",
-      "noopener,noreferrer",
+    );
+    ready(tab.contentWindow);
+    expect(post).toHaveBeenCalledWith(
+      { type: "shellcn.proxy-auth.code", code: "code-2" },
+      "http://proxy.test",
     );
     open.mockRestore();
+    tab.remove();
   });
 
   it("hides the inline toolbar when disabled by panel config", async () => {

@@ -87,22 +87,22 @@ requires zero frontend changes.**
 ## 3. Domain model (glossary)
 
 | Term           | Meaning                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Connection** | Stored config describing _how to reach_ one target. Owned by a user, optionally shared. May hold inline encrypted secrets or reference reusable credentials.        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Connection** | Stored config describing _how to reach_ one target. Owned by a user, optionally shared. May hold inline encrypted secrets or reference reusable credentials.         |
 | **Credential** | A reusable encrypted secret bundle (SSH key/password, DB password, API token) with its own ownership/grants, referenced by many connections without exposing values. |
-| **Protocol**   | The plugin id a connection uses (`ssh`, `docker`, `postgres`, …).                                                                                                   |
-| **Plugin**     | A stateless singleton that _declares_ a manifest and _connects_. Compiled in, or an out-of-tree subprocess (§5.7).                                                  |
-| **Manifest**   | The plugin's single versioned contract: identity, config schema, views, resources, actions, streams, route metadata.                                               |
-| **Session**    | A live, authenticated runtime for one connection. Holds all per-connection state.                                                                                   |
-| **Channel**    | One stream inside a session: terminal, log tail, VNC framebuffer, metrics feed, streaming query. Tracked by the core for lifecycle/audit.                           |
-| **Capability** | Declarative tag of what a connection/resource supports (`terminal`, `filesystem`…). Feature detection / panel selection only — **never** behavior dispatch.         |
+| **Protocol**   | The plugin id a connection uses (`ssh`, `docker`, `postgres`, …).                                                                                                    |
+| **Plugin**     | A stateless singleton that _declares_ a manifest and _connects_. Compiled in, or an out-of-tree subprocess (§5.7).                                                   |
+| **Manifest**   | The plugin's single versioned contract: identity, config schema, views, resources, actions, streams, route metadata.                                                 |
+| **Session**    | A live, authenticated runtime for one connection. Holds all per-connection state.                                                                                    |
+| **Channel**    | One stream inside a session: terminal, log tail, VNC framebuffer, metrics feed, streaming query. Tracked by the core for lifecycle/audit.                            |
+| **Capability** | Declarative tag of what a connection/resource supports (`terminal`, `filesystem`…). Feature detection / panel selection only — **never** behavior dispatch.          |
 | **Resource**   | A managed object exposed by a connection (container, pod, VM, table), identified by a stable `ResourceIdentity`.                                                     |
-| **Action**     | A named operation on a connection/resource. A UI affordance pointing at a **route**; risk/permission live on the route.                                             |
-| **Stream**     | A long-lived channel a panel binds to (terminal, logs, desktop, metrics). Points at a WS **route**.                                                                 |
-| **Route**      | A typed server endpoint with metadata (id, method, permission, risk, audit, input schema). The **only** behavior mechanism.                                         |
-| **Panel**      | A core frontend component that renders a capability (Terminal, Table, Metrics…).                                                                                    |
-| **Transport**  | How a session reaches its target: `direct` (ShellCN dials out) or `agent` (an agent inside the target dials back). Orthogonal to protocol (§8.2).                   |
-| **Agent**      | `shellcn-agent`: a plugin-agnostic reverse-tunnel proxy run inside a private target, exposing a socket/port/API back to the gateway (§8.3).                         |
+| **Action**     | A named operation on a connection/resource. A UI affordance pointing at a **route**; risk/permission live on the route.                                              |
+| **Stream**     | A long-lived channel a panel binds to (terminal, logs, desktop, metrics). Points at a WS **route**.                                                                  |
+| **Route**      | A typed server endpoint with metadata (id, method, permission, risk, audit, input schema). The **only** behavior mechanism.                                          |
+| **Panel**      | A core frontend component that renders a capability (Terminal, Table, Metrics…).                                                                                     |
+| **Transport**  | How a session reaches its target: `direct` (ShellCN dials out) or `agent` (an agent inside the target dials back). Orthogonal to protocol (§8.2).                    |
+| **Agent**      | `shellcn-agent`: a plugin-agnostic reverse-tunnel proxy run inside a private target, exposing a socket/port/API back to the gateway (§8.3).                          |
 
 **Critical distinction** (this killed the "Docker terminal tab" bug):
 
@@ -485,7 +485,7 @@ in-process vs out — so the core and frontend cannot tell them apart.
 `CredentialKindInfo`, `CredentialSelector`).
 
 - **Structured conditions, not a string DSL.** The rejected `ShowWhen:
-  "auth == private_key"` mini-language forced a parser/evaluator on the frontend (a
+"auth == private_key"` mini-language forced a parser/evaluator on the frontend (a
   security + complexity hazard). `Condition` composes `AllOf`/`AnyOf`/`All`/`Any`/
   `Not` boolean logic over `Rule{Field,Op,Value}`. `Field` resolves a **dotted
   path** (`can.delete` → `record.can.delete`, exact flat key wins first). **One
@@ -561,7 +561,7 @@ hardcode strings):
 - **Accounts are deactivated, never hard-deleted** (`Disabled`, audit trail kept);
   the protected root admin can never be deactivated/demoted.
 - **Recordings are private to their creator** — admin included (`RecordingService.
-  List` is always actor-scoped).
+List` is always actor-scoped).
 - Admin surfaces live under **Settings** (users list, per-user Overview/Connections
   metadata/Audit); every user has **My activity** (`GET /audit/me`). Client gates
   (`RoleGate`) are cosmetic; the admin APIs enforce server-side.
@@ -672,14 +672,14 @@ tables declare column types/empty states; etc.) — errors block release.
 `graph`/`trace`/`kv`/`http_client` all stay route-bound with generic payloads (the
 frontend never branches on plugin name); see their `*Config` in `sdk/plugin/ui.go`.
 
-*Documents.* A `document` panel shows its payload as a JSON tree with a raw view.
+_Documents._ A `document` panel shows its payload as a JSON tree with a raw view.
 `DocumentConfig.contentField` instead shows one string field of the payload as
 read-only text highlighted as `language`, which is how table DDL, view and routine
 definitions and LDIF render. Ctrl/Cmd+F searches either view. PostgreSQL rebuilds
 table DDL from the catalog (columns with identity/generated/serial, every
 constraint, non-constraint indexes, comments); MySQL returns `SHOW CREATE …`.
 
-*Concurrent edits in `code_editor`.* A save route that sets
+_Concurrent edits in `code_editor`._ A save route that sets
 `CodeEditorConfig.originalKey` gets, next to the edited content, the text the
 editor loaded under that body key. The contract between the route and the editor:
 
@@ -700,7 +700,7 @@ Kubernetes YAML compares the cleaned manifest, which ignores `status` and
 canonical Extended JSON, so added fields and numeric type changes count as changes,
 and it replaces only while the whole document still equals the loaded one.
 
-*Query editor sessions.* Each `query_editor` tab pins one database connection,
+_Query editor sessions._ Each `query_editor` tab pins one database connection,
 used and closed only by the tab's own stream, since database connections are not
 safe for concurrent use. `Session.Close` cancels the running request and ends every
 editor stream, and each stream then closes its connection. A closed session refuses
@@ -729,7 +729,7 @@ frame is answered with an error frame. Closing the session closes the client, so
 stream blocked writing to a stalled peer ends promptly. Cancel routes need the
 `requestId` of the request to stop.
 
-*MongoDB shell.* The MongoDB console accepts mongosh-style statements
+_MongoDB shell._ The MongoDB console accepts mongosh-style statements
 (`db.users.find({ age: { $gt: 30 } }).sort({ age: -1 })`, `aggregate`, the
 CRUD and index methods, `db.runCommand`, `show dbs`/`show collections`) as
 well as raw Extended JSON command documents. The plugin translates each
@@ -745,7 +745,7 @@ JavaScript (`$where`, `$function`, `$accumulator`, at any depth), in the console
 in the Documents filter and in document reads alike. A `find` without `.limit()` returns 50
 documents.
 
-*Query history and saved queries.* The core keeps each user's query-editor
+_Query history and saved queries._ The core keeps each user's query-editor
 history and saved queries per connection (`/api/connections/{id}/query-history`
 and `/saved-queries`), behind the connection's `connection.use` access. Both are
 private to their owner: other users, admins included, never list or change them.
@@ -758,7 +758,7 @@ the editor chooses (for example the route and database) to filter history. The
 list is paged in the store (`limit`, `before` cursor), and a search decrypts one
 batch at a time until the page is full.
 
-*User preferences.* Small per-user settings that should follow the user across
+_User preferences._ Small per-user settings that should follow the user across
 browsers live on the server: `/api/me/preferences` for the user's own values
 (later the choices now kept in `useUserStorage`), and
 `/api/connections/{id}/preferences` for values kept on one connection (a
@@ -777,14 +777,14 @@ stored changes nothing, so only a real change or a removal leaves one
 `preference.update` or `preference.delete` audit row; the row names the key,
 never the value.
 
-*Deleting a connection* deletes everything users kept on it
+_Deleting a connection_ deletes everything users kept on it
 (`Store.DeleteConnectionData`): grants, placements, plugin storage, AI chats and
 their messages, query history, saved queries and preferences. Audit entries, recordings and
 revoked agent enrollments stay as the record of what happened. A store test seeds
 every model with a `connection_id` column and fails when a new one is neither
 deleted nor listed as kept with a reason.
 
-*Query console.* `QueryEditorConfig` adds three generic switches. `runAtCursor`
+_Query console._ `QueryEditorConfig` adds three generic switches. `runAtCursor`
 lets the editor send the whole text plus a UTF-16 `cursor` offset; the server picks
 the statement under it with the same lexer that splits scripts, so the client never
 parses SQL. A selection is sent as its own text. Every statement result carries its
@@ -804,13 +804,14 @@ prefixes (`unavailable:`, `invalid input:`) before it reaches the user. A handle
 whose message is a full sentence returns `plugin.Explain(kind, "Session %d has
 already ended.", pid)`: the kind sets the status and the user sees only the sentence.
 
-*Close guards.* Every closable host of a connection carries a close scope: a
+_Close guards._ Every closable host of a connection carries a close scope: a
 workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
 `useCloseGuard(() => reason)`, where the reason is a message, `true` for plain
 unsaved changes, or nothing while closing is harmless. It is the only close guard:
 forms, the code and file editors, the KV editor, staged table edits and the query
 editor (an open transaction only; unsaved query text does not hold its tab) all
 register through it. Every close path consults the guards:
+
 - Closing a tab or dialog asks first ("Close this tab?"). `useCloseConfirm` resolves
   whether it closed.
 - Disconnecting asks first ("Disconnect with unsaved work?") and lists the reasons
@@ -1115,6 +1116,7 @@ replayed against `pod-B`.
 An open stream does not keep the access it was opened with. The core
 re-authorises it (same check as at open, with the user, connection, grants and
 session version as they are now):
+
 - once right after it registers, which closes the gap between the check at open
   and the stream going live;
 - at once when its connection is deleted or edited, when the grant its user held
@@ -1316,7 +1318,7 @@ The agent connect endpoint is global; the connection it binds to is determined
 server-side by the enrollment token, never by the URL.
 
 1. `POST /api/connections/{id}/agent/enrollments` → `{enrollmentId, expiresAt,
-   artifacts}` — each an inline `command` (token as an **env var**) or a `url` to
+artifacts}` — each an inline `command` (token as an **env var**) or a `url` to
    fetch (for `kubectl apply -f`).
 2. Artifact fetch is guarded by a short-lived **single-use signed ticket** (§7.4);
    for `url`-delivery the real token is **minted into the body at fetch time** (the
@@ -1453,13 +1455,24 @@ own redirects, or toss cookies at the app. Proxied apps are served by a separate
 relayed by a peer instance, §8.5).
 
 - **Crossing over.** The app mints a short-lived (30 s), single-use code bound to the
-  user, the app session and one connection
-  (`POST /api/connections/{id}/proxy-session` → `{url}`, authenticated + CSRF). The
-  browser follows `https://<proxy origin>/__shellcn/proxy-auth?code=…&next=…`. The
-  proxy origin redeems the code and sets `shellcn_proxy`: `HttpOnly`,
-  `SameSite=Strict`, `Secure` over HTTPS, and scoped to
-  `Path=/api/connections/{id}/proxy/`. It then redirects (303) to `next`, which must
-  be a plain path under that connection's proxy prefix.
+  user, the app session, one connection and the app origin that asked for it
+  (`POST /api/connections/{id}/proxy-session` → `{url, code}`, authenticated +
+  CSRF). The code never travels in a URL. The app opens
+  `https://<proxy origin>/__shellcn/proxy-auth?next=…` in the panel iframe or a new
+  tab, and that page (strict CSP, `no-store`) posts a "ready" message to the window
+  that framed or opened it. The app answers only a "ready" whose source is exactly
+  the frame or tab it opened for that connection and whose origin is that
+  connection's proxy origin, once, by posting the code to that origin alone. The
+  page then `POST`s `{code, origin, next}` as `application/json` to the same path.
+  The server requires the request's `Origin` to be the proxy origin and the
+  sender's origin (as the browser reported it to the page) to equal the app origin
+  in the code, redeems the code, and sets the proxy cookie: `HttpOnly`,
+  `SameSite=Strict`, `Secure` over HTTPS. With wildcard subdomains over HTTPS it is
+  `__Host-shellcn_proxy` with `Path=/`, and only that name is accepted there;
+  otherwise it is `shellcn_proxy` scoped to `Path=/api/connections/{id}/proxy/`.
+  The page drops `window.opener` and replaces itself with `next`, which must be a
+  plain path under that connection's proxy prefix. A `GET` carrying `?code=` is
+  refused.
 - **Proxy session.** This is a signed token for one user and one connection. It never
   outlives the app session (12 h cap). Every request re-checks that the app session
   is not logged out or revoked, the user is enabled and the session version is
@@ -1486,10 +1499,10 @@ relayed by a peer instance, §8.5).
 
 Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
 
-| Setting        | Default                 | Meaning                                                                                                                                                                                                                                                                |
-| -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `proxy.origin` | empty                   | Public origin for proxied apps. `https://*.proxy.example.com` gives every connection its own subdomain (`c<hash>.proxy.example.com`) and is the **recommended** setting. `https://proxy.example.com` gives one shared proxy origin. Empty means port mode (see below). |
-| `proxy.addr`   | `server.addr` port + 1  | Listener for the proxy origin. The app listener also serves the configured `proxy.origin` host(s), so a reverse proxy may send both hosts to either port.                                                                                                                |
+| Setting        | Default                | Meaning                                                                                                                                                                                                                                                                |
+| -------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy.origin` | empty                  | Public origin for proxied apps. `https://*.proxy.example.com` gives every connection its own subdomain (`c<hash>.proxy.example.com`) and is the **recommended** setting. `https://proxy.example.com` gives one shared proxy origin. Empty means port mode (see below). |
+| `proxy.addr`   | `server.addr` port + 1 | Listener for the proxy origin. The app listener also serves the configured `proxy.origin` host(s), so a reverse proxy may send both hosts to either port.                                                                                                              |
 
 - **Wildcard subdomains.** Each connection gets its own origin. Proxied apps are
   isolated from the app and from each other. The host must match the connection in
@@ -1521,25 +1534,24 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
 - **Known limits of same-site hosting.** A proxied page can set many large cookies
   on the shared site ("cookie bombing"). It cannot replace or read the app session,
   but it can push requests past a front proxy's header size limit, which then
-  answers 400 until the user clears the site's cookies. A ShellCN user who can open
-  a connection can also hand another user of that same connection a
-  `proxy-auth` link minted by themselves; following it swaps that connection's
-  proxy session to the sender's identity. Both users already reach the same
-  proxied app, and the app session is untouched.
-- **Proxy session binding.** Where the browser sends the app session cookie to
-  the proxy origin (port mode, or a proxy origin on the app's host), a proxy
-  grant is accepted only beside app sessions that all belong to its user and
-  include the session that minted it; a planted second app session refuses the
-  request. On a separate proxy origin (subdomains) the app cookie never
-  arrives, so a single planted grant for a connection where the victim holds
-  none is served as its owner (login-CSRF style: requests run with the
-  planter's identity and rights, not the victim's). Binding the code exchange
-  to a per-browser nonce would close this and needs a cookie on the shared
-  parent domain. A signed-out victim is exposed the same way in every mode: with
-  no app session cookie to compare against, a proxy grant tossed into their
-  browser by a same-site page is served as the planter's. The long-term fix is a
-  separate site per connection (its own registrable domain), where no other page
-  can set its cookies.
+  answers 400 until the user clears the site's cookies.
+- **Proxy session binding.** A link to `proxy-auth` signs nobody in: only a window
+  of the app origin that the app opened itself can hand a code to the proxy
+  origin, so neither a link nor a page that frames the proxy can carry another
+  user's code into a victim's browser, whether or not the victim is signed in. A
+  proxy grant cookie planted directly is the remaining route:
+  - With wildcard subdomains over HTTPS the `__Host-` cookie cannot be set by a
+    sibling host or for the parent domain, so no other connection's page can plant
+    one.
+  - Where the browser sends the app session cookie to the proxy origin (port mode,
+    or a proxy origin on the app's host), a proxy grant is accepted only beside app
+    sessions that all belong to its user and include the session that minted it; a
+    planted second app session refuses the request.
+  - On a single shared proxy origin or in port mode, a proxied page shares the
+    proxy's cookie jar and can still plant a grant of its own. It is served as the
+    planter's on a shared proxy host of its own (no app cookie arrives there), and
+    in port mode when the victim is signed out. These modes already give no
+    isolation between connections; use wildcard subdomains.
 
 ### 9.2 Authorization & action risk
 
@@ -1765,7 +1777,7 @@ metadata, preferences) — **not** the database _plugins_, which manage remote D
   running server can lose data. Either stop the server and copy `shellcn.db`,
   `shellcn.db-wal` and `shellcn.db-shm` together, or take a consistent online
   copy with `sqlite3 shellcn.db ".backup shellcn-backup.db"` (or `VACUUM INTO
-  'shellcn-backup.db'`). Keep the database on a local disk or a local Docker
+'shellcn-backup.db'`). Keep the database on a local disk or a local Docker
   volume: WAL's shared-memory file does not work over NFS/SMB network shares. A
   deployment that must sit on a network filesystem should use PostgreSQL or
   MySQL, or opt out of WAL with `?_pragma=journal_mode(DELETE)`.

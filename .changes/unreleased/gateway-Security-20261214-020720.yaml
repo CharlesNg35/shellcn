@@ -1,0 +1,4 @@
+project: gateway
+kind: Security
+body: 'A link to a proxied app no longer signs anyone in: the app hands the one-time proxy code only to the frame or tab it opened, a code is redeemed only for the app origin that minted it, and per-connection proxy hosts over HTTPS use a __Host- session cookie that sibling hosts cannot plant.'
+time: 2026-12-14T02:07:20.980508407Z

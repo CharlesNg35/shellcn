@@ -120,12 +120,17 @@ export async function csrfToken(page: Page): Promise<string> {
   return me.csrfToken ?? "";
 }
 
-/** Mints the one-time link that opens a connection's proxy on its origin. */
-export async function mintProxyLink(
+export interface ProxyOpening {
+  url: string;
+  code: string;
+}
+
+/** Mints the one-time code that opens a connection's proxy on its origin. */
+export async function mintProxyOpening(
   page: Page,
   id: string,
   path: string,
-): Promise<string> {
+): Promise<ProxyOpening> {
   const res = await page.request.post(`/api/connections/${id}/proxy-session`, {
     headers: { "X-CSRF-Token": await csrfToken(page) },
     data: { path },
@@ -133,26 +138,77 @@ export async function mintProxyLink(
   if (res.status() !== 200) {
     throw new Error(`proxy-session ${res.status()}: ${await res.text()}`);
   }
-  return ((await res.json()) as { url: string }).url;
+  return (await res.json()) as ProxyOpening;
+}
+
+/**
+ * Redeems an opening the way its handshake page does, for the page's own
+ * origin, so the context holds the proxy cookie. Returns the proxied URL.
+ */
+export async function redeemProxyOpening(
+  page: Page,
+  opening: ProxyOpening,
+): Promise<string> {
+  const u = new URL(opening.url);
+  const next = u.searchParams.get("next") ?? "";
+  const res = await page.request.post(u.origin + u.pathname, {
+    headers: { Origin: u.origin },
+    data: { code: opening.code, origin: new URL(page.url()).origin, next },
+  });
+  if (res.status() !== 204) {
+    throw new Error(`proxy-auth ${res.status()}: ${await res.text()}`);
+  }
+  return u.origin + next;
+}
+
+/** Mints and redeems an opening; returns the proxied URL to load. */
+export async function openProxyURL(
+  page: Page,
+  id: string,
+  path: string,
+): Promise<string> {
+  return redeemProxyOpening(page, await mintProxyOpening(page, id, path));
 }
 
 /** The sandbox the web proxy panel gives its iframe. */
 export const PANEL_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-modals";
 
-/** Embeds a proxy link in the app page the way the web proxy panel does. */
-export async function embedLikePanel(page: Page, src: string): Promise<void> {
+/**
+ * Embeds a proxy opening in the app page the way the web proxy panel does:
+ * the frame loads the handshake page, and the app hands the code only to that
+ * frame on the proxy origin.
+ */
+export async function embedLikePanel(
+  page: Page,
+  opening: ProxyOpening,
+): Promise<void> {
   await page.evaluate(
-    ({ src, sandbox }) => {
+    ({ opening, sandbox }) => {
+      const origin = new URL(opening.url).origin;
       const frame = document.createElement("iframe");
       frame.id = "live-proxy-frame";
       frame.setAttribute("sandbox", sandbox);
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.style.cssText =
         "position:fixed;inset:10%;width:80%;height:80%;z-index:9999;background:white";
-      frame.src = src;
+      const onMessage = (event: MessageEvent) => {
+        if (event.source !== frame.contentWindow || event.origin !== origin)
+          return;
+        if (
+          (event.data as { type?: string })?.type !== "shellcn.proxy-auth.ready"
+        )
+          return;
+        window.removeEventListener("message", onMessage);
+        frame.contentWindow?.postMessage(
+          { type: "shellcn.proxy-auth.code", code: opening.code },
+          origin,
+        );
+      };
+      window.addEventListener("message", onMessage);
+      frame.src = opening.url;
       document.body.appendChild(frame);
     },
-    { src, sandbox: PANEL_SANDBOX },
+    { opening, sandbox: PANEL_SANDBOX },
   );
 }

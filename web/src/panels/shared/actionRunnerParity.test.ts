@@ -16,7 +16,7 @@ interface Call {
   body?: unknown;
 }
 
-const PROXY_LINK = "http://127.0.0.1:8082/__shellcn/proxy-auth?code=x";
+const PROXY_LINK = "http://127.0.0.1:8082/__shellcn/proxy-auth?next=%2F";
 let calls: Call[] = [];
 let opened: string[] = [];
 
@@ -34,7 +34,8 @@ beforeEach(() => {
       method: init?.method,
       body: init?.body ? JSON.parse(init.body as string) : undefined,
     });
-    if (url.endsWith("/proxy-session")) return { body: { url: PROXY_LINK } };
+    if (url.endsWith("/proxy-session"))
+      return { body: { url: PROXY_LINK, code: "x" } };
     return {
       body: { ok: true, url: "/api/connections/c1/proxy/containers/web/80/" },
     };

@@ -1300,8 +1300,8 @@ describe("ActionBar", () => {
     expect(dockStore.state("c1").items.map((i) => i.id)).toEqual(["logs:p1"]);
   });
 
-  it("exchanges a connection proxy URL for a one-time proxy-origin link", async () => {
-    const link = "http://127.0.0.1:8082/__shellcn/proxy-auth?code=x";
+  it("exchanges a connection proxy URL for a one-time proxy opening", async () => {
+    const link = "http://127.0.0.1:8082/__shellcn/proxy-auth?next=%2F";
     installFetch((url, init) => {
       posted.push({
         url,
@@ -1309,7 +1309,7 @@ describe("ActionBar", () => {
         body: init?.body ? JSON.parse(init.body as string) : undefined,
       });
       return url.endsWith("/proxy-session")
-        ? { body: { url: link } }
+        ? { body: { url: link, code: "x" } }
         : {
             body: {
               url: "/api/connections/c%2F1/proxy/services/default/web/80/?a=1",
