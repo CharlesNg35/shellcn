@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -76,6 +77,26 @@ func TestSPAHandlerCachesHashedAssetsAndRevalidatesTheShell(t *testing.T) {
 		s.spaHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if got := rec.Header().Get("Cache-Control"); got != want {
 			t.Errorf("%s: Cache-Control = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestSPAHandlerAnswersAnUnknownAPIPathWithJSON404(t *testing.T) {
+	s := &Server{deps: Deps{StaticFS: fstest.MapFS{
+		"index.html": &fstest.MapFile{Data: []byte("spa shell")},
+	}}}
+
+	for _, path := range []string{"/api", "/api/nope", "/api/connections/c1/nope"} {
+		rec := httptest.NewRecorder()
+		s.spaHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, want 404", path, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+			t.Fatalf("%s: Content-Type = %q, want application/json", path, ct)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, `"error":"not found"`) {
+			t.Fatalf("%s: body = %q", path, body)
 		}
 	}
 }

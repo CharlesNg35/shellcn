@@ -78,6 +78,7 @@
         var GUARD_MS = 60000;
         var SLOW_MS = 8000;
         var WAIT_MS = 30000;
+        var RECENT_MS = 10000;
         var d = w.document;
         var failed = false;
         function splash() {
@@ -126,19 +127,19 @@
         );
         // Files still arriving mean a slow link, not a hang: keep waiting
         // rather than offer a Retry that would restart them.
-        function loaded() {
+        function arriving() {
           try {
-            return w.performance.getEntriesByType("resource").length;
-          } catch (e) {
-            return 0;
-          }
+            var now = w.performance.now();
+            var list = w.performance.getEntriesByType("resource");
+            for (var i = 0; i < list.length; i++) {
+              if (now - list[i].responseEnd < RECENT_MS) return true;
+            }
+          } catch (e) {}
+          return false;
         }
-        var seen = loaded();
         function watch() {
-          var now = loaded();
-          if (now > seen) {
-            seen = now;
-            w.setTimeout(watch, WAIT_MS);
+          if (arriving()) {
+            w.setTimeout(watch, RECENT_MS);
             return;
           }
           fail(false);

@@ -21,6 +21,10 @@ func (s *Server) spaHandler() http.HandlerFunc {
 	fileServer := http.FileServerFS(s.deps.StaticFS)
 	return func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if clean == "api" || strings.HasPrefix(clean, "api/") {
+			writeJSON(w, http.StatusNotFound, errorEnvelope{Error: "not found"})
+			return
+		}
 		if clean == "" {
 			clean = "index.html"
 		}

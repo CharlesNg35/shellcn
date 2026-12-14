@@ -117,6 +117,31 @@ test("a slow entry chunk says it is still loading, then the app comes up", async
   await expect(splash).toHaveCount(0);
 });
 
+test("an entry chunk that hangs offers Retry after about 30 s, not later", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const entry = /\/assets\/index-[^/]+\.js$/;
+  let hang = true;
+  await page.route(entry, (route) =>
+    hang ? new Promise<void>(() => {}) : route.continue(),
+  );
+  const started = Date.now();
+  await page.goto("/", { waitUntil: "commit" });
+  const alert = page.locator("#boot-splash").getByRole("alert");
+  const retry = alert.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible({ timeout: 40_000 });
+  expect(Date.now() - started).toBeLessThan(35_000);
+  await expect(retry).toBeFocused();
+  await snapCurrent(page, "boot-hang-retry");
+
+  hang = false;
+  await retry.click();
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({ timeout: 30_000 });
+});
+
 test("a session check the network drops once keeps the user signed in", async ({
   page,
   issues,

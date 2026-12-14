@@ -15,10 +15,15 @@ interface FakeWindow {
   location: { reload: ReturnType<typeof vi.fn> };
   addEventListener: Window["addEventListener"];
   setTimeout: Window["setTimeout"];
-  performance: { getEntriesByType: (type: string) => unknown[] };
+  performance: {
+    now: () => number;
+    getEntriesByType: (type: string) => { responseEnd: number }[];
+  };
 }
 
-let resources = 0;
+// responseEnd of each finished file, in ms since the page started.
+let finished: number[] = [];
+let startedAt = 0;
 
 function runGuard(): FakeWindow {
   document.body.innerHTML = `<div id="app">${splashMarkup}</div>`;
@@ -34,8 +39,11 @@ function runGuard(): FakeWindow {
     setTimeout: ((fn: () => void, ms: number) =>
       window.setTimeout(fn, ms)) as Window["setTimeout"],
     performance: {
+      now: () => Date.now() - startedAt,
       getEntriesByType: (type) =>
-        type === "resource" ? Array.from({ length: resources }) : [],
+        type === "resource"
+          ? finished.map((responseEnd) => ({ responseEnd }))
+          : [],
     },
   };
   new Function("window", guardSource)(w);
@@ -56,7 +64,8 @@ describe("boot guard", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     sessionStorage.clear();
-    resources = 0;
+    finished = [];
+    startedAt = Date.now();
   });
   afterEach(() => {
     cleanups.forEach((c) => c());
@@ -109,15 +118,22 @@ describe("boot guard", () => {
     expect(splash().hasAttribute("data-failed")).toBe(false);
   });
 
+  it("offers Retry on time when only the early files loaded and the entry hangs", () => {
+    finished = [40, 60, 90];
+    runGuard();
+    vi.advanceTimersByTime(30_000);
+    expect(splash().hasAttribute("data-failed")).toBe(true);
+  });
+
   it("keeps waiting while files are still arriving, then offers Retry once they stop", () => {
     const w = runGuard();
-    resources = 5;
+    finished = [50, 24_000];
     vi.advanceTimersByTime(30_000);
     expect(splash().hasAttribute("data-failed")).toBe(false);
-    resources = 9;
-    vi.advanceTimersByTime(30_000);
+    finished.push(36_000);
+    vi.advanceTimersByTime(10_000);
     expect(splash().hasAttribute("data-failed")).toBe(false);
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(10_000);
     expect(splash().hasAttribute("data-failed")).toBe(true);
     expect(w.location.reload).not.toHaveBeenCalled();
   });
