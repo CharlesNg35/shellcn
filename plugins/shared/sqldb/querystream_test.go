@@ -192,8 +192,8 @@ func TestQueryStreamReportsFailingStatementIndex(t *testing.T) {
 
 func TestQueryStreamCancelsOnlyTheIdentifiedRequest(t *testing.T) {
 	reg := NewRequestRegistry()
-	other := false
-	reg.Track("other-tab", func() { other = true })
+	otherCtx, releaseOther := reg.begin(context.Background(), time.Minute, "other-tab")
+	defer releaseOther()
 	conn, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, Requests: reg, Timeout: time.Minute})
 	conn.block = make(chan struct{})
 	raw, _ := json.Marshal(QueryRequest{Query: "SELECT sleep", RequestID: "mine"})
@@ -210,7 +210,7 @@ func TestQueryStreamCancelsOnlyTheIdentifiedRequest(t *testing.T) {
 	if !strings.Contains(frame["error"].(string), "cancelled") || frame["requestId"] != "mine" {
 		t.Fatalf("frame = %#v", frame)
 	}
-	if other {
+	if otherCtx.Err() != nil {
 		t.Fatal("cancel leaked into another tab's request")
 	}
 }
@@ -278,15 +278,15 @@ func TestClosedSessionRefusesNewPinnedConnections(t *testing.T) {
 
 func TestCancelRequiresARequestID(t *testing.T) {
 	reg := NewRequestRegistry()
-	cancelled := false
-	reg.Track("a", func() { cancelled = true })
-	if reg.Cancel("") || cancelled {
+	ctx, release := reg.begin(context.Background(), time.Minute, "a")
+	defer release()
+	if reg.Cancel("") || ctx.Err() != nil {
 		t.Fatal("an empty request id cancelled running requests")
 	}
 	handler := CancelHandler(func(*plugin.RequestContext) (*RequestRegistry, error) { return reg, nil })
 	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, []byte(`{}`))
-	if _, err := handler(rc); !errors.Is(err, plugin.ErrInvalidInput) || cancelled {
-		t.Fatalf("cancel without id: err = %v cancelled = %v", err, cancelled)
+	if _, err := handler(rc); !errors.Is(err, plugin.ErrInvalidInput) || ctx.Err() != nil {
+		t.Fatalf("cancel without id: err = %v cancelled = %v", err, ctx.Err())
 	}
 }
 

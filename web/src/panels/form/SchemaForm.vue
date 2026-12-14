@@ -90,9 +90,16 @@ const conditionValues = computed(() => ({
   ...values,
   ...(props.context ?? {}),
 }));
-const visibleGroups = computed(() =>
+// A group is identified by its place and its declared fields, so two groups
+// of the same name keep their own state.
+type ShownGroup = Group & { id: string };
+const visibleGroups = computed<ShownGroup[]>(() =>
   groups.value
-    .map((group) => ({ ...group, fields: visibleFields(group.fields ?? []) }))
+    .map((group, index) => ({
+      ...group,
+      id: `${index}:${group.name}:${(group.fields ?? []).map((f) => f.key).join(",")}`,
+      fields: visibleFields(group.fields ?? []),
+    }))
     .filter((group) => group.fields.length > 0),
 );
 const errorCount = computed(() => Object.keys(errors.value).length);
@@ -101,7 +108,11 @@ const errorCount = computed(() => Object.keys(errors.value).length);
 const openedGroups = ref<Record<string, boolean>>({});
 // Loaded only for a form that folds a group, keeping it off first paint.
 const Fieldset = defineAsyncComponent(() => import("primevue/fieldset"));
-function groupAttrs(group: Group): Record<string, unknown> {
+watch(
+  () => props.schema,
+  () => (openedGroups.value = {}),
+);
+function groupAttrs(group: ShownGroup): Record<string, unknown> {
   if (!group.collapsed) return { class: "flex min-w-0 flex-col gap-4" };
   return {
     legend: group.name,
@@ -110,11 +121,11 @@ function groupAttrs(group: Group): Record<string, unknown> {
     "onUpdate:collapsed": (value: boolean) => setGroupCollapsed(group, value),
   };
 }
-function groupCollapsed(group: Group): boolean {
-  return !!group.collapsed && !openedGroups.value[group.name];
+function groupCollapsed(group: ShownGroup): boolean {
+  return !!group.collapsed && !openedGroups.value[group.id];
 }
-function setGroupCollapsed(group: Group, collapsed: boolean): void {
-  openedGroups.value = { ...openedGroups.value, [group.name]: !collapsed };
+function setGroupCollapsed(group: ShownGroup, collapsed: boolean): void {
+  openedGroups.value = { ...openedGroups.value, [group.id]: !collapsed };
 }
 function holdsPath(group: Group, path: string): boolean {
   return group.fields.some(
@@ -345,7 +356,7 @@ defineExpose({
     <component
       :is="group.collapsed ? Fieldset : 'fieldset'"
       v-for="group in visibleGroups"
-      :key="group.name"
+      :key="group.id"
       v-bind="groupAttrs(group)"
     >
       <!-- A lone group's name repeats the dialog title; it stays for screen
