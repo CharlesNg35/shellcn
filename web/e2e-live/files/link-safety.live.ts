@@ -71,7 +71,9 @@ test("sftp: replacing a file that is a link replaces the link, not its target", 
   await openFolder(page, "dest");
   await uploadText(page, "foo", "replaced");
   await page
-    .getByRole("dialog", { name: /^Replace existing (files|folders|items)\?$/ })
+    .getByRole("dialog", {
+      name: /^Replace existing (files?|folders?|items?)\?$/,
+    })
     .getByRole("button", { name: "Replace" })
     .click();
   await expect(page.getByText("Uploaded 1 file.").last()).toBeVisible();
@@ -107,7 +109,9 @@ test("sftp: replacing a file owned by someone else keeps its owner and mode", as
   await openFolder(page, work);
   await uploadText(page, "app.conf", "new");
   await page
-    .getByRole("dialog", { name: /^Replace existing (files|folders|items)\?$/ })
+    .getByRole("dialog", {
+      name: /^Replace existing (files?|folders?|items?)\?$/,
+    })
     .getByRole("button", { name: "Replace" })
     .click();
   await expect(page.getByText("Uploaded 1 file.").last()).toBeVisible();

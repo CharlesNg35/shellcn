@@ -11,6 +11,23 @@ function plural(n: number, one: string, many: string): string {
 
 // Reports how each batch of transfers for this connection ended, and holds the
 // uploads that would replace existing files until the user decides.
+// What the clashing entries are, so a folder is never called a file, and
+// one clash is never called "files".
+export function conflictNounOf(list: { isDir?: boolean }[]) {
+  const one = list.every((t) => t.isDir)
+    ? "folder"
+    : list.some((t) => t.isDir)
+      ? "item"
+      : "file";
+  const many = `${one}s`;
+  return {
+    one,
+    many,
+    count: list.length,
+    label: list.length === 1 ? one : many,
+  };
+}
+
 export function useTransferFeedback(
   connectionId: () => string,
   feedback: FileFeedback,
@@ -53,16 +70,7 @@ export function useTransferFeedback(
     },
   );
 
-  // What the clashing entries are, so a folder is never called a file.
-  const conflictNoun = computed(() => {
-    const list = conflicts.value;
-    const one = list.every((t) => t.isDir)
-      ? "folder"
-      : list.some((t) => t.isDir)
-        ? "item"
-        : "file";
-    return { one, many: `${one}s`, count: list.length };
-  });
+  const conflictNoun = computed(() => conflictNounOf(conflicts.value));
 
   const conflictMessage = computed(() => {
     const list = conflicts.value;

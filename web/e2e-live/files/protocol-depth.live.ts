@@ -63,7 +63,7 @@ for (const [protocol, { start, fact, exclusive }] of Object.entries(targets)) {
 
     await uploadText(page, "report.txt", "second");
     const conflict = page.getByRole("dialog", {
-      name: /^Replace existing (files|folders|items)\?$/,
+      name: /^Replace existing (files?|folders?|items?)\?$/,
     });
     await expect(conflict).toContainText("keep both");
     await expect(

@@ -39,6 +39,9 @@ const emit = defineEmits<{
 const a = props.actions;
 const selected = computed(() => props.preview.selected.value);
 const operation = computed(() => props.feedback.operation.value);
+const skipWhat = computed(() =>
+  props.transferFeedback.conflictNoun.value.count === 1 ? "it" : "them",
+);
 const count = computed(() => props.selection.count.value);
 const detailsUrl = computed(() => {
   const routeId = props.routes.details.value;
@@ -194,20 +197,17 @@ const renameTaken = computed(() =>
 
   <FileConfirmDialog
     :visible="props.transferFeedback.conflicts.value.length > 0"
-    :header="`Replace existing ${props.transferFeedback.conflictNoun.value.many}?`"
+    :header="`Replace existing ${props.transferFeedback.conflictNoun.value.label}?`"
     confirm-label="Replace"
     cancel-label="Skip"
     @update:visible="(open) => !open && props.transferFeedback.skipConflicts()"
     @confirm="props.transferFeedback.replaceConflicts"
   >
     {{ props.transferFeedback.conflictMessage.value }}. Replace the existing
-    {{
-      props.transferFeedback.conflictNoun.value.count === 1
-        ? props.transferFeedback.conflictNoun.value.one
-        : props.transferFeedback.conflictNoun.value.many
+    {{ props.transferFeedback.conflictNoun.value.label
     }}<template v-if="props.transferFeedback.keepBothMode.value"
-      >, skip them, or keep both under a numbered name.</template
-    ><template v-else> or skip them.</template>
+      >, skip {{ skipWhat }}, or keep both under a numbered name.</template
+    ><template v-else> or skip {{ skipWhat }}.</template>
     <span
       v-if="props.transferFeedback.keepBothMode.value === 'checked'"
       class="mt-2 block text-xs text-muted-color"
