@@ -2,6 +2,7 @@ package sqldb
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -82,5 +83,57 @@ func TestTableColumnTypeUsesExactFamilies(t *testing.T) {
 	AnnotateTableColumn(row, "bytea", false)
 	if row["readOnly"] != true || row["editable"] != false {
 		t.Fatalf("binary column must be read-only: %#v", row)
+	}
+}
+
+func TestJSONDocumentsAreSentAndBoundAsTheirText(t *testing.T) {
+	doc := `{"big": 9223372036854775809, "huge": 1e400}`
+	if got := DisplayValue("doc", json.RawMessage(doc)); got != plugin.JSONText(doc) {
+		t.Fatalf("DisplayValue = %#v", got)
+	}
+	d := pgDialect().WithJSON(JSONColumns{"doc": true})
+	wire := map[string]any{plugin.JSONTextKey: doc}
+	_, args, err := d.Insert(`"t"`, map[string]any{"doc": wire, "label": "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args[0] != doc {
+		t.Fatalf("json column bound %#v, want the exact text", args[0])
+	}
+	if _, _, err := d.Insert(`"t"`, map[string]any{"label": wire}); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("an object for a non-JSON column must be invalid input, not a driver error: %v", err)
+	}
+	if _, args, err := d.Insert(`"t"`, map[string]any{"doc": map[string]any{"a": 1}}); err != nil || !reflect.DeepEqual(args[0], map[string]any{"a": 1}) {
+		t.Fatalf("a JSON column still takes a plain object: %#v %v", args, err)
+	}
+	_, _, err = d.Update(`"t"`, map[string]any{"id": 1}, map[string]any{"doc": map[string]any{plugin.JSONTextKey: "{oops"}})
+	if !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("invalid JSON text must be refused, got %v", err)
+	}
+}
+
+func TestJSONColumnsFilterAsDocumentsAndSortAsText(t *testing.T) {
+	d := pgDialect()
+	d.JSONEqual = func(col, ph string) string { return col + "::jsonb = " + ph + "::jsonb" }
+	d.JSONText = func(col string) string { return "LOWER(" + col + "::text)" }
+	d = d.WithJSON(JSONColumns{"doc": true})
+	where, _, _, err := d.WhereClause("TEXT", []plugin.ColumnFilter{
+		{Field: "doc", Op: plugin.FilterEq, Value: `{"a":1}`},
+		{Field: "doc", Op: plugin.FilterNe, Value: "{oops"},
+		{Field: "label", Op: plugin.FilterEq, Value: `{"a":1}`},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"doc"::jsonb = $1::jsonb AND (NOT (CAST("doc" AS TEXT) = $2) OR "doc" IS NULL) AND "label" = $3`
+	if where != want {
+		t.Fatalf("where =\n%s\nwant\n%s", where, want)
+	}
+	order, err := d.OrderBy([]plugin.SortKey{{Field: "doc"}, {Field: "label", Desc: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ` ORDER BY LOWER("doc"::text) ASC, "label" DESC`; order != want {
+		t.Fatalf("order = %q, want %q", order, want)
 	}
 }

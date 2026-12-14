@@ -1,12 +1,12 @@
 package postgresql
 
 import (
-	"encoding/json"
-
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // textOIDs are fetched in PostgreSQL's own text format: their Go decodings
@@ -47,12 +47,22 @@ var (
 	}()
 )
 
-// rowValues converts the current row into JSON-safe display values.
+// rowValues converts the current row into JSON-safe display values. JSON
+// documents are never decoded, only kept as text: decoding would round big
+// numbers and fail on ones a float64 cannot hold.
 func rowValues(rows pgx.Rows) ([]any, error) {
 	fields := rows.FieldDescriptions()
 	raw := rows.RawValues()
-	values, err := rows.Values()
-	if err != nil {
+	values := make([]any, len(fields))
+	dest := make([]any, len(fields))
+	for i, f := range fields {
+		if isJSONText(f) {
+			dest[i] = new([]byte)
+		} else {
+			dest[i] = &values[i]
+		}
+	}
+	if err := rows.Scan(dest...); err != nil {
 		return nil, err
 	}
 	out := make([]any, len(fields))
@@ -60,8 +70,8 @@ func rowValues(rows pgx.Rows) ([]any, error) {
 		switch {
 		case i >= len(raw) || raw[i] == nil:
 			out[i] = nil
-		case f.Format == pgtype.TextFormatCode && (f.DataTypeOID == pgtype.JSONOID || f.DataTypeOID == pgtype.JSONBOID):
-			out[i] = json.RawMessage(append([]byte(nil), raw[i]...))
+		case isJSONText(f):
+			out[i] = plugin.JSONText(raw[i])
 		case f.Format == pgtype.TextFormatCode && textOIDSet[f.DataTypeOID]:
 			out[i] = string(raw[i])
 		default:
@@ -69,6 +79,10 @@ func rowValues(rows pgx.Rows) ([]any, error) {
 		}
 	}
 	return out, nil
+}
+
+func isJSONText(f pgconn.FieldDescription) bool {
+	return f.Format == pgtype.TextFormatCode && (f.DataTypeOID == pgtype.JSONOID || f.DataTypeOID == pgtype.JSONBOID)
 }
 
 func columnTypes(m *pgtype.Map, rows pgx.Rows) []string {

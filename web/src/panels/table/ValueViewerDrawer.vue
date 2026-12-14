@@ -15,6 +15,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import { writeClipboardText } from "../streaming/terminal/clipboardWrite";
 import { structuredPreview } from "./cells/cellFormat";
 import { isStructuredValue } from "./cellEditing";
+import { cellJson, structuredCell } from "@/lib/jsonCell";
 
 const props = defineProps<{
   visible: boolean;
@@ -39,7 +40,7 @@ watch(
 const rawText = computed(() => {
   const v = props.value;
   if (v === null || v === undefined) return "";
-  return typeof v === "object" ? JSON.stringify(v, null, 2) : String(v);
+  return typeof v === "object" ? cellJson(v, 2) : String(v);
 });
 
 const MAX_TREE_NODES = 2000;
@@ -76,7 +77,7 @@ function scalar(v: unknown): string {
 
 const tree = computed<TreeNode[]>(() =>
   structured.value && props.visible
-    ? nodes(props.value, "", { n: MAX_TREE_NODES })
+    ? nodes(structuredCell(props.value), "", { n: MAX_TREE_NODES })
     : [],
 );
 const expanded = ref<Record<string, boolean>>({});

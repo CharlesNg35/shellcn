@@ -77,7 +77,7 @@ func scanTypedValues(rows *sql.Rows, columns, types []string) ([]any, error) {
 		case !isBytes:
 			values[i] = sqldb.DisplayValue(columns[i], v)
 		case typ == "json" && json.Valid(raw):
-			values[i] = json.RawMessage(append([]byte(nil), raw...))
+			values[i] = plugin.JSONText(raw)
 		case sqldb.BinaryColumnType(typ) || typ == "":
 			values[i] = sqldb.DisplayBytes(columns[i], raw)
 		default:

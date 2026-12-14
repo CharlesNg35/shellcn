@@ -1,4 +1,6 @@
 import { isNumericText } from "@/lib/exactNumber";
+import { stringify } from "lossless-json";
+import { cellJson, structuredCell } from "@/lib/jsonCell";
 
 // Generic, client-side result export shared by every data panel (table grids,
 // query results) — plugin-agnostic, no backend involvement. Exports the rows
@@ -8,7 +10,7 @@ export type ExportFormat = "csv" | "json";
 
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return cellJson(value);
   return String(value);
 }
 
@@ -47,9 +49,11 @@ export function toCSV(columns: string[], rows: unknown[][]): string {
 
 export function toJSON(columns: string[], rows: unknown[][]): string {
   const objects = rows.map((row) =>
-    Object.fromEntries(columns.map((c, i) => [c, row[i] ?? null])),
+    Object.fromEntries(
+      columns.map((c, i) => [c, structuredCell(row[i] ?? null)]),
+    ),
   );
-  return JSON.stringify(objects, null, 2);
+  return stringify(objects, null, 2) ?? "[]";
 }
 
 function timestamp(): string {

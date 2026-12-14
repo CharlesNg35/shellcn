@@ -1,3 +1,5 @@
+import { cellJson, decodeJsonCells, isJsonDataType } from "@/lib/jsonCell";
+
 export interface TextRange {
   from: number;
   to: number;
@@ -117,10 +119,12 @@ export function dropCursor(
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
   if (frame.statements?.length) {
-    return frame.statements.map((s) => ({ ...s, rows: s.rows ?? [] }));
+    return frame.statements.map((s) =>
+      withJsonCells({ ...s, rows: s.rows ?? [] }),
+    );
   }
   return [
-    {
+    withJsonCells({
       columns: frame.columns ?? [],
       columnTypes: frame.columnTypes,
       rows: frame.rows ?? [],
@@ -131,8 +135,18 @@ export function statementResults(frame: QueryFrame): StatementResult[] {
       truncated: frame.truncated,
       rowLimit: frame.rowLimit,
       range: frame.range,
-    },
+    }),
   ];
+}
+
+function withJsonCells(result: StatementResult): StatementResult {
+  const docs = (result.columnTypes ?? []).flatMap((t, i) =>
+    isJsonDataType(t) ? [i] : [],
+  );
+  if (docs.length) {
+    for (const row of result.rows) decodeJsonCells(row, docs);
+  }
+  return result;
 }
 
 const WRITE_TAG =
@@ -184,8 +198,7 @@ const DISPLAY_CAP = 2000;
 
 export function cellText(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = typeof value === "object" ? cellJson(value) : String(value);
   return text.length > DISPLAY_CAP
     ? `${text.slice(0, DISPLAY_CAP)}… (${text.length} chars)`
     : text;
@@ -194,8 +207,7 @@ export function cellText(value: unknown): string {
 export function cellTitle(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
   if (value === "") return "Empty string";
-  const text =
-    typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
+  const text = typeof value === "object" ? cellJson(value, 2) : String(value);
   return text.length > DISPLAY_CAP * 5
     ? `${text.slice(0, DISPLAY_CAP * 5)}…`
     : text;

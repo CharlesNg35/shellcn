@@ -117,6 +117,14 @@ func TestSpecRejectsAnUnknownFormatAndClampsTheLimit(t *testing.T) {
 	if _, err := (Spec{Format: "xml"}).Normalize(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("xml: %v", err)
 	}
+	for _, docs := range [][]string{{""}, {"\x00ref"}, {"other"}, {strings.Repeat("c", maxColumnName+1)}} {
+		if _, err := (Spec{Format: CSV, Columns: []string{"doc"}, JSONColumns: docs}).Normalize(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("JSON columns %q: %v", docs, err)
+		}
+	}
+	if _, err := (Spec{Format: CSV, Columns: []string{"doc"}, JSONColumns: []string{"doc"}}).Normalize(); err != nil {
+		t.Errorf("a listed JSON column: %v", err)
+	}
 	if _, err := (Spec{Format: CSV, Columns: []string{"\x00ref"}}).Normalize(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("envelope column: %v", err)
 	}
@@ -383,5 +391,39 @@ func TestAnEmptyPageMayComeAsNull(t *testing.T) {
 	}
 	if _, err := DecodePage([]byte(`{"rows":[]}`)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a response without items: %v", err)
+	}
+}
+
+func TestJSONDocumentCellsKeepTheirExactText(t *testing.T) {
+	doc := "{\"big\": 9223372036854775809,\n \"huge\": 1e400, \"n\": null}"
+	rows := []map[string]any{
+		{"id": 1, "doc": map[string]any{"$json": doc}, "labels": map[string]any{"$json": "x"}},
+		{"id": 2, "doc": map[string]any{"$json": "null"}},
+		{"id": 3, "doc": nil},
+		{"id": 4, "doc": map[string]any{"$json": "{not json"}},
+	}
+	cols := []string{"id", "doc", "labels"}
+	docs := []string{"doc"}
+
+	csv, _, err := serve(t, Spec{Format: CSV, Columns: cols, JSONColumns: docs}, pagesOf(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCSV := "\uFEFFid,doc,labels\r\n1,\"{\"\"big\"\": 9223372036854775809,\n \"\"huge\"\": 1e400, \"\"n\"\": null}\",\"{\"\"$json\"\":\"\"x\"\"}\"\r\n2,null,\r\n3,,\r\n4,{not json,\r\n"
+	if csv != wantCSV {
+		t.Fatalf("csv\n got %q\nwant %q", csv, wantCSV)
+	}
+
+	nd, _, err := serve(t, Spec{Format: NDJSON, Columns: cols, JSONColumns: docs}, pagesOf(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantND := `{"id":1,"doc":{"big":9223372036854775809,"huge":1e400,"n":null},"labels":{"$json":"x"}}
+{"id":2,"doc":null,"labels":null}
+{"id":3,"doc":null,"labels":null}
+{"id":4,"doc":"{not json","labels":null}
+`
+	if nd != wantND {
+		t.Fatalf("ndjson\n got %q\nwant %q", nd, wantND)
 	}
 }

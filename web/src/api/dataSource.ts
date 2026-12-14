@@ -722,6 +722,8 @@ export type StreamedExportFormat = "csv" | "ndjson" | "json";
 export interface StreamedExportSpec {
   format: StreamedExportFormat;
   columns: string[];
+  // The columns holding JSON documents, written as documents.
+  jsonColumns?: string[];
   name: string;
   maxRows?: number;
 }

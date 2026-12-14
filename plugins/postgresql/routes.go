@@ -17,7 +17,11 @@ type actionResult struct {
 
 var (
 	pgIdent = sqldb.PostgresIdentifiers
-	dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent}
+	dialect = sqldb.Dialect{
+		QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent,
+		JSONEqual: func(col, ph string) string { return col + "::jsonb = " + ph + "::jsonb" },
+		JSONText:  func(col string) string { return "LOWER(" + col + "::text) COLLATE \"C\"" },
+	}
 )
 
 func routes() []plugin.Route {

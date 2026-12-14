@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // A row's envelope keys (ref, key, links) start with NUL; they address the
@@ -41,17 +43,26 @@ type rowWriter interface {
 func newWriter(spec Spec, w io.Writer) rowWriter {
 	switch spec.Format {
 	case CSV:
-		return &csvWriter{w: w, cols: spec.Columns}
+		return &csvWriter{w: w, cols: spec.Columns, docs: docColumns(spec)}
 	case NDJSON:
-		return &jsonWriter{w: w, cols: spec.Columns}
+		return &jsonWriter{w: w, cols: spec.Columns, docs: docColumns(spec)}
 	default:
-		return &jsonWriter{w: w, cols: spec.Columns, array: true}
+		return &jsonWriter{w: w, cols: spec.Columns, docs: docColumns(spec), array: true}
 	}
+}
+
+func docColumns(spec Spec) map[string]bool {
+	out := make(map[string]bool, len(spec.JSONColumns))
+	for _, c := range spec.JSONColumns {
+		out[c] = true
+	}
+	return out
 }
 
 type csvWriter struct {
 	w    io.Writer
 	cols []string
+	docs map[string]bool
 	line []byte
 }
 
@@ -72,7 +83,7 @@ func (c *csvWriter) row(row map[string]any) error {
 		if i > 0 {
 			c.line = append(c.line, ',')
 		}
-		text, number := cellText(row[col])
+		text, number := cellText(row[col], c.docs[col])
 		c.line = appendCSVField(c.line, text, number)
 	}
 	return c.flushLine()
@@ -121,8 +132,12 @@ func looksLikeFormula(s string) bool {
 }
 
 // cellText renders one value for a CSV cell and reports whether it is a
-// number; exact numbers (json.Number) keep every digit.
-func cellText(v any) (string, bool) {
+// number; exact numbers (json.Number) keep every digit. In a document column
+// a JSON document cell is its exact text.
+func cellText(v any, doc bool) (string, bool) {
+	if text, ok := plugin.AsJSONText(v); ok && doc {
+		return text, false
+	}
 	switch x := v.(type) {
 	case nil:
 		return "", false
@@ -151,6 +166,19 @@ func cellText(v any) (string, bool) {
 	}
 }
 
+// jsonValue writes a JSON document cell inline as the document itself, on one
+// line with its numbers and keys untouched; text that is not valid JSON is
+// written as a string.
+func jsonValue(v any, doc bool) ([]byte, error) {
+	if text, ok := plugin.AsJSONText(v); ok && doc {
+		if doc, valid := plugin.CompactJSONText(text); valid {
+			return doc, nil
+		}
+		return marshal(text)
+	}
+	return marshal(v)
+}
+
 func marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -164,6 +192,7 @@ func marshal(v any) ([]byte, error) {
 type jsonWriter struct {
 	w     io.Writer
 	cols  []string
+	docs  map[string]bool
 	array bool
 	n     int
 	buf   []byte
@@ -193,7 +222,7 @@ func (j *jsonWriter) row(row map[string]any) error {
 		if err != nil {
 			return err
 		}
-		v, err := marshal(row[col])
+		v, err := jsonValue(row[col], j.docs[col])
 		if err != nil {
 			v = []byte("null")
 		}

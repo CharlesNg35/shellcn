@@ -455,6 +455,105 @@ describe("TablePanel", () => {
     w.unmount();
   });
 
+  it("shows and saves JSON documents digit for digit, JSON null apart from NULL", async () => {
+    const doc = '{"big": 9223372036854775809, "huge": 1e400, "n": null}';
+    const posts: unknown[] = [];
+    installFetch((_url, init) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        return { body: { ok: true } };
+      }
+      return {
+        body: {
+          items: [
+            {
+              [ROW_KEY]: { id: 1 },
+              id: 1,
+              doc: { $json: doc },
+              labels: { $json: "x" },
+            },
+            { [ROW_KEY]: { id: 2 }, id: 2, doc: { $json: "null" } },
+            { [ROW_KEY]: { id: 3 }, id: 3, doc: null },
+          ],
+          nextCursor: "",
+          total: 3,
+        },
+      };
+    });
+    const w = mount(TablePanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.table.rows" },
+        config: {
+          columns: [
+            { key: "id", label: "ID", type: "number", readOnly: true },
+            {
+              key: "doc",
+              label: "Doc",
+              type: "json",
+              dataType: "jsonb",
+              nullable: true,
+              editable: true,
+              editor: "json",
+            },
+            { key: "labels", label: "Labels", type: "json", readOnly: true },
+          ],
+          editable: true,
+          update: { routeId: "db.row.update", method: "POST" },
+        },
+      },
+    });
+    await flushPromises();
+    const cell = (id: number) =>
+      w.get(`tbody tr:nth-child(${id}) td[data-col="doc"]`);
+    expect(cell(1).text()).toContain(
+      "{big: 9223372036854775809, huge: 1e400, n: null}",
+    );
+    expect(cell(2).text()).toBe("null");
+    expect(cell(2).find(".italic").exists()).toBe(false);
+    expect(cell(2).find(".font-mono").exists()).toBe(true);
+    expect(cell(3).find(".italic").text()).toBe("NULL");
+    // A column whose source type is not json/jsonb keeps the marker's shape
+    // as its data.
+    expect(
+      w.get('tbody tr:nth-child(1) td[data-col="labels"]').text(),
+    ).toContain("$json");
+
+    const openEdit = async () => {
+      (
+        cell(1).element.querySelector(
+          '[aria-label="Edit JSON"]',
+        ) as HTMLButtonElement
+      ).click();
+      await flushPromises();
+    };
+    const save = async () => {
+      (
+        [...document.body.querySelectorAll("button")].find(
+          (b) => b.textContent?.trim() === "Save",
+        ) as HTMLButtonElement
+      ).click();
+      await flushPromises();
+    };
+    await openEdit();
+    const editor = w.findComponent(CodeTextEditor);
+    expect(editor.props("value")).toContain('"big": 9223372036854775809');
+    expect(editor.props("value")).toContain('"huge": 1e400');
+    await save();
+    expect(posts).toEqual([]);
+
+    await openEdit();
+    const edited = '{"big": 9223372036854775811, "n": null}';
+    w.findComponent(CodeTextEditor).vm.$emit("update:value", edited);
+    await save();
+    expect(posts).toHaveLength(1);
+    expect(JSON.stringify(posts[0])).toContain(
+      JSON.stringify({ doc: { $json: edited } }),
+    );
+    w.unmount();
+  });
+
   it("filters server-side and resets the list", async () => {
     const w = mount(TablePanel, {
       props: {

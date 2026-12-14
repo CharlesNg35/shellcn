@@ -74,6 +74,13 @@ import { cn } from "@/utils/cn";
 import { insertMutation, updateMutation, type RowMutation } from "./mutation";
 import { deleteMutation } from "./mutation";
 import RowDetailDialog, { type DetailItem } from "./RowDetailDialog.vue";
+import {
+  decodeJsonCells,
+  isJsonCell,
+  isJsonDataType,
+  jsonCell,
+  jsonTextError,
+} from "@/lib/jsonCell";
 import JsonCellDialog from "./JsonCellDialog.vue";
 import DeleteRowDialog from "./DeleteRowDialog.vue";
 import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
@@ -92,6 +99,7 @@ import {
   isJsonEditor,
   isStructuredValue,
   jsonEditorText,
+  savesJsonText,
   stableStringify,
   writableColumns,
 } from "./cellEditing";
@@ -194,6 +202,7 @@ function rowIdentity(row: Row): string | undefined {
 
 function assignRid(row: Row): void {
   const r = row as Record<string, unknown>;
+  decodeJsonCells(r, jsonKeys.value);
   if (r[RID]) return;
   const identity = rowIdentity(row);
   r[RID] = identity ? `k:${identity}` : String(++ridSeq);
@@ -465,6 +474,11 @@ const {
   context: resolveContext,
 });
 
+// Only columns whose source type is json/jsonb carry document cells.
+const jsonKeys = computed(() =>
+  columns.value.filter((c) => isJsonDataType(c.dataType)).map((c) => c.key),
+);
+
 const relativeNow = ref(Date.now());
 const hasRelativeTimeColumn = computed(() =>
   columns.value.some((col) => col.type === ColumnType.RelativeTime),
@@ -512,7 +526,10 @@ function startExport(
     liveSource.value!,
     resolveContext(),
     { filter, sort, where },
-    spec,
+    {
+      ...spec,
+      jsonColumns: jsonKeys.value.filter((k) => spec.columns.includes(k)),
+    },
     { onError: (e) => onError(e.message) },
   );
 }
@@ -981,10 +998,16 @@ function updateJsonEditText(value: string): void {
 async function saveJsonEdit(): Promise<void> {
   const edit = jsonEdit.value;
   if (!edit) return;
+  const prev = edit.row[edit.col.key];
   let value: unknown;
   const raw = edit.text.trim();
   if (!raw && edit.col.nullable) value = null;
-  else {
+  else if (savesJsonText(edit.col, prev)) {
+    // Sent as typed, so every number reaches the database digit for digit.
+    edit.error = jsonTextError(raw);
+    if (edit.error) return;
+    value = jsonCell(raw);
+  } else {
     try {
       value = JSON.parse(raw);
     } catch (err) {
@@ -992,7 +1015,6 @@ async function saveJsonEdit(): Promise<void> {
       return;
     }
   }
-  const prev = edit.row[edit.col.key];
   edit.saving = true;
   edit.error = null;
   const ok = await commitCellValue(edit.row, edit.col, prev, value);
@@ -1031,6 +1053,7 @@ const baseCellClass = computed(() => {
 const EDITED_CELL =
   " bg-amber-100 font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100";
 const NULL_CELL = " text-xs text-muted-color italic dark:text-surface-400";
+const JSON_CELL = " font-mono text-xs";
 
 function cellClass(row: Row, col: ColumnSpec): string {
   const base = baseCellClass.value.get(col.key) ?? "";
@@ -1038,6 +1061,8 @@ function cellClass(row: Row, col: ColumnSpec): string {
   if (staged.value && isEdited(row, col.key)) return base + EDITED_CELL;
   const v = row[col.key];
   if (isSqlNull(col, v) || v === null) return base + NULL_CELL;
+  // A JSON document reads as code, so its null is plainly a value, not NULL.
+  if (isJsonCell(v)) return base + JSON_CELL;
   return base;
 }
 

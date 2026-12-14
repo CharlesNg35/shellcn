@@ -1,5 +1,6 @@
 import { formatDateTimeCell } from "../table/cellDisplay";
 import { cellText } from "./queryResults";
+import { cellJson } from "@/lib/jsonCell";
 
 // A thin adapter over the table panel's cell formatting until the grid's cell
 // renderers are shared: it decides alignment and display text from the
@@ -48,7 +49,7 @@ export function isRightAligned(kind: CellKind): boolean {
 export function toTSV(columns: string[], rows: unknown[][]): string {
   const cell = (v: unknown) => {
     if (v === null || v === undefined) return "";
-    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    const s = typeof v === "object" ? cellJson(v) : String(v);
     return /[\t\n\r"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [

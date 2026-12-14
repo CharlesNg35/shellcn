@@ -17,7 +17,13 @@ type actionResult struct {
 
 var (
 	myIdent = sqldb.MySQLIdentifiers
-	dialect = sqldb.Dialect{QuoteIdent: quoteIdent, Placeholder: sqldb.QuestionPlaceholder, Identifiers: myIdent}
+	dialect = sqldb.Dialect{
+		QuoteIdent: quoteIdent, Placeholder: sqldb.QuestionPlaceholder, Identifiers: myIdent,
+		JSONEqual: func(col, ph string) string { return col + " = CAST(" + ph + " AS JSON)" },
+		JSONText: func(col string) string {
+			return "LOWER(CAST(" + col + " AS CHAR CHARACTER SET utf8mb4)) COLLATE utf8mb4_bin"
+		},
+	}
 )
 
 func routes() []plugin.Route {
