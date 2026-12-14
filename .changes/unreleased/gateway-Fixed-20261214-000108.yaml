@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'Proxmox node and container shells now get the terminal''s real size: the resize sent rows and columns swapped, so full-screen programs and line wrapping broke on a real PVE. A shell whose first output arrives with the login reply no longer fails to connect.'
+time: 2026-12-14T00:01:08.481458608Z

@@ -16,10 +16,17 @@ var ErrPanicked = errors.New("internal error")
 // Go runs fn on a new goroutine. A panic there would end the whole gateway, so
 // it is recovered and logged under where instead.
 func Go(where string, fn func()) {
-	go func() {
+	go Guard(where, fn)()
+}
+
+// Guard wraps fn so a panic in it is recovered and logged under where. Pass it
+// to anything that runs a callback on its own goroutine: time.AfterFunc,
+// context.AfterFunc, sync.WaitGroup.Go.
+func Guard(where string, fn func()) func() {
+	return func() {
 		defer recoverAndLog(where)
 		fn()
-	}()
+	}
 }
 
 // GoErr runs fn on a new goroutine and delivers its result, or ErrPanicked if
@@ -34,13 +41,24 @@ func GoErr(where string, fn func() error) <-chan error {
 // Safely runs fn and turns a panic in it into an ErrPanicked error, logged
 // under where. Use it where plugin or third-party code runs outside an HTTP
 // handler's own recovery.
-func Safely(where string, fn func() error) (err error) {
+func Safely(where string, fn func() error) error {
+	return safely(where, fn, false)
+}
+
+// Contain is Safely for a call made while holding a lock or other state that
+// must be released: it turns every panic into ErrPanicked, http.ErrAbortHandler
+// included, so nothing unwinds past the caller.
+func Contain(where string, fn func() error) error {
+	return safely(where, fn, true)
+}
+
+func safely(where string, fn func() error, containAbort bool) (err error) {
 	defer func() {
 		r := recover()
 		if r == nil {
 			return
 		}
-		if err, ok := r.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+		if err, ok := r.(error); ok && errors.Is(err, http.ErrAbortHandler) && !containAbort {
 			panic(r)
 		}
 		LogPanic(nil, where, r)

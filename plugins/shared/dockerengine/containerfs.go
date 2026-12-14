@@ -390,6 +390,7 @@ func (s *Session) execStream(ctx context.Context, id string, command []string) (
 	pr, pw := io.Pipe()
 	plugin.Go("docker exec stream", func() {
 		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
+		defer resp.Close()
 		_, err := stdcopy.StdCopy(pw, io.Discard, resp.Reader)
 		resp.Close()
 		_ = pw.CloseWithError(err)

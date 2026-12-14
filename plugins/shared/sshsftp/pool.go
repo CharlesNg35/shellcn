@@ -276,7 +276,7 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *s
 // boundToSession ends ctx when the session closes too, so Close aborts dials.
 func (s *Session) boundToSession(ctx context.Context) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(s.ctx, cancel)
+	stop := context.AfterFunc(s.ctx, plugin.Guard("ssh session cancel", cancel))
 	return ctx, func() {
 		stop()
 		cancel()

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { snap, snapOverlay } from "../snap";
 import { docker, targetContainer } from "../docker";
 import { expect, grid, main, openTreeItem, test } from "../smoke";
-import { seedComposeProject, seedLogTargets } from "../containers/logTargets";
+import { seedComposeProject, seedLogTargets } from "./logTargets";
 import { logViewport, openContainerTab } from "../observability";
 
 const WIDTHS = [1024, 1440, 1920];

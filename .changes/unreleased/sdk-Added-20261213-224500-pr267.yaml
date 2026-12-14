@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Guarded callbacks and contained calls.** `plugin.Guard(where, fn)` wraps a callback that `time.AfterFunc`, `context.AfterFunc` or `WaitGroup.Go` runs on its own goroutine, so a panic in it is recovered and logged; the goroutine build check now requires it there. `plugin.Contain(where, fn)` is `Safely` for a call made under a lock: it turns `http.ErrAbortHandler` into `ErrPanicked` too. A terminal resize that panics no longer ends resizing for the session.'
+time: 2026-12-13T22:45:00.000000000Z

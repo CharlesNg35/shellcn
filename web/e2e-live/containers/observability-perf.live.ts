@@ -5,7 +5,7 @@ import { perfSpec, startPerf } from "../perf";
 import { probeServer } from "../server";
 import { snap } from "../snap";
 import { expect, main, test } from "../smoke";
-import { seedLogTargets } from "../containers/logTargets";
+import { seedLogTargets } from "./logTargets";
 import { logViewport, openContainerTab } from "../observability";
 
 perfSpec();

@@ -1,9 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import type { Locator, Page } from "@playwright/test";
-import { a11yViolations } from "../a11y";
 import { connectionSpecs } from "../connections";
-import { live } from "../env";
 import { createConnection, openConnection, uniqueName } from "../fixtures";
 import { pluginManifest } from "../manifest";
 import { liveShot } from "../screens";
@@ -16,60 +11,15 @@ import {
   openTreeItem,
   test,
 } from "../smoke";
-
-// Measures detail pages and forms as a user meets them: time from the click
-// to settled data, DOM size, serious/critical axe findings, and screenshots in
-// both themes at 1440 and 1024 px. Each run appends one JSON line per page to
-// LIVE_METRICS (default tmp/reports/detail-forms-pro.metrics.jsonl).
-const phase = process.env.LIVE_PHASE ?? "run";
-const metricsFile =
-  process.env.LIVE_METRICS ??
-  join(live.root, "tmp", "reports", "detail-forms-pro.metrics.jsonl");
-mkdirSync(join(metricsFile, ".."), { recursive: true });
-
-interface Metric {
-  page: string;
-  openMs?: number;
-  domNodes?: number;
-  a11y?: string[];
-  [extra: string]: unknown;
-}
-
-function record(metric: Metric): void {
-  appendFileSync(metricsFile, JSON.stringify({ phase, ...metric }) + "\n");
-}
-
-async function settled(scope: Locator): Promise<void> {
-  await expect(scope.locator(".p-skeleton, [aria-busy='true']")).toHaveCount(
-    0,
-    { timeout: 20_000 },
-  );
-}
-
-async function timed(action: () => Promise<void>): Promise<number> {
-  const start = Date.now();
-  await action();
-  return Date.now() - start;
-}
-
-async function domNodes(scope: Locator): Promise<number> {
-  return scope.evaluate((el) => el.querySelectorAll("*").length);
-}
-
-async function axe(page: Page, include: string): Promise<string[]> {
-  return (await a11yViolations(page, { include })).map(
-    (v) => `${v.impact} ${v.id}: ${v.targets.slice(0, 2).join(", ")}`,
-  );
-}
-
-async function shots(page: Page, name: string): Promise<void> {
-  for (const width of [1440, 1024]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.waitForTimeout(150);
-    await liveShot(page, `${phase}-${name}-${width}`);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
-}
+import {
+  phase,
+  record,
+  settled,
+  timed,
+  domNodes,
+  axe,
+  shots,
+} from "../detail-pages-helpers";
 
 test("postgresql detail pages and the create-table form", async ({ page }) => {
   test.setTimeout(240_000);
@@ -202,43 +152,4 @@ test("postgresql detail pages and the create-table form", async ({ page }) => {
   await form.getByRole("button", { name: "Create table", exact: true }).click();
   await expect(form.locator('[aria-invalid="true"]').first()).toBeVisible();
   await shots(page, "pg-create-table-invalid");
-});
-
-test("docker container detail", async ({ page, connectLive }) => {
-  test.setTimeout(240_000);
-  await connectLive("docker");
-  await openTreeItem(page, "Containers");
-  await expectRow(page, "live-logger");
-  const open = await timed(async () => {
-    await grid(page)
-      .getByRole("row")
-      .filter({ hasText: "live-logger" })
-      .first()
-      .click();
-    await expect(
-      main(page).getByRole("tab", { name: "Overview" }),
-    ).toBeVisible();
-    await settled(main(page));
-  });
-  record({
-    page: "docker-container",
-    openMs: open,
-    domNodes: await domNodes(main(page)),
-    a11y: await axe(page, "main"),
-  });
-  await shots(page, "docker-container");
-  // An image reference stays on one line when the pane has room for it.
-  const image = main(page)
-    .locator("[data-field]")
-    .filter({ hasText: "Image" })
-    .first()
-    .getByRole("button", { name: /^Open / });
-  // Count rendered line boxes of the reference text itself.
-  const lines = await image.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el.querySelector("span")!);
-    return new Set([...range.getClientRects()].map((r) => Math.round(r.top)))
-      .size;
-  });
-  expect(lines).toBe(1);
 });

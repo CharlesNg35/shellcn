@@ -82,7 +82,7 @@ func (sv *Served) stop(graceful bool) {
 		s.Stop()
 		return
 	}
-	hard := time.AfterFunc(gracefulStopTimeout, s.Stop)
+	hard := time.AfterFunc(gracefulStopTimeout, plugin.Guard("plugin server hard stop", s.Stop))
 	s.GracefulStop()
 	hard.Stop()
 }
@@ -98,7 +98,7 @@ func ServeConn(broker *goplugin.GRPCBroker, srv pluginv1.ConnServer, owned ...io
 	sv := &Served{ID: broker.NextId(), done: make(chan struct{})}
 	once := &onePipe{ConnServer: srv, served: sv, opened: make(chan struct{})}
 	sv.start(broker, func(s *grpc.Server) { pluginv1.RegisterConnServer(s, once) })
-	time.AfterFunc(acceptTimeout, func() {
+	time.AfterFunc(acceptTimeout, plugin.Guard("plugin pipe accept timeout", func() {
 		select {
 		case <-once.opened:
 			return
@@ -108,7 +108,7 @@ func ServeConn(broker *goplugin.GRPCBroker, srv pluginv1.ConnServer, owned ...io
 		for _, c := range owned {
 			_ = c.Close()
 		}
-	})
+	}))
 	return sv
 }
 

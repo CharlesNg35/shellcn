@@ -96,6 +96,7 @@ func (s *Server) routes() {
 	h("GET /nodes/{node}/{kind}/{vmid}/rrddata", s.guestRRD)
 	h("POST /nodes/{node}/qemu/{vmid}/vncproxy", s.vncProxy)
 	h("GET /nodes/{node}/qemu/{vmid}/vncwebsocket", s.vncWebsocket)
+	s.termRoutes(h)
 }
 
 // nextID is the lowest free VMID from 100, as PVE answers /cluster/nextid.
