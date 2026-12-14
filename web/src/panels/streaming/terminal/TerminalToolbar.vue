@@ -30,7 +30,9 @@ const emit = defineEmits<{
 }>();
 const vTooltip = Tooltip;
 const root = ref<HTMLElement | null>(null);
-const roving = useRovingFocus(root, "button");
+const roving = useRovingFocus(root, "button", {
+  orientation: "horizontal",
+});
 
 // Focus moved by a shortcut comes from script, which browsers do not treat as
 // :focus-visible, so the ring is forced until the control loses focus.

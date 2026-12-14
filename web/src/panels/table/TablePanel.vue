@@ -2400,6 +2400,7 @@ onUnmounted(() => {
         <ActionBar
           v-if="globalActions.length"
           primary
+          label="Table actions"
           :connection-id="connectionId"
           :actions="globalActions"
           :resource="resource"
@@ -2517,6 +2518,7 @@ onUnmounted(() => {
         :records="selection"
         :panel="resource"
         :max-inline="2"
+        label="Selection actions"
         @done="onActionDone"
       />
     </div>
