@@ -15,6 +15,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
@@ -90,9 +91,18 @@ func TestProxyOriginOpensConnectionProxy(t *testing.T) {
 
 	// A proxied app cannot carry the app's CSRF token; the proxy cookie, which
 	// is strict same-site and bound to this connection, authorizes its writes.
-	post := fetch(t, client, http.MethodPost, h.proxy.URL+"/api/connections/c-op/proxy/services/default/app/8080/api/items")
+	post := fetch(t, client, http.MethodPost, h.proxy.URL+"/api/connections/c-op/proxy/services/default/app/8080/api/items?token=secret")
 	if post.Status != http.StatusOK {
 		t.Fatalf("proxied POST: %d %s", post.Status, post.Body)
+	}
+
+	rows, _ := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.proxy"})
+	paths := map[string]bool{}
+	for _, row := range rows {
+		paths[row.Params["path"]] = true
+	}
+	if !paths["/services/default/app/80/en/login"] || !paths["/services/default/app/8080/api/items"] {
+		t.Fatalf("proxy audit paths = %v, want each request's path without its query", paths)
 	}
 }
 

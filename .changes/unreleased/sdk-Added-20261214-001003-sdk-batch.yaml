@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Partial metrics samples.** A `MetricsSampler` returning values with `plugin.PartialSample(cause)` sends them with `"metricsPartial": true` and the cause as `"message"`, at the normal interval; the metrics panel charts the values and shows the message. A partial sample with no values is sent as unavailable.'
+time: 2026-12-14T00:10:03.000000000Z

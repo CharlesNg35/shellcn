@@ -46,13 +46,13 @@ func ComposeLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) er
 	}
 	ctx, cancel := context.WithCancel(rc.Ctx)
 	defer cancel()
-	go func() {
+	plugin.Go("compose logs cancel", func() {
 		select {
 		case <-client.Context().Done():
 			cancel()
 		case <-ctx.Done():
 		}
-	}()
+	})
 
 	f := &composeFollow{
 		rc: rc, ctx: ctx, project: project,
@@ -141,13 +141,13 @@ func (f *composeFollow) once(ids []string) error {
 		}
 		opened++
 		f.wg.Add(1)
-		go func() {
+		plugin.Go("compose container logs", func() {
 			defer f.wg.Done()
 			defer func() { _ = ch.Close() }()
 			stop := context.AfterFunc(f.ctx, func() { _ = ch.Close() })
 			defer stop()
 			_ = logmerge.Copy(f.ctx, f.out, ch, logmerge.Prefix(f.name(id)))
-		}()
+		})
 	}
 	if opened == 0 {
 		return fmt.Errorf("%w: no container logs could be opened", plugin.ErrUnavailable)
@@ -179,7 +179,7 @@ func (f *composeFollow) backlog(ids []string) error {
 		}
 		opened++
 		wg.Add(1)
-		go func() {
+		plugin.Go("compose logs backlog", func() {
 			defer wg.Done()
 			defer func() { _ = ch.Close() }()
 			var own []stampedLine
@@ -200,7 +200,7 @@ func (f *composeFollow) backlog(ids []string) error {
 			mu.Lock()
 			lines = append(lines, own...)
 			mu.Unlock()
-		}()
+		})
 	}
 	wg.Wait()
 	if opened == 0 {
@@ -330,7 +330,7 @@ func (f *composeFollow) attach(id string, st *followState) {
 		f.out.Notice("%s reattached", name)
 	}
 	f.wg.Add(1)
-	go func() {
+	plugin.Go("docker attach", func() {
 		defer f.wg.Done()
 		defer func() { _ = ch.Close() }()
 		stop := context.AfterFunc(f.ctx, func() { _ = ch.Close() })
@@ -359,7 +359,7 @@ func (f *composeFollow) attach(id string, st *followState) {
 		case f.poke <- struct{}{}:
 		default:
 		}
-	}()
+	})
 }
 
 // startedAt is the container's last start time on the daemon's clock, the

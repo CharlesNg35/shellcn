@@ -4,9 +4,11 @@ import {
   actionVerb,
   selectionTitle,
   confirmHeader,
+  confirmConsequence,
   confirmMessage,
   confirmPhrase,
   isCritical,
+  successSummary,
   targetLabel,
   uniqueTargets,
   type ActionTarget,
@@ -78,6 +80,47 @@ describe("action targets", () => {
     expect(
       confirmHeader(restore, [backup], { input: { vmid: "300" }, option: {} }),
     ).toBe("Restore 300");
+  });
+
+  it("adds a confirm note only while its input condition holds", () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore",
+      routeId: "restore",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      confirmText: "Restore this backup archive into ${option.vmid}.",
+      confirmNotes: [
+        {
+          when: { allOf: [{ field: "force", op: "eq", value: true }] },
+          text: "${option.vmid} and its current disks are replaced.",
+        },
+      ],
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [
+              { key: "vmid", label: "VMID", type: "text" },
+              { key: "force", label: "Overwrite", type: "toggle" },
+            ],
+          },
+        ],
+      },
+    };
+    const option = { vmid: "VM 100 (web)" };
+    const off = { input: { vmid: "100" }, option };
+    const on = { input: { vmid: "100", force: true }, option };
+    expect(confirmMessage(restore, [], off)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], off)).toBe("");
+    expect(confirmMessage(restore, [], on)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], on)).toBe(
+      "VM 100 (web) and its current disks are replaced.",
+    );
   });
 
   it("keeps a target readable when its template cannot resolve", () => {
@@ -337,6 +380,119 @@ describe("confirm templates beyond the row", () => {
     expect(isCritical(purge, { all: true })).toBe(true);
     expect(confirmPhrase(purge, [index], { input: { all: true } })).toBe(
       "docs",
+    );
+  });
+});
+
+describe("success summaries", () => {
+  const tunnel = { one: "tunnel", other: "tunnels" };
+  const act = (a: Partial<Action> & Pick<Action, "id" | "label">): Action => ({
+    routeId: a.id,
+    risk: RiskLevel.Write,
+    requiresConfirm: false,
+    ...a,
+  });
+  const row = (name: string): ActionTarget => ({
+    resource: null,
+    record: { name },
+  });
+
+  it("names the created thing from the form", () => {
+    const create = act({
+      id: "t.create",
+      label: "New tunnel",
+      routeId: "t.create",
+      noun: tunnel,
+      target: "${input.name}",
+    });
+    expect(
+      successSummary(create, [{ resource: null, record: null }], {
+        input: { name: "Loopback app" },
+      }),
+    ).toBe('Tunnel "Loopback app" created');
+  });
+
+  it("counts a selection with the noun", () => {
+    const remove = act({
+      id: "t.delete",
+      label: "Delete",
+      routeId: "t.delete",
+      risk: RiskLevel.Destructive,
+      noun: tunnel,
+      target: "${record.name}",
+    });
+    expect(successSummary(remove, [row("a")])).toBe('Tunnel "a" deleted');
+    expect(successSummary(remove, [row("a"), row("b")])).toBe(
+      "2 tunnels deleted",
+    );
+  });
+
+  it("reads the thing from a '<verb> <thing>' label without a noun", () => {
+    const create = act({
+      id: "pg.table.create",
+      label: "Create table",
+      routeId: "pg.table.create",
+    });
+    expect(successSummary(create, [row("x")])).toBe("Table created");
+  });
+
+  it("names the resource a bare verb acted on", () => {
+    const pause = act({
+      id: "docker.container.pause",
+      label: "Pause",
+      routeId: "docker.container.pause",
+    });
+    const web = { kind: "container", name: "web-1", uid: "c1" };
+    expect(successSummary(pause, [{ resource: web, record: null }])).toBe(
+      '"web-1" paused',
+    );
+  });
+
+  it("falls back to '<label> succeeded' for a verb it cannot inflect", () => {
+    const inspect = act({
+      id: "x.inspect",
+      label: "Inspect",
+      routeId: "x.inspect",
+    });
+    expect(successSummary(inspect, [row("x")])).toBe("Inspect succeeded");
+    expect(successSummary(terminate, [session(7, "a")])).toBe(
+      'Session "7 (a)" terminated',
+    );
+  });
+
+  it("never reads an adverb or a second verb as the thing acted on", () => {
+    for (const label of ["Trigger now", "Backup now", "Rename or move"]) {
+      const a = act({ id: label, label, routeId: label });
+      expect(successSummary(a, [row("x")])).toBe(`${label} succeeded`);
+    }
+    const rollBack = act({
+      id: "k8s.rollback",
+      label: "Roll back to this revision",
+      routeId: "k8s.rollback",
+    });
+    expect(successSummary(rollBack, [row("x")])).toBe(
+      "Roll back to this revision succeeded",
+    );
+    const multiWord = act({ id: "r", label: "Roll back", routeId: "r" });
+    expect(
+      successSummary(multiWord, [
+        { resource: { kind: "vm", name: "vm-1", uid: "1" }, record: null },
+      ]),
+    ).toBe('"vm-1" rolled back');
+  });
+
+  it("uses the declared success text, interpolated for one target", () => {
+    const trigger = act({
+      id: "k8s.cronjob.trigger",
+      label: "Trigger now",
+      routeId: "k8s.cronjob.trigger",
+      successText: "Job started from ${record.name}",
+    });
+    expect(successSummary(trigger, [row("nightly")])).toBe(
+      "Job started from nightly",
+    );
+    expect(successSummary(trigger, [row("a"), row("b")])).toBe(
+      "Trigger now (2 items) succeeded",
     );
   });
 });

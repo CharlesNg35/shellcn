@@ -8,7 +8,7 @@ import {
   watchEffect,
   type Component,
 } from "vue";
-import DOMPurify from "dompurify";
+import { sanitizeSvg } from "./svgSanitizer";
 import {
   FALLBACK_ICON,
   cachedLucideIcon,
@@ -105,16 +105,29 @@ watch(onlineReturns(), () => {
   if (!cachedLucideIcon(glyphName.value)) void showGlyph(glyphName.value);
 });
 
-// Sanitize raw inline SVG (svg profile only — no HTML/MathML, scripts and event
-// handlers stripped) before it is ever injected into the DOM.
-const safeSvg = computed(() => {
-  const v =
-    !props.loading && props.icon?.type === "svg" ? props.icon.value : "";
-  if (!v || v.length > MAX_SVG_BYTES) return "";
-  return DOMPurify.sanitize(v, {
-    USE_PROFILES: { svg: true, svgFilters: true },
-  });
-});
+// Raw inline SVG is sanitized before it is ever injected into the DOM; until
+// it is, the fallback glyph holds the box.
+const safeSvg = ref("");
+const svgSource = computed(() =>
+  !props.loading && props.icon?.type === "svg" ? props.icon.value : "",
+);
+watch(
+  svgSource,
+  async (v) => {
+    if (!v || v.length > MAX_SVG_BYTES) {
+      safeSvg.value = "";
+      return;
+    }
+    let clean = "";
+    try {
+      clean = await sanitizeSvg(v);
+    } catch {
+      // The sanitizer chunk failed to load; the fallback glyph stays.
+    }
+    if (svgSource.value === v) safeSvg.value = clean;
+  },
+  { immediate: true },
+);
 
 // Render into a shadow root so a manifest SVG's <style>, classes and ids stay
 // scoped to this one icon instead of leaking across every inline SVG on the page.

@@ -22,12 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm -C site install --frozen-lockfile

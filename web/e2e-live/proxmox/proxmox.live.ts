@@ -125,8 +125,10 @@ test.describe("proxmox (fake PVE API)", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Roll back to snapshot pre-upgrade?");
-    await expect(dialog.locator("label strong")).toHaveText("pre-upgrade");
     const go = dialog.getByRole("button", { name: /Roll back/ });
+    // Choosing it sends the rollback; the gateway holds it and names the
+    // phrase it accepts.
+    await expect(dialog.locator("label strong")).toHaveText("pre-upgrade");
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").fill("pre-upgrad");
     await expect(go).toBeDisabled();
@@ -168,18 +170,45 @@ test.describe("proxmox (fake PVE API)", () => {
 
     const dialog = page.getByRole("dialog");
     const vmid = dialog.getByRole("combobox", { name: "Target VMID" });
+    const suggestions = page.getByRole("listbox");
+    // Escape right after typing, before the suggestions arrive, closes nothing
+    // and leaves the list closed.
+    await vmid.pressSequentially("1");
+    await vmid.press("Escape");
+    await page.waitForTimeout(800);
+    await expect(suggestions).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(page.getByText("Discard this action?")).toHaveCount(0);
+    await vmid.fill("");
+    await vmid.click();
+    await vmid.pressSequentially("10");
+    await expect(suggestions).toContainText("101 (next free VMID)");
+    await vmid.press("Escape");
     await vmid.fill("100");
     await expect(
       page.getByRole("dialog", { name: "Restore VM 100 (web)" }),
     ).toBeVisible();
     await expect(dialog).toContainText(
-      "Restore this backup archive into VM 100 (web). With overwrite on, its disks are replaced.",
+      "Restore this backup archive into VM 100 (web).",
+    );
+    await expect(dialog).not.toContainText("disks are replaced");
+    await expect(dialog).toContainText(
+      "Leave empty to restore each disk to the storage it was backed up from.",
     );
     await dialog.getByText("Overwrite existing guest").click();
+    await expect(
+      dialog.getByText(
+        "VM 100 (web) and its current disks are replaced. This cannot be undone.",
+      ),
+    ).toBeVisible();
+    await expect(dialog).not.toContainText(
+      "into VM 100 (web). VM 100 (web) and its",
+    );
     const prompt = dialog.locator("label strong");
     await expect(prompt).toHaveText("100");
     const go = dialog.getByRole("button", { name: "Restore", exact: true });
     await expect(go).toBeDisabled();
+    await snapDialogAtWidths(page, "restore-awaiting-confirm");
 
     // The prompt follows the VMID as it is typed, before the field blurs.
     await vmid.click();
@@ -189,7 +218,6 @@ test.describe("proxmox (fake PVE API)", () => {
     await expect(vmid).toBeFocused();
     await vmid.press("Backspace");
     await expect(prompt).toHaveText("100");
-    const suggestions = page.getByRole("listbox");
     await expect(suggestions).toContainText("VM 100 (web)");
     await vmid.press("Escape");
     await expect(suggestions).toBeHidden();
@@ -218,8 +246,12 @@ test.describe("proxmox (fake PVE API)", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Reboot or shut down node pve?");
     await expect(dialog).toContainText("Running guests are affected.");
-    await expect(dialog.locator("label strong")).toHaveText("pve");
     const go = dialog.getByRole("button", { name: "Power", exact: true });
+    await dialog.getByRole("combobox").click();
+    await page.getByRole("option", { name: "Reboot" }).click();
+    // Submitting sends the call; the gateway holds it and names the phrase.
+    await go.click();
+    await expect(dialog.locator("label strong")).toHaveText("pve");
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").last().fill("pve2");
     await expect(go).toBeDisabled();

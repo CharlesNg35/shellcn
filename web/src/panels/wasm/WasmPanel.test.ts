@@ -33,7 +33,7 @@ describe("WasmPanel", () => {
         config: {
           entry: "app.wasm",
           scaleMode: "scroll",
-          capabilities: { fullscreen: true, gamepad: true },
+          capabilities: { audio: true, fullscreen: true, gamepad: true },
           assets: [
             {
               path: "app.wasm",
@@ -55,7 +55,7 @@ describe("WasmPanel", () => {
     );
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-fullscreen");
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
-    expect(iframe?.getAttribute("allow")).toBe("fullscreen; gamepad");
+    expect(iframe?.getAttribute("allow")).toBe("autoplay; fullscreen; gamepad");
     expect(iframe?.getAttribute("srcdoc")).toContain("overflow:auto");
     expect(iframe?.getAttribute("srcdoc")).toContain("script-src");
     expect(iframe?.getAttribute("srcdoc")).toContain("blob:");

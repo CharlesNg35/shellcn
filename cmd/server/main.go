@@ -468,7 +468,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	if metricsServer != nil {
 		metricsErr = metricsServer.Shutdown(ctx)
 	}
-	return errors.Join(httpServer.Shutdown(ctx), proxyErr, metricsErr)
+	err = errors.Join(httpServer.Shutdown(ctx), proxyErr, metricsErr)
+	srv.FlushAudit()
+	return err
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {

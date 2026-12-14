@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -696,7 +697,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	}
 	defer func() { _ = ch.Close() }()
 	_, err = io.Copy(client, ch)
-	if err == io.EOF || rc.Ctx.Err() != nil || client.Context().Err() != nil {
+	if errors.Is(err, io.EOF) || rc.Ctx.Err() != nil || client.Context().Err() != nil {
 		return nil
 	}
 	return err
@@ -736,7 +737,7 @@ func WatchEvents(rc *plugin.RequestContext, client plugin.ClientStream) error {
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -779,11 +780,12 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 		return &logsChannel{Reader: logs, close: logs.Close}, nil
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker logs", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
 		_, err := stdcopy.StdCopy(pw, pw, logs)
 		_ = logs.Close()
 		_ = pw.CloseWithError(err)
-	}()
+	})
 	return &logsChannel{Reader: pr, close: pr.Close}, nil
 }
 
@@ -1320,11 +1322,11 @@ func DockerErr(err error) error {
 	}
 	switch {
 	case cerrdefs.IsNotFound(err):
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotFound, err)
 	case cerrdefs.IsInvalidArgument(err):
-		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	case cerrdefs.IsConflict(err):
-		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
+		return fmt.Errorf("%w: %w", plugin.ErrConflict, err)
 	case cerrdefs.IsUnavailable(err):
 		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	default:
@@ -1401,7 +1403,7 @@ func shellFields(field string, value string) ([]string, error) {
 	}
 	parts, err := shellquote.Split(value)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid %s: %v", plugin.ErrInvalidInput, field, err)
+		return nil, fmt.Errorf("%w: invalid %s: %w", plugin.ErrInvalidInput, field, err)
 	}
 	return parts, nil
 }

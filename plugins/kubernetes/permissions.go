@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	authzv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -19,13 +20,13 @@ func (s *Session) accessReview(ctx context.Context, k kind, namespace, name stri
 	var wg sync.WaitGroup
 	for _, verb := range permissionVerbs {
 		wg.Add(1)
-		go func(verb string) {
+		plugin.Go("kubernetes access review", func() {
 			defer wg.Done()
 			allowed := s.canI(ctx, k, namespace, name, verb)
 			mu.Lock()
 			can[verb] = allowed
 			mu.Unlock()
-		}(verb)
+		})
 	}
 	wg.Wait()
 	return can

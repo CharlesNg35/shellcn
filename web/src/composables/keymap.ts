@@ -15,6 +15,8 @@ export const KeyCommand = {
   ToggleSidebar: "toggleSidebar",
   Location: "location",
   ToggleTree: "toggleTree",
+  MoveTab: "moveTab",
+  NextPane: "nextPane",
 } as const;
 export type KeyCommand = (typeof KeyCommand)[keyof typeof KeyCommand];
 
@@ -49,6 +51,8 @@ export function shortcutKeys(mac = isMac) {
     prevTab: mac ? [`${tab} [`] : [`${tab} [`, "Ctrl Shift Tab"],
     nthTab: `${tab} 1…8`,
     lastTab: `${tab} 9`,
+    moveTab: `${tab} .`,
+    nextPane: `${tab} ,`,
   };
 }
 
@@ -83,6 +87,16 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
     },
     { keys: [k.lastTab], label: "Go to the last tab", section: "Tabs" },
     {
+      keys: [k.moveTab],
+      label: "Move the tab to the other pane",
+      section: "Tabs",
+    },
+    {
+      keys: [k.nextPane],
+      label: "Focus the other pane",
+      section: "Tabs",
+    },
+    {
       keys: ["↑", "↓", "Enter"],
       label: "Move and run in the palette",
       section: "Command palette",
@@ -92,7 +106,39 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
       label: "Close the palette or a dialog",
       section: "Command palette",
     },
+    ...tableShortcutHelp(mac),
     ...terminalShortcutHelp(mac),
+  ];
+}
+
+function tableShortcutHelp(mac: boolean): ShortcutHelp[] {
+  const mod = mac ? "⌘" : "Ctrl";
+  const section = "Tables";
+  return [
+    {
+      keys: ["↑ ↓ ← →", "Home", "End"],
+      label: "Move between cells, or between column headers",
+      section,
+    },
+    { keys: ["Shift ↑ ↓ ← →"], label: "Extend the cell range", section },
+    { keys: [`${mod} C`], label: "Copy the cell or range", section },
+    {
+      keys: ["Enter", "F2"],
+      label: "Edit or open a cell; reach a column header's controls",
+      section,
+    },
+    { keys: ["Esc"], label: "Leave a header's controls", section },
+    {
+      keys: ["Space"],
+      label: "Select the row; sort from a column header",
+      section,
+    },
+    {
+      keys: ["Shift F10"],
+      label: "Open the row menu, or a column header's menu",
+      section,
+    },
+    { keys: ["Alt ↓"], label: "Open a column header's menu", section },
   ];
 }
 
@@ -122,6 +168,8 @@ function tabKey(e: KeyboardEvent, mac: boolean): KeyMatch | null {
   }
   if (e.code === "KeyW") return { command: KeyCommand.CloseTab };
   if (e.code === "Backslash") return { command: KeyCommand.ToggleTree };
+  if (e.code === "Period") return { command: KeyCommand.MoveTab };
+  if (e.code === "Comma") return { command: KeyCommand.NextPane };
   if (e.code === "BracketRight") return { command: KeyCommand.NextTab };
   if (e.code === "BracketLeft") return { command: KeyCommand.PrevTab };
   const digit = /^Digit([1-9])$/.exec(e.code);

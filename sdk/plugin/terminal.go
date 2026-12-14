@@ -116,16 +116,14 @@ func (b *TerminalBridge) CopyInput(w io.Writer) error {
 	queue := newInputQueue(MaxTerminalInputBacklog, b.gate.release)
 	stop := context.AfterFunc(b.client.Context(), queue.close)
 	defer stop()
-	written := make(chan error, 1)
-	go func() { written <- queue.drainTo(w) }()
+	written := GoErr("terminal input", func() error { return queue.drainTo(w) })
 	sizes := newLatestSize()
 	if b.resize != nil {
-		go sizes.run(b.resize)
+		Go("terminal resize", func() { sizes.run(b.resize) })
 	} else {
 		close(sizes.stopped)
 	}
-	read := make(chan error, 1)
-	go func() { read <- b.readFrames(queue, sizes) }()
+	read := GoErr("terminal frames", func() error { return b.readFrames(queue, sizes) })
 
 	select {
 	case err := <-written:
@@ -406,13 +404,11 @@ const TerminalDrainGrace = 2 * time.Second
 // client disconnect returns nil.
 func ServeTerminal(client ClientStream, ch Channel) error {
 	bridge := NewTerminalBridge(client, channelResizer(ch))
-	output := make(chan error, 1)
-	input := make(chan error, 1)
-	go func() {
+	output := GoErr("terminal output", func() error {
 		_, err := io.Copy(bridge.Output(), ch)
-		output <- err
-	}()
-	go func() { input <- bridge.CopyInput(ch) }()
+		return err
+	})
+	input := GoErr("terminal input copy", func() error { return bridge.CopyInput(ch) })
 	ctx := client.Context()
 	select {
 	case <-ctx.Done():

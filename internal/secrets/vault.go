@@ -44,7 +44,7 @@ func NewVault(masterKey []byte) (*Vault, error) {
 func newGCM(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrMasterKey, err)
+		return nil, fmt.Errorf("%w: %w", ErrMasterKey, err)
 	}
 	return cipher.NewGCM(block)
 }
@@ -107,7 +107,7 @@ func (v *Vault) Decrypt(_ context.Context, blob []byte) ([]byte, error) {
 
 	dek, err := v.kek.Open(nil, kekNonce, wrappedDEK, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: unwrap data key: %v", ErrCiphertext, err)
+		return nil, fmt.Errorf("%w: unwrap data key: %w", ErrCiphertext, err)
 	}
 	dekAEAD, err := newGCM(dek)
 	if err != nil {
@@ -124,7 +124,7 @@ func (v *Vault) Decrypt(_ context.Context, blob []byte) ([]byte, error) {
 
 	plaintext, err := dekAEAD.Open(nil, dekNonce, ciphertext, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCiphertext, err)
+		return nil, fmt.Errorf("%w: %w", ErrCiphertext, err)
 	}
 	return plaintext, nil
 }

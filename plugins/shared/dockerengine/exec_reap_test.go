@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -144,6 +146,50 @@ func startMarked(t *testing.T, marker string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// hangupsReachChildren undoes an inherited SIGHUP ignore (a test run under
+// nohup, say): ignored dispositions survive exec, so the children would shrug
+// the hangup off. Children of a Go process start with the default action for
+// every signal it handles.
+func hangupsReachChildren(t *testing.T) {
+	t.Helper()
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(c) })
+}
+
+func ignoresHangup(t *testing.T, pid int) bool {
+	t.Helper()
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		if mask, ok := strings.CutPrefix(line, "SigIgn:"); ok {
+			bits, err := strconv.ParseUint(strings.TrimSpace(mask), 16, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return bits&(1<<(syscall.SIGHUP-1)) != 0
+		}
+	}
+	t.Fatalf("pid %d has no SigIgn line", pid)
+	return false
+}
+
+// Start returns before the kernel publishes the new image's environment, so
+// the reaper could miss a marker that is not in /proc yet.
+func waitForCmdline(t *testing.T, cmd *exec.Cmd, args ...string) {
+	t.Helper()
+	want := strings.Join(args, "\x00") + "\x00"
+	path := "/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline"
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if b, _ := os.ReadFile(path); string(b) == want {
+			return
+		}
+	}
+	t.Fatalf("pid %d never ran %q", cmd.Process.Pid, args)
+}
+
 func exitedBy(cmd *exec.Cmd, within time.Duration) (syscall.Signal, bool) {
 	done := make(chan *os.ProcessState, 1)
 	go func() { st, _ := cmd.Process.Wait(); done <- st }()
@@ -180,13 +226,19 @@ func TestReapScriptHangsUpMarkedProcessesAndSparesHangupIgnorers(t *testing.T) {
 	if _, err := os.Stat("/proc/self/environ"); err != nil {
 		t.Skip("needs /proc")
 	}
+	hangupsReachChildren(t)
 	for name, path := range map[string]string{"with grep": os.Getenv("PATH"), "builtins only": "/nonexistent"} {
 		t.Run(name, func(t *testing.T) {
 			marker := newExecMarker()
 			shell := startMarked(t, marker, "sleep", "30")
 			nohup := startMarked(t, marker, "sh", "-c", `trap "" HUP; exec sleep 30`)
 			other := startMarked(t, "", "sleep", "30")
-			time.Sleep(100 * time.Millisecond)
+			for _, cmd := range []*exec.Cmd{shell, nohup, other} {
+				waitForCmdline(t, cmd, "sleep", "30")
+			}
+			if ignoresHangup(t, shell.Process.Pid) {
+				t.Fatal("the marked process inherited an ignored SIGHUP, so no hangup can end it")
+			}
 			if code := runScript(t, path, "hup", marker, true); code != 0 {
 				t.Fatalf("hup pass exit %d", code)
 			}

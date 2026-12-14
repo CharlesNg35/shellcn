@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // PipeAcceptTimeout bounds how long a brokered conn waits for its peer to open
@@ -39,7 +40,11 @@ func Serve(broker *goplugin.GRPCBroker, register func(*grpc.Server)) *Served {
 }
 
 func (sv *Served) start(broker *goplugin.GRPCBroker, register func(*grpc.Server)) {
-	go broker.AcceptAndServe(sv.ID, func(opts []grpc.ServerOption) *grpc.Server {
+	plugin.Go("plugin broker serve", func() { broker.AcceptAndServe(sv.ID, sv.serverFor(register)) })
+}
+
+func (sv *Served) serverFor(register func(*grpc.Server)) func([]grpc.ServerOption) *grpc.Server {
+	return func(opts []grpc.ServerOption) *grpc.Server {
 		s := grpc.NewServer(opts...)
 		register(s)
 		sv.mu.Lock()
@@ -47,10 +52,10 @@ func (sv *Served) start(broker *goplugin.GRPCBroker, register func(*grpc.Server)
 		stopped := sv.stopped
 		sv.mu.Unlock()
 		if stopped {
-			go s.Stop()
+			plugin.Go("plugin server stop", s.Stop)
 		}
 		return s
-	})
+	}
 }
 
 // Stop stops the server and every RPC it is serving.
@@ -116,6 +121,6 @@ type onePipe struct {
 
 func (p *onePipe) Pipe(stream pluginv1.Conn_PipeServer) error {
 	p.once.Do(func() { close(p.opened) })
-	defer func() { go p.served.finish() }()
+	defer plugin.Go("plugin server finish", p.served.finish)
 	return p.ConnServer.Pipe(stream)
 }

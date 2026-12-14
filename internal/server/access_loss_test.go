@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -33,6 +34,11 @@ func openSink(t *testing.T, h *harness, user, connID string) *liveSink {
 	if err != nil {
 		t.Fatalf("open as %s: %v", user, err)
 	}
+	return watchSink(t, c)
+}
+
+func watchSink(t *testing.T, c *websocket.Conn) *liveSink {
+	t.Helper()
 	t.Cleanup(func() { _ = c.CloseNow() })
 	s := &liveSink{closed: make(chan websocket.StatusCode, 1)}
 	go func() {
@@ -183,6 +189,17 @@ func TestAStreamRechecksItsAccessPeriodically(t *testing.T) {
 	}
 	expectAccessEnded(t, c, "a stream whose grant was removed elsewhere")
 	expectStillOpen(t, owner, "the owner's stream")
+	// No trigger saw the change, so the stream's own check is what closes the
+	// session: the same path covers a session acquired after a revoke's scan.
+	if !waitUntil(t, 3*time.Second, func() bool {
+		_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"})
+		return !ok
+	}) {
+		t.Fatal("the grantee's upstream session outlived a grant removed elsewhere")
+	}
+	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); !ok {
+		t.Fatal("the owner's upstream session was closed")
+	}
 }
 
 // A password change is how a user evicts someone holding a copy of their
@@ -288,4 +305,216 @@ func TestATriggeredCheckFailsClosedWhenTheStoreCannotAnswer(t *testing.T) {
 		t.Fatalf("revoke: %d %s", r.Status, r.Body)
 	}
 	expectAccessEnded(t, c, "a revoked grantee's stream while the store fails")
+}
+
+// hangingUsers never answers lookups of one user while hung, and ignores the
+// caller's context, as a stuck connection to the database would.
+type hangingUsers struct {
+	store.UserStore
+	id      string
+	hung    atomic.Bool
+	release chan struct{}
+}
+
+func (h *hangingUsers) GetByID(ctx context.Context, id string) (models.User, error) {
+	if h.hung.Load() && id == h.id {
+		<-h.release
+	}
+	return h.UserStore.GetByID(ctx, id)
+}
+
+func hangingHarness(t *testing.T, hungUser string, every time.Duration) (*harness, *hangingUsers) {
+	t.Helper()
+	var users *hangingUsers
+	h := newHarness(t, func(d *server.Deps) {
+		d.LiveRecheckInterval = every
+		d.LiveRecheckTimeout = 90 * time.Millisecond
+		users = &hangingUsers{UserStore: d.Store.Users, id: hungUser, release: make(chan struct{})}
+		d.Store.Users = users
+	})
+	t.Cleanup(func() { close(users.release) })
+	return h, users
+}
+
+func TestAHangingStoreReadDoesNotStallOtherUsersRevocations(t *testing.T) {
+	h, users := hangingHarness(t, "op", 40*time.Millisecond)
+	id := grantView(t, h, "c-op", "viewer")
+	hung := openSink(t, h, "op", "c-op")
+	revoked := openSink(t, h, "viewer", "c-op")
+	expectStillOpen(t, revoked, "the grantee's stream before the revoke")
+	users.hung.Store(true)
+	// Revoked straight in the store: only the periodic sweep can see it.
+	if err := h.store.Grants.Delete(context.Background(), id); err != nil {
+		t.Fatalf("delete grant: %v", err)
+	}
+	expectAccessEnded(t, revoked, "a revoked grantee's stream while another user's read hangs")
+	expectAccessEnded(t, hung, "a stream whose access could not be read for five sweeps")
+}
+
+func TestATriggeredCheckEndsWhenTheStoreHangs(t *testing.T) {
+	h, users := hangingHarness(t, "viewer", time.Hour)
+	id := grantView(t, h, "c-op", "viewer")
+	c := openSink(t, h, "viewer", "c-op")
+	expectStillOpen(t, c, "the grantee's stream before the revoke")
+	users.hung.Store(true)
+	if r := h.do(t, http.MethodDelete, "/api/connections/c-op/grants/"+id, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, c, "a revoked grantee's stream while its user's read hangs")
+}
+
+func TestRevokingASharedCredentialEndsTheConnectionsThatSignInWithIt(t *testing.T) {
+	h := newHarness(t)
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	credGrantID := createConnID(t, r)
+	newConn := func(owner, config string) string {
+		r := h.do(t, http.MethodPost, "/api/connections", owner, strings.NewReader(`{"name":"`+owner+`-conn","protocol":"tester","config":{"host":"h"`+config+`}}`))
+		if r.Status != http.StatusCreated {
+			t.Fatalf("create connection: %d %s", r.Status, r.Body)
+		}
+		return createConnID(t, r)
+	}
+	borrowed := newConn("op2", `,"credential_id":"`+credID+`"`)
+	unrelated := newConn("op2", "")
+	ownersOwn := newConn("op", `,"credential_id":"`+credID+`"`)
+	grantView(t, h, ownersOwn, "viewer")
+	if r := h.do(t, http.MethodPost, "/api/connections/"+borrowed+"/grants", "op2", strings.NewReader(`{"subjectId":"viewer","access":"view"}`)); r.Status != http.StatusCreated {
+		t.Fatalf("grant borrowed: %d %s", r.Status, r.Body)
+	}
+
+	holder := openSink(t, h, "op2", borrowed)
+	sharedWith := openSink(t, h, "viewer", borrowed)
+	elsewhere := openSink(t, h, "op2", unrelated)
+	owner := openSink(t, h, "op", ownersOwn)
+	expectStillOpen(t, holder, "the holder's stream before the revoke")
+
+	if r := h.do(t, http.MethodDelete, "/api/credentials/"+credID+"/grants/"+credGrantID, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke credential: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, holder, "the stream of a connection whose credential was unshared")
+	expectAccessEnded(t, sharedWith, "a grantee's stream on that connection")
+	expectStillOpen(t, elsewhere, "the holder's stream on a connection without the credential")
+	expectStillOpen(t, owner, "the credential owner's own connection")
+	if !waitUntil(t, 3*time.Second, func() bool {
+		_, ok := h.pluginSessions.Status(session.Key{ConnectionID: borrowed, ActorScope: "op2"})
+		return !ok
+	}) {
+		t.Fatal("the upstream session signed in with the unshared credential stayed open")
+	}
+	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: unrelated, ActorScope: "op2"}); !ok {
+		t.Fatal("an unrelated upstream session was closed")
+	}
+	waitUntil(t, 3*time.Second, func() bool { return deniedRows(t, h, "op2", "tester.sink") == 1 })
+	if n := deniedRows(t, h, "op2", "tester.sink"); n != 1 {
+		t.Fatalf("denied audit rows for the holder's ended stream = %d, want 1", n)
+	}
+}
+
+// The revoke's own scan finds only streams already open; one whose dial was in
+// flight registers after it and must still end at its first check.
+func TestACredentialUnsharedMidDialEndsTheStreamItOpened(t *testing.T) {
+	h := newHarness(t)
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	connID := createConnID(t, r)
+
+	held := heldDial{entered: make(chan struct{}), release: make(chan struct{})}
+	heldDials.Store(connID, held)
+	t.Cleanup(func() { heldDials.Delete(connID) })
+	tok := h.mintTicket(t, "op2", connID, "tester.sink", nil)
+	type dialed struct {
+		c   *websocket.Conn
+		err error
+	}
+	done := make(chan dialed, 1)
+	go func() {
+		c, err := h.dialWS(t, "op2", "/api/connections/"+connID+"/x/tester.sink?ticket="+tok)
+		done <- dialed{c, err}
+	}()
+
+	// The connector has resolved the credential; the plugin is still dialing.
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the dial never reached the plugin")
+	}
+	if r := h.do(t, http.MethodDelete, "/api/credentials/"+credID+"/grants/"+shareID, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke credential: %d %s", r.Status, r.Body)
+	}
+	// Let the revoke's scan run to its end while the dial is still held.
+	time.Sleep(200 * time.Millisecond)
+	close(held.release)
+	d := <-done
+	if d.err != nil {
+		t.Fatalf("dial: %v", d.err)
+	}
+	expectAccessEnded(t, watchSink(t, d.c), "a stream whose dial was in flight when its credential was unshared")
+}
+
+// A credential unshared on another instance, or straight in the store, fires
+// no trigger here; the periodic check still ends the streams that use it.
+func TestTheSweepEndsStreamsWhoseCredentialWasUnsharedElsewhere(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.LiveRecheckInterval = 50 * time.Millisecond })
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	c := openSink(t, h, "op2", createConnID(t, r))
+	expectStillOpen(t, c, "the holder's stream while the credential is shared")
+	if err := h.store.CredentialGrants.Delete(context.Background(), shareID); err != nil {
+		t.Fatalf("delete credential grant: %v", err)
+	}
+	expectAccessEnded(t, c, "a stream whose credential was unshared elsewhere")
+}
+
+// A plugin session signed in with a borrowed credential serves every route
+// without signing in again, so with no stream open the sweep still has to end
+// it once the credential is unshared elsewhere.
+func TestTheSweepClosesASessionWhoseCredentialWasUnsharedElsewhere(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.LiveRecheckInterval = 50 * time.Millisecond })
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	connID := createConnID(t, r)
+	if r := h.do(t, http.MethodGet, "/api/connections/"+connID+"/x/tester.list", "op2", nil); r.Status != http.StatusOK {
+		t.Fatalf("route before the revoke: %d %s", r.Status, r.Body)
+	}
+	key := session.Key{ConnectionID: connID, ActorScope: "op2"}
+	if !slices.Contains(h.pluginSessions.Keys(), key) {
+		t.Fatal("the route opened no plugin session")
+	}
+	if err := h.store.CredentialGrants.Delete(context.Background(), shareID); err != nil {
+		t.Fatalf("delete credential grant: %v", err)
+	}
+	if !waitUntil(t, 3*time.Second, func() bool { return !slices.Contains(h.pluginSessions.Keys(), key) }) {
+		t.Fatal("a session signed in with an unshared credential is still open")
+	}
+	if r := h.do(t, http.MethodGet, "/api/connections/"+connID+"/x/tester.list", "op2", nil); r.Status == http.StatusOK {
+		t.Fatalf("a route after the revoke: %d, want it refused", r.Status)
+	}
 }

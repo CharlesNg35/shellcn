@@ -27,6 +27,7 @@ import (
 // per-connection client; the plugin struct stays stateless. Heavy machinery
 // (informers) is opened lazily and guarded by mu.
 type Session struct {
+	plugin.NoChannels
 	rest      *rest.Config
 	clientset kubeclient.Interface
 	dyn       dynamic.Interface
@@ -77,20 +78,20 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 
 	clientset, err := kubeclient.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: kubernetes client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: kubernetes client: %w", plugin.ErrUnavailable, err)
 	}
 	dyn, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dynamic client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dynamic client: %w", plugin.ErrUnavailable, err)
 	}
 	discoClient, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: discovery client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: discovery client: %w", plugin.ErrUnavailable, err)
 	}
 	cached := memory.NewMemCacheClient(discoClient)
 	metricsClient, err := metricsclient.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: metrics client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: metrics client: %w", plugin.ErrUnavailable, err)
 	}
 
 	s := &Session{
@@ -151,12 +152,6 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return fmt.Errorf("%w: kubernetes: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
-}
-
-// OpenChannel is implemented in step 3 (pod logs/exec/port-forward); core
-// resources stream via informer-backed watch routes, not channels.
-func (s *Session) OpenChannel(_ context.Context, _ plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 // Close stops lazily-started machinery (watches, the upgrade bridge).

@@ -46,7 +46,7 @@ func routes() []plugin.Route {
 		{ID: "ldap.entry.add", Method: plugin.MethodPost, Path: "/entries", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.add", Input: entryAddSchema(), Handle: addEntry},
 		{ID: "ldap.entry.rename", Method: plugin.MethodPost, Path: "/entries/rename", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.rename", Input: entryRenameSchema(), Handle: renameEntry},
 		{ID: "ldap.entry.delete", Method: plugin.MethodDelete, Path: "/entries", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.delete", Handle: deleteEntry},
-		{ID: "ldap.entry.delete_subtree", Method: plugin.MethodDelete, Path: "/entries/subtree", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.entry.delete_subtree", Handle: deleteSubtree},
+		{ID: "ldap.entry.delete_subtree", Method: plugin.MethodDelete, Path: "/entries/subtree", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("dn"), AuditEvent: "ldap.entry.delete_subtree", Handle: deleteSubtree},
 
 		{ID: "ldap.entry.objectclass.add", Method: plugin.MethodPost, Path: "/entries/object-classes", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.objectclass.add", Input: objectClassAddSchema(), Handle: addObjectClass},
 		{ID: "ldap.schema.classes", Method: plugin.MethodGet, Path: "/schema/object-classes", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.schema.classes", Handle: schemaClasses},
@@ -60,7 +60,7 @@ func routes() []plugin.Route {
 
 		{ID: "ldap.ldif.export", Method: plugin.MethodGet, Path: "/ldif/export", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.export", Handle: ldifExportURL},
 		{ID: "ldap.ldif.download", Method: plugin.MethodGet, Path: "/ldif/download", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.download", Handle: ldifDownload},
-		{ID: "ldap.ldif.import", Method: plugin.MethodPost, Path: "/ldif/import", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.ldif.import", Input: ldifImportSchema(), Handle: ldifImport},
+		{ID: "ldap.ldif.import", Method: plugin.MethodPost, Path: "/ldif/import", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmConnection, AuditEvent: "ldap.ldif.import", Input: ldifImportSchema(), Handle: ldifImport},
 
 		{ID: "ldap.server.info", Method: plugin.MethodGet, Path: "/server", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.server.info", Handle: serverInfo},
 	}

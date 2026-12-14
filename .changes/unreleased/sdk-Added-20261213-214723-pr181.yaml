@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**New:** `Route.ConfirmationFor(ConfirmRequest)` and `Route.RequestConfirmation(rc, connection)` return the `Confirmation` a request needs (`Expected`, `Count`, `Targets`) and `Confirmation.Matches(typed)`; `plugin.PathParams(path)` lists a route path''s parameters. `confirmed` joins the reserved audit keys.'
+time: 2026-12-13T21:47:23.000000000Z

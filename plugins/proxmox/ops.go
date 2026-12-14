@@ -19,7 +19,7 @@ type taskResult struct {
 }
 
 var (
-	vmidRe  = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
+	vmidRe  = regexp.MustCompile(`^[1-9][0-9]{2,8}$`)
 	diskRe  = regexp.MustCompile(`^[a-z]+[0-9]+$`)
 	sizeRe  = regexp.MustCompile(`^\+?[1-9][0-9]*[KMGT]?$`)
 	nodeRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
@@ -88,7 +88,7 @@ func (s *Session) delUPID(ctx context.Context, path string) (string, error) {
 // guest-name field to the kind's parameter (qemu: name, lxc: hostname).
 func cloneBody(kind, newID, name, target, storage string, full bool) (map[string]any, error) {
 	if !validVMID(newID) {
-		return nil, fmt.Errorf("%w: target VMID must be a positive integer", plugin.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: target VMID must be from 100 to 999999999", plugin.ErrInvalidInput)
 	}
 	body := map[string]any{"newid": newID}
 	if name = strings.TrimSpace(name); name != "" {
@@ -171,7 +171,7 @@ func guestDestroy(kind string) plugin.Handler {
 // lxc restores by passing the backup volume as `ostemplate` with `restore=1`.
 func restoreBody(kind, vmid, archive, storage string, force bool) (map[string]any, error) {
 	if !validVMID(vmid) {
-		return nil, fmt.Errorf("%w: target VMID must be a positive integer", plugin.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: target VMID must be from 100 to 999999999", plugin.ErrInvalidInput)
 	}
 	if strings.TrimSpace(archive) == "" {
 		return nil, fmt.Errorf("%w: backup archive is required", plugin.ErrInvalidInput)
@@ -351,14 +351,16 @@ func cloneSchema(kind string) *plugin.Schema {
 func restoreSchema(kind string) *plugin.Schema {
 	storageContent := "images"
 	archiveHelp := "Backup volume id, e.g. local:backup/vzdump-qemu-100-....vma.zst"
+	storageHelp := "Leave empty to restore each disk to the storage it was backed up from."
 	if kind == "lxc" {
 		storageContent = "rootdir"
 		archiveHelp = "Backup volume id, e.g. local:backup/vzdump-lxc-100-....tar.zst"
+		storageHelp = "Leave empty to restore to the storage named local."
 	}
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Restore", Fields: []plugin.Field{
 		{Key: "vmid", Label: "Target VMID", Type: plugin.FieldAutocomplete, Required: true, Help: "A free VMID for a new guest, or an existing one on this node with overwrite on.", OptionsSource: &plugin.DataSource{RouteID: "proxmox." + kind + ".options", Params: map[string]string{"node": "${resource.namespace}"}}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[1-9][0-9]{2,8}$`, Message: "a VMID from 100 to 999999999"}}},
 		{Key: "archive", Label: "Backup archive", Type: plugin.FieldText, Required: true, Default: "${resource.uid}", Help: archiveHelp},
-		{Key: "storage", Label: "Target storage", Type: plugin.FieldSelect, OptionsSource: &plugin.DataSource{RouteID: "proxmox.node.guest_storage.options", Params: map[string]string{"node": "${resource.namespace}", "content": storageContent}}},
+		{Key: "storage", Label: "Target storage", Type: plugin.FieldSelect, OptionsSource: &plugin.DataSource{RouteID: "proxmox.node.guest_storage.options", Params: map[string]string{"node": "${resource.namespace}", "content": storageContent}}, Help: storageHelp},
 		{Key: "force", Label: "Overwrite existing guest", Type: plugin.FieldToggle, Help: "Replace the guest with this VMID and its disks."},
 	}}}}
 }

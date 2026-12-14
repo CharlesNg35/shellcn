@@ -125,15 +125,21 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
     dialog.getByText(/^\d+ volumes?, .+ will be freed$/),
   ).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
-  const phrase = dialog.getByRole("textbox");
-  const count = (await dialog.locator("label strong").textContent())?.trim();
-  await phrase.fill(count ?? "");
   await snapCurrent(page, "volume-prune-preview");
   // Created while the user reviews the list: the confirm never covers it.
   docker("exec", engine, "docker", "volume", "create", "live-late");
-  await dialog
-    .getByRole("button", { name: new RegExp(`^Delete ${count} volumes?$`) })
-    .click();
+  const deleteListed = dialog.getByRole("button", {
+    name: /^Delete \d+ volumes?$/,
+  });
+  await deleteListed.click();
+  // The gateway holds the prune and names the phrase: the number listed.
+  const phrase = dialog.getByRole("textbox");
+  await expect(phrase).toBeFocused();
+  const count = (await dialog.locator("label strong").textContent())?.trim();
+  await expect(deleteListed).toBeDisabled();
+  await phrase.fill(count ?? "");
+  await snapCurrent(page, "volume-prune-typed");
+  await deleteListed.click();
   await expect
     .poll(() => docker("exec", engine, "docker", "volume", "ls", "-q"), {
       timeout: 30_000,
@@ -178,6 +184,7 @@ test("docker depth: a prune over more than one confirm deletes exactly the 1000 
   await expect(dialog.getByText(/^\d+ volumes match\./)).toBeVisible({
     timeout: 30_000,
   });
+  await dialog.getByRole("button", { name: "Delete 1000 volumes" }).click();
   await dialog.getByRole("textbox").fill("1000");
   await dialog.getByRole("button", { name: "Delete 1000 volumes" }).click();
   await expect.poll(all, { timeout: 120_000 }).toBe(before - 1000);

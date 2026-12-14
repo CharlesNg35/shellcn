@@ -27,7 +27,7 @@ const (
 
 // Invoker runs a route as the user through the secure pipeline.
 type Invoker interface {
-	InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte) (any, error)
+	InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte, confirmation string) (any, error)
 }
 
 // StreamInvoker observes a read-only stream route through the secure backend.
@@ -44,18 +44,26 @@ type ConfirmRequest struct {
 	Risk        plugin.RiskLevel
 	Destructive bool
 	// Critical routes have a wide blast radius; they are confirmed even when
-	// the user enabled auto-approve, by typing Target (the route's last path
-	// parameter, e.g. the table name) when there is one.
+	// the user enabled auto-approve, by typing Target: the number of targets
+	// for a call that names several in one list, else the route's last path
+	// parameter (e.g. the table name) when there is one.
 	Critical bool
 	Target   string
 	Params   map[string]string
 	Body     map[string]any
 }
 
-// Confirmer asks the user to approve a mutation before it runs. It returns true
-// to proceed, false to decline. Reads never reach a confirmer.
+// Approval is the user's answer to a ConfirmRequest. Typed is what the user
+// typed to approve a critical call; it must match the call's phrase.
+type Approval struct {
+	Approved bool
+	Typed    string
+}
+
+// Confirmer asks the user to approve a mutation before it runs. Reads never
+// reach a confirmer.
 type Confirmer interface {
-	Confirm(ctx context.Context, req ConfirmRequest) (bool, error)
+	Confirm(ctx context.Context, req ConfirmRequest) (Approval, error)
 }
 
 // RouteSource enumerates a protocol's routes.
@@ -68,7 +76,6 @@ type binding struct {
 	routeID          string
 	risk             plugin.RiskLevel
 	route            plugin.Route
-	targetParam      string
 	params           map[string]bool
 	bodyDefaults     map[string]any
 	structuredFields map[string]string
@@ -84,6 +91,7 @@ type ToolSet struct {
 	invoker     Invoker
 	user        models.User
 	connID      string
+	connName    string
 	confirmer   Confirmer
 	autoApprove bool
 }
@@ -94,7 +102,15 @@ func (ts *ToolSet) WithConfirmer(c Confirmer) *ToolSet {
 	return ts
 }
 
+// WithConnectionName names the connection, the phrase a call on the whole
+// connection is confirmed with.
+func (ts *ToolSet) WithConnectionName(name string) *ToolSet {
+	ts.connName = name
+	return ts
+}
+
 // WithAutoApprove runs allowed mutation tools without a user confirmation round-trip.
+
 func (ts *ToolSet) WithAutoApprove() *ToolSet {
 	ts.autoApprove = true
 	return ts
@@ -112,7 +128,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 	streams := textObservableStreams(manifest)
 	_, canObserveStreams := invoker.(StreamInvoker)
 	for _, r := range plg.Routes() {
-		if r.RevealsSecret {
+		if r.RevealsSecret || len(r.ShowOnce) > 0 {
 			continue
 		}
 		if r.IsStream() {
@@ -123,7 +139,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 			if _, dup := ts.byName[name]; dup {
 				continue
 			}
-			params := templateParamNames(r.Path)
+			params := plugin.PathParams(r.Path)
 			routeParams := mergeRouteParams(params, contracts.params[r.ID])
 			schema := toStreamJSONSchema(r, params, routeParams, contracts.inputs[r.ID])
 			paramsSet := routeParamSet(routeParams)
@@ -150,7 +166,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 		if _, dup := ts.byName[name]; dup {
 			continue
 		}
-		params := templateParamNames(r.Path)
+		params := plugin.PathParams(r.Path)
 		routeParams := mergeRouteParams(params, contracts.params[r.ID])
 		schema := toJSONSchema(r, params, routeParams, contracts.inputs[r.ID])
 		paramsSet := routeParamSet(routeParams)
@@ -158,7 +174,6 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 			routeID:          r.ID,
 			risk:             r.Risk,
 			route:            r,
-			targetParam:      lastParam(params),
 			params:           paramsSet,
 			bodyDefaults:     contracts.bodyDefaults[r.ID],
 			structuredFields: structuredFields(schema, paramsSet),
@@ -217,27 +232,41 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		}
 		return clean(result), nil
 	}
-	critical := b.route.IsCritical(body)
+	need, err := b.route.ConfirmationFor(plugin.ConfirmRequest{Params: params, Input: body, Connection: ts.connName})
+	if err != nil {
+		return nil, fmt.Errorf("tool %q: %w", call.Name, err)
+	}
+	critical := need.Required
+	// The gateway runs a critical call only with the phrase it derives from
+	// the call itself; it is sent here, after the user approved, and nothing
+	// the model sends can stand in for it.
+	confirmation := ""
 	if critical || (requiresConfirmation(b.risk) && !ts.autoApprove) {
 		if ts.confirmer == nil {
 			return nil, fmt.Errorf("tool %q requires user confirmation", call.Name)
 		}
-		ok, err := ts.confirmer.Confirm(ctx, ConfirmRequest{
+		answer, err := ts.confirmer.Confirm(ctx, ConfirmRequest{
 			ToolCallID:  call.ID,
 			ToolName:    call.Name,
 			RouteID:     b.routeID,
 			Risk:        b.risk,
 			Destructive: b.risk == plugin.RiskDestructive,
 			Critical:    critical,
-			Target:      params[b.targetParam],
+			Target:      need.Expected,
 			Params:      params,
 			Body:        body,
 		})
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if !answer.Approved {
 			return map[string]any{"declined": true, "note": "The user declined this action; it was not performed."}, nil
+		}
+		if critical {
+			if !need.Matches(answer.Typed) {
+				return map[string]any{"declined": true, "note": "The typed confirmation did not match; the action was not performed."}, nil
+			}
+			confirmation = answer.Typed
 		}
 	}
 
@@ -250,7 +279,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 	}
 	routeCtx, cancel := context.WithTimeout(ctx, routeToolTimeout)
 	defer cancel()
-	result, err := ts.invoker.InvokeRoute(routeCtx, ts.user, ts.connID, b.routeID, params, raw)
+	result, err := ts.invoker.InvokeRoute(routeCtx, ts.user, ts.connID, b.routeID, params, raw, confirmation)
 	if err != nil {
 		return nil, err
 	}
@@ -827,31 +856,4 @@ func applyValidator(out map[string]any, v plugin.Validator) {
 
 func sensitiveField(f plugin.Field) bool {
 	return f.Secret || f.Type == plugin.FieldPassword || f.Type == plugin.FieldCredentialRef
-}
-
-// templateParamNames extracts {name} segments from a route path, in order.
-func templateParamNames(path string) []string {
-	var out []string
-	for {
-		start := strings.IndexByte(path, '{')
-		if start < 0 {
-			return out
-		}
-		path = path[start+1:]
-		end := strings.IndexByte(path, '}')
-		if end < 0 {
-			return out
-		}
-		if name := strings.TrimSpace(path[:end]); name != "" {
-			out = append(out, name)
-		}
-		path = path[end+1:]
-	}
-}
-
-func lastParam(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	return names[len(names)-1]
 }

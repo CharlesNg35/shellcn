@@ -282,7 +282,7 @@ func EventsTimeline(rc *plugin.RequestContext) (any, error) {
 				return PageRows(rc, rows)
 			}
 		case err, ok := <-result.Err:
-			if !ok || err == nil || err == io.EOF || err == context.Canceled || err == context.DeadlineExceeded {
+			if !ok || err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				sortTimeline(rows)
 				return PageRows(rc, rows)
 			}
@@ -441,7 +441,7 @@ func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
 	defer cancel()
 	if err := s.pullImage(pullCtx, ref); err != nil {
 		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
-			plugin.ErrUnavailable, ref, err, ref)
+			plugin.ErrUnavailable, ref, err, ref) //nolint:errorlint // a registry auth or not-found cause must not replace the helper-image guidance
 	}
 	return nil
 }
@@ -482,7 +482,8 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 		return nil, DockerErr(err)
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker volume backup", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
 		_, copyErr := stdcopy.StdCopy(pw, io.Discard, resp.Reader)
 		resp.Close()
 		var waitErr error
@@ -507,7 +508,7 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 			return
 		}
 		_ = pw.Close()
-	}()
+	})
 	return pr, nil
 }
 
@@ -537,7 +538,7 @@ func DockerEventStream(rc *plugin.RequestContext, client plugin.ClientStream) er
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -573,7 +574,7 @@ func DockerTimelineWatch(rc *plugin.RequestContext, client plugin.ClientStream) 
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -617,7 +618,7 @@ func DockerObjectWatch(rc *plugin.RequestContext, client plugin.ClientStream) er
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -670,7 +671,7 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%", Group: "CPU"},
-			{Key: "memUsed", Label: "Memory", Unit: "bytes", Group: "Memory"},
+			{Key: "memUsed", Label: "Memory", Unit: "bytes", Group: "Memory", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95), ThresholdOf: "memLimit"},
 			{Key: "netRxRate", Label: "In", Unit: "bytes/s", Group: "Network"},
 			{Key: "netTxRate", Label: "Out", Unit: "bytes/s", Group: "Network"},
 			{Key: "blkReadRate", Label: "Read", Unit: "bytes/s", Group: "Block I/O"},

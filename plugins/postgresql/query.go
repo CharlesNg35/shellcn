@@ -37,7 +37,7 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		ConfirmMessage: "This PostgreSQL statement can change data or schema. Review it before running.",
 		Timeout:        s.opts.QueryTimeout,
 		RowLimit:       s.opts.RowLimit,
-		RedactPatterns: s.opts.RedactPatterns,
+		MaskedColumns:  s.opts.MaskedColumns,
 		Requests:       s.requests,
 		Locate:         locateError,
 		Explainer:      explainer{},
@@ -52,6 +52,9 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 // transaction or session settings never leak into other tabs or grid reads.
 type queryConn struct {
 	conn *pgx.Conn
+	// attnames caches table columns by relation OID and attribute number,
+	// to name the source column of an aliased result column.
+	attnames map[uint32]map[uint16]string
 	// ownTx is set while a statement runs in the read-only transaction this
 	// connection opened itself, the only place a row-limit cancel is safe.
 	ownTx bool
@@ -140,16 +143,18 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 // read collects up to limit rows; past it, it calls stop when canStop and
 // otherwise drains the remainder.
 func (c *queryConn) read(ctx context.Context, stop context.CancelFunc, statement string, limit int, canStop bool) (sqldb.StatementResult, bool, error) {
+	sources := c.sourceColumns(ctx, statement)
 	rows, err := c.conn.Query(ctx, statement, pgx.QueryExecModeDescribeExec, textResultFormats)
 	if err != nil {
 		return sqldb.StatementResult{}, false, err
 	}
 	defer rows.Close()
 	out := sqldb.StatementResult{
-		Statement:   statement,
-		Columns:     fieldNames(rows.FieldDescriptions()),
-		ColumnTypes: columnTypes(c.conn.TypeMap(), rows),
-		RowLimit:    limit,
+		Statement:     statement,
+		Columns:       fieldNames(rows.FieldDescriptions()),
+		SourceColumns: sources,
+		ColumnTypes:   columnTypes(c.conn.TypeMap(), rows),
+		RowLimit:      limit,
 	}
 	stopped := false
 	var drain *sqldb.Drain

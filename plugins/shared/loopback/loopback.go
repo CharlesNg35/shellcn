@@ -10,6 +10,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 type Bridge struct {
@@ -30,7 +32,7 @@ func New(dial func(context.Context) (net.Conn, error)) (*Bridge, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &Bridge{ctx: ctx, cancel: cancel, ln: ln, dial: dial, conns: map[net.Conn]struct{}{}}
-	go b.serve()
+	plugin.Go("loopback accept", func() { b.serve() })
 	return b, nil
 }
 
@@ -45,7 +47,7 @@ func (b *Bridge) serve() {
 			return
 		}
 		b.track(c)
-		go b.pipe(c)
+		plugin.Go("loopback connection", func() { b.pipe(c) })
 	}
 }
 
@@ -59,8 +61,8 @@ func (b *Bridge) pipe(local net.Conn) {
 	defer b.closeTracked(up)
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); _, _ = io.Copy(up, local); closeWrite(up) }()
-	go func() { defer wg.Done(); _, _ = io.Copy(local, up); closeWrite(local) }()
+	plugin.Go("loopback copy", func() { defer wg.Done(); _, _ = io.Copy(up, local); closeWrite(up) })
+	plugin.Go("loopback copy", func() { defer wg.Done(); _, _ = io.Copy(local, up); closeWrite(local) })
 	wg.Wait()
 }
 

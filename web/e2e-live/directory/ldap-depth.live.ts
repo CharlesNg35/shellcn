@@ -195,6 +195,10 @@ test("ldap depth: an LDIF import stops at the record the server refuses and says
   await runAction(page, "Import LDIF");
   await page.getByRole("dialog").getByLabel("Or paste LDIF").fill(ldif);
   await snapOverlay(page, "ldif-import");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Import LDIF" })
+    .click();
   await confirmTypedName(page);
   const toast = page.getByText("Import LDIF: 1 done, 2 skipped").first();
   await expect(toast).toBeVisible({ timeout: 20_000 });

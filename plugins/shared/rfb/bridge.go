@@ -26,26 +26,26 @@ func BridgeDesktop(ctx context.Context, client, upstream io.ReadWriter, serverIn
 	if _, err := client.Write(serverInit); err != nil {
 		return err
 	}
-	errc := make(chan error, 2)
-	go func() {
+	down := plugin.GoErr("desktop upstream to client", func() error {
 		n, err := io.Copy(client, upstream)
 		if n == 0 && ignoreEOF(err) == nil {
-			err = ErrClosedBeforePicture
+			return ErrClosedBeforePicture
 		}
-		errc <- err
-	}()
-	go func() {
+		return err
+	})
+	up := plugin.GoErr("desktop client to upstream", func() error {
 		if viewOnly {
-			errc <- FilterViewOnly(upstream, client)
-			return
+			return FilterViewOnly(upstream, client)
 		}
 		_, err := io.Copy(upstream, client)
-		errc <- err
-	}()
+		return err
+	})
 	select {
 	case <-ctx.Done():
 		return nil
-	case err := <-errc:
+	case err := <-down:
+		return ignoreEOF(err)
+	case err := <-up:
 		return ignoreEOF(err)
 	}
 }

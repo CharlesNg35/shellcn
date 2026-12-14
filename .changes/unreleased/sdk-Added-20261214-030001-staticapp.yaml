@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`StaticApp.Validate` and `ModTime`.** `Validate()` reports an Entry or Boot script missing from Assets and an asset missing from Files; `plugintest.ValidatePlugin` runs a plugin''s own `Validate() error` when it has one. Assets are served with one fixed modification time, `ModTime` or the time the process started, so browsers can cache them.'
+time: 2026-12-14T03:00:01.000000000Z
