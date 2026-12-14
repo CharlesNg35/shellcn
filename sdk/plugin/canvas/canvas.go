@@ -864,6 +864,9 @@ func (ReadyEvent) EventType() EventType {
 	return EventReady
 }
 
+// ResizeEvent reports the drawing surface's size. Every resize event, even at
+// an unchanged size, asks for a full repaint: the browser may have cleared
+// the canvas (a panel shown after a dropped hidden backlog sends one).
 type ResizeEvent struct {
 	Type           EventType  `json:"type"`
 	Width          float64    `json:"width"`
