@@ -24,6 +24,14 @@ describe("useGraphHighlight", () => {
     expect(nodeRules.length).toBeGreaterThan(0);
     expect(nodeRules.join("\n")).not.toMatch(/opacity/);
     expect(nodeRules.join("\n")).toContain("var(--p-text-muted-color)");
+    expect(
+      nodeRules.some((rule) =>
+        /\.vue-flow__node:not\([^)]*\)\.shellcn-graph-node \{[^}]*border-color: transparent/.test(
+          rule,
+        ),
+      ),
+      "a plain node, which has no record box, is dimmed too",
+    ).toBe(true);
     expect(css).toMatch(/\.vue-flow__edge:not\([^)]*\) \{ opacity: 0\.12; \}/);
   });
 });

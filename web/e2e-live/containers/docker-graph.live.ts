@@ -26,12 +26,15 @@ test("docker network topology: links containers to their networks", async ({
   const [a, b] = await Promise.all([logger.boundingBox(), net.boundingBox()]);
   expect(a && b && a.x + a.width <= b.x).toBe(true);
 
+  // Hover dims the unrelated nodes by their box, not their opacity, so
+  // their labels stay legible; the hovered node's links keep theirs.
   await logger.hover();
   const dimmed = main(page).locator(".vue-flow__node", { hasText: "host" });
-  await expect
-    .poll(() => dimmed.evaluate((el) => Number(getComputedStyle(el).opacity)))
-    .toBeLessThan(0.5);
-  await expect
-    .poll(() => net.evaluate((el) => Number(getComputedStyle(el).opacity)))
-    .toBe(1);
+  const border = (el: Element) => getComputedStyle(el).borderTopColor;
+  await expect.poll(() => dimmed.evaluate(border)).toBe("rgba(0, 0, 0, 0)");
+  expect(await net.evaluate(border)).not.toBe("rgba(0, 0, 0, 0)");
+  expect(
+    await dimmed.evaluate((el) => Number(getComputedStyle(el).opacity)),
+  ).toBe(1);
+  await expect(dimmed).toBeVisible();
 });
