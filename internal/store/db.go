@@ -73,6 +73,10 @@ func Open(cfg Config) (*Store, error) {
 		}
 	}
 
+	if err := registerKeyLengthCheck(db); err != nil {
+		return nil, fmt.Errorf("register key length check: %w", err)
+	}
+
 	migrate := db
 	if cfg.Driver == DriverMySQL {
 		migrate = db.Set("gorm:table_options", mysqlTableOptions(db))

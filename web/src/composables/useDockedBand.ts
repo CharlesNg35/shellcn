@@ -37,9 +37,10 @@ function touchesDock(r: MutationRecord): boolean {
 }
 
 // useDockedBand returns the height, from target's bottom edge, of the tallest
-// visible bottom-docked control inside it, and never less than fallback. A dock
-// counts when its bottom sits within fallback pixels of target's bottom, so a
-// footer above a tray or a bit of padding still registers.
+// visible bottom-docked controls inside it, and never less than fallback. A
+// dock counts when its bottom sits within fallback pixels of target's bottom or
+// of a counted dock's top, so a pager above an open dock or a bit of padding
+// still registers.
 export function useDockedBand(
   target: MaybeComputedElementRef,
   fallback: number,
@@ -57,13 +58,21 @@ export function useDockedBand(
       return;
     }
     const edge = root.getBoundingClientRect().bottom;
-    let tallest = fallback;
-    for (const dock of docks.value) {
-      const r = dock.getBoundingClientRect();
-      if (!r.height || r.bottom < edge - fallback) continue;
-      tallest = Math.max(tallest, Math.ceil(edge - r.top));
+    const rects = docks.value
+      .map((d) => d.getBoundingClientRect())
+      .filter((r) => r.height);
+    // Docks stack: a pager resting on an open bottom dock counts as well.
+    let top = edge;
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const r of rects) {
+        if (r.top < top && r.bottom >= top - fallback) {
+          top = r.top;
+          changed = true;
+        }
+      }
     }
-    band.value = tallest;
+    band.value = Math.max(fallback, Math.ceil(edge - top));
   }
 
   function collect(): void {

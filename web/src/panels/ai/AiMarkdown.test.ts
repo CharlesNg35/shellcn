@@ -66,8 +66,9 @@ describe("AiMarkdown", () => {
     await wrapper.setProps({
       source: "First paragraph.\n\nSecond grows\n\nThird",
     });
-    await new Promise((r) => setTimeout(r, 80));
-
+    await vi.waitFor(() =>
+      expect(wrapper.findAll(".ai-markdown > div")).toHaveLength(2),
+    );
     const blocks = wrapper.findAll(".ai-markdown > div");
     expect(blocks[0].element).toBe(first);
     expect(blocks[0].element.firstElementChild).toBe(firstParagraph);

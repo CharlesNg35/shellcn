@@ -66,6 +66,7 @@ export function formatRelativeTime(v: string, now: number): string {
   const ts = Date.parse(v);
   if (Number.isNaN(ts)) return v;
   const seconds = Math.floor(Math.max(0, now - ts) / 1000);
+  if (seconds < 5) return "just now";
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;

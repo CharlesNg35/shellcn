@@ -1,7 +1,7 @@
 import type { MetricSeries } from "@/types/projection";
 import { seriesColor } from "./chartTheme";
 import type { ChartLine } from "./TimeSeriesChart.vue";
-import { unitKind } from "./units";
+import { hasThreshold, unitKind } from "./units";
 
 export interface ChartGroup {
   key: string;
@@ -17,9 +17,25 @@ const UNIT_TITLES: Record<string, string> = {
   seconds: "Duration",
 };
 
+function thresholdsOf(
+  s: MetricSeries,
+  base: (key: string) => number | undefined,
+): Pick<ChartLine, "warnAt" | "criticalAt"> {
+  if (!s.thresholdOf) return { warnAt: s.warnAt, criticalAt: s.criticalAt };
+  const of = base(s.thresholdOf);
+  if (of === undefined || !Number.isFinite(of) || of <= 0) return {};
+  const scale = (pct?: number) =>
+    hasThreshold(pct) ? (of * pct) / 100 : undefined;
+  return { warnAt: scale(s.warnAt), criticalAt: scale(s.criticalAt) };
+}
+
 // One chart per declared group, or per unit for series without a group, so a
 // byte rate never flattens a percentage. Colours follow declaration order.
-export function chartGroups(series: MetricSeries[]): ChartGroup[] {
+// `base` reads the newest sample, for thresholds relative to one of its fields.
+export function chartGroups(
+  series: MetricSeries[],
+  base: (key: string) => number | undefined = () => undefined,
+): ChartGroup[] {
   const groups = new Map<string, ChartGroup>();
   series.forEach((s, i) => {
     const key = s.group
@@ -34,8 +50,7 @@ export function chartGroups(series: MetricSeries[]): ChartGroup[] {
       key: s.key,
       label: s.label ?? s.key,
       color: seriesColor(i),
-      warnAt: s.warnAt,
-      criticalAt: s.criticalAt,
+      ...thresholdsOf(s, base),
     });
   });
   for (const group of groups.values()) {

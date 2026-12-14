@@ -52,6 +52,7 @@ type Options struct {
 }
 
 type Session struct {
+	plugin.NoChannels
 	client *Client
 }
 
@@ -67,10 +68,6 @@ func (s *Session) HealthCheck(context.Context) error {
 	s.client.mu.Lock()
 	defer s.client.mu.Unlock()
 	return s.client.conn.NoOp()
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {
@@ -289,7 +286,7 @@ func (c *Client) Lstat(ctx context.Context, p string) (os.FileInfo, error) {
 	}
 	entries, err := c.listWithLinks(ctx, path.Dir(p))
 	if err != nil {
-		return nil, fmt.Errorf("%w: could not check whether %s is a link: %v", plugin.ErrUnavailable, path.Base(p), err)
+		return nil, fmt.Errorf("%w: could not check whether %s is a link: %v", plugin.ErrUnavailable, path.Base(p), err) //nolint:errorlint // a failed link check is unavailable whatever the server answered
 	}
 	listed, ok := listedEntry(entries, path.Base(p))
 	if !ok {

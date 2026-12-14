@@ -21,7 +21,7 @@ export function returnDrawerFocus(drawer: Element): void {
 // FocusTrap's sentinels are focusable spans that bounce focus to the first
 // control, so they would defeat the choice below.
 const NOT_SENTINEL = ':not([data-p-hidden-focusable="true"])';
-const FOCUSABLE = [
+export const FOCUSABLE = [
   "button:not([disabled])",
   "a[href]",
   "input:not([disabled]):not([type=hidden])",

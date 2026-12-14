@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import ConfirmDialog from "primevue/confirmdialog";
@@ -209,7 +209,11 @@ describe("KVPanel members", () => {
     expect(w.text()).not.toContain("f1");
 
     await type("Filter members", "need*");
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.waitFor(() =>
+      expect(
+        calls.some((c) => c.url.searchParams.get("p.match") === "need*"),
+      ).toBe(true),
+    );
     await flushPromises();
     const search = calls.find(
       (c) => c.url.searchParams.get("p.match") === "need*",

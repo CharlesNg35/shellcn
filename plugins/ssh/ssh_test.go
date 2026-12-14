@@ -1,6 +1,8 @@
 package ssh_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/plugins/ssh"
@@ -16,8 +18,8 @@ func TestManifestValidates(t *testing.T) {
 
 func TestManifestExposesTerminalAndFiles(t *testing.T) {
 	m := ssh.New().Manifest()
-	if len(m.Tabs) != 3 {
-		t.Fatalf("tabs: got %d want 3", len(m.Tabs))
+	if len(m.Tabs) != 4 || m.Tabs[3].Key != "tunnels" || m.Tabs[3].Source.RouteID != "ssh.tunnel.list" {
+		t.Fatalf("tabs: got %d, want terminal, files, snippets and tunnels", len(m.Tabs))
 	}
 	if m.Tabs[0].Key != "terminal" || m.Tabs[0].Type != plugin.PanelTerminal || m.Tabs[0].Source.RouteID != "ssh.shell" {
 		t.Fatalf("terminal tab not wired to ssh.shell: %+v", m.Tabs[0])
@@ -48,10 +50,18 @@ func TestManifestExposesTerminalAndFiles(t *testing.T) {
 	if cfg, ok := m.Tabs[2].Config.(plugin.TableConfig); !ok || cfg.EmptyText == "" {
 		t.Fatalf("snippets table should declare an empty state: %#v", m.Tabs[2].Config)
 	}
+	// Web tunnels are served on the proxy origin; no route binds or releases
+	// a listener on the gateway, which a browser could not use and would
+	// expose the server's network to anyone reaching the gateway.
+	risks := map[string]plugin.RiskLevel{}
 	for _, route := range ssh.New().Routes() {
-		if route.ID == "ssh.tunnel.list" || route.ID == "ssh.tunnel.open" || route.ID == "ssh.tunnel.close" {
-			t.Fatalf("ssh should not expose browser-local tunnel route %q", route.ID)
+		if route.ID == "ssh.tunnel.close" || strings.Contains(route.ID, "listen") {
+			t.Fatalf("ssh should not expose a gateway-listener tunnel route %q", route.ID)
 		}
+		risks[route.ID] = route.Risk
+	}
+	if risks["ssh.tunnel.open"] != plugin.RiskPrivileged || risks["ssh.tunnel.create"] != plugin.RiskWrite {
+		t.Fatalf("tunnel routes should be privileged to open and a write to create: %v", risks)
 	}
 }
 
@@ -83,8 +93,22 @@ func TestManifestRunsSnippetsInVisibleTerminal(t *testing.T) {
 func TestManifestSurfacesHostKeyVerification(t *testing.T) {
 	m := ssh.New().Manifest()
 	hostKey := requireField(t, m.Config, "host_key")
-	if hostKey.Type != plugin.FieldTextarea || !hostKey.Required || hostKey.Secret || hostKey.Help == "" || hostKey.VisibleWhen != nil {
-		t.Fatalf("host_key should be an always-required textarea with help: %+v", hostKey)
+	if hostKey.Type != plugin.FieldTextarea || !hostKey.Pin || hostKey.Secret || hostKey.Help == "" || hostKey.VisibleWhen != nil {
+		t.Fatalf("host_key should be an always-shown pinned textarea with help: %+v", hostKey)
+	}
+	// Without a jump host the save check requires the pin; behind one, an
+	// empty pin is trusted on the first connect instead.
+	checker, ok := any(ssh.New()).(plugin.ConfigChecker)
+	if !ok {
+		t.Fatal("the plugin should check the host key on save")
+	}
+	errs, err := checker.CheckConfig(context.Background(), map[string]any{"host": "h"})
+	if err != nil || len(errs) != 1 || errs[0].Field != "host_key" {
+		t.Fatalf("saving without a host key = %v, %v; want a host_key error", errs, err)
+	}
+	jumpKey := requireField(t, m.Config, "jump_host_key")
+	if !jumpKey.Required || !jumpKey.Pin || jumpKey.Probe == nil {
+		t.Fatalf("jump_host_key should be a required, pinned, probed field: %+v", jumpKey)
 	}
 	if hostKey.Probe == nil || hostKey.Probe.Label == "" || len(hostKey.Probe.Target) == 0 {
 		t.Fatalf("host_key should offer a trust-on-first-use probe: %+v", hostKey.Probe)

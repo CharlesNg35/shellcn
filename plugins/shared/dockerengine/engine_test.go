@@ -226,6 +226,19 @@ func TestContainerStatsConfigUsesHumanReadableByteUnits(t *testing.T) {
 	}
 }
 
+func TestContainerMemoryChartWarnsRelativeToTheLimit(t *testing.T) {
+	for _, s := range ContainerStatsConfig().Series {
+		if s.Key != "memUsed" {
+			continue
+		}
+		if s.ThresholdOf != "memLimit" || s.WarnAt == nil || *s.WarnAt != 80 || s.CriticalAt == nil || *s.CriticalAt != 95 {
+			t.Fatalf("memUsed series = %+v, want 80%%/95%% of memLimit", s)
+		}
+		return
+	}
+	t.Fatal("no memUsed series")
+}
+
 func TestEngineShellCreateOptionsMountDockerSocket(t *testing.T) {
 	opts := engineShellCreateOptions(endpoint{network: "unix", address: "/run/docker.sock"})
 	if opts.Name != engineShellName {

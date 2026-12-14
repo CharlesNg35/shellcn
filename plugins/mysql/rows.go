@@ -86,16 +86,3 @@ func scanTypedValues(rows *sql.Rows, columns, types []string) ([]any, error) {
 	}
 	return values, nil
 }
-
-func redactRows(rows []plugin.TableRow, patterns []string) {
-	for _, r := range rows {
-		for key, value := range r {
-			if key == plugin.RowKey {
-				continue
-			}
-			if value != nil && sqldb.RedactColumn(key, patterns) {
-				r[key] = sqldb.RedactedValue
-			}
-		}
-	}
-}

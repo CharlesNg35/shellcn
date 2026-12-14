@@ -57,7 +57,6 @@ const visibleGauges = computed<MetricGauge[]>(() =>
   gauges.value.filter((gauge) => !usageMetricKeys.value.has(gauge.key)),
 );
 const series = computed(() => cfg.value.series ?? []);
-const groups = computed(() => chartGroups(series.value));
 const hasMetrics = computed(
   () =>
     stats.value.length +
@@ -71,12 +70,30 @@ const RETENTION_MS = 3_600_000;
 const { range, syncKey, shared } = useMetricsView();
 
 const latest = shallowRef<Record<string, number>>({});
+// Thresholds relative to a sample field follow that field, read through a
+// string so the charts rebuild only when a base value actually changes.
+const thresholdBases = computed(() => {
+  const keys = [
+    ...new Set(
+      series.value.flatMap((s) => (s.thresholdOf ? [s.thresholdOf] : [])),
+    ),
+  ];
+  return JSON.stringify(keys.map((k) => [k, latest.value[k] ?? null]));
+});
+const groups = computed(() => {
+  const bases = new Map<string, number | null>(
+    JSON.parse(thresholdBases.value),
+  );
+  return chartGroups(series.value, (k) => bases.get(k) ?? undefined);
+});
 const chartData = shallowRef<SeriesWindow>({ x: [], y: {} });
 const windowEnd = ref(Date.now());
 const span = shallowRef(chartSpan(undefined, Date.now(), range.value));
 const reconnecting = ref(false);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
+// A partial sample charts what it has and names what is missing.
+const partialMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
 const staleness = useStaleWhileOffline(() => props.connectionId);
@@ -162,6 +179,12 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       ? frame.message
       : "Live metrics are unavailable."
     : null;
+  partialMessage.value =
+    !unavailable && frame.metricsPartial === true
+      ? typeof frame.message === "string"
+        ? frame.message
+        : "Some metrics could not be read."
+      : null;
   liveSeen = true;
   const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
   if (keepLatest(frame)) {
@@ -206,7 +229,9 @@ const { status, error, reconnect } = useStream(
 // Once the stream itself has dropped, the status bar says why; the last
 // sample's "unavailable" note would only repeat it.
 const sampleNote = computed(() =>
-  status.value === "open" ? availabilityMessage.value : null,
+  status.value === "open"
+    ? (availabilityMessage.value ?? partialMessage.value)
+    : null,
 );
 
 async function onReconnect(): Promise<void> {

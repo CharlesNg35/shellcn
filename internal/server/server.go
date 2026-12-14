@@ -43,6 +43,9 @@ type Deps struct {
 	// LiveRecheckInterval overrides how often an open stream re-checks its
 	// user's access (default one minute).
 	LiveRecheckInterval time.Duration
+	// LiveRecheckTimeout overrides how long one access recheck may wait on the
+	// store in all (default 10 s); a single read gets a third of it.
+	LiveRecheckTimeout time.Duration
 
 	Plugins    *pluginregistry.Registry
 	Store      *store.Store

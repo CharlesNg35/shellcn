@@ -188,9 +188,12 @@ describe("HomeView", () => {
       const empty = wrapper.find('[data-test="home-empty"]');
       expect(empty.text()).toContain("Create your first connection");
       const dialogs = useConnectionDialogsStore();
-      await empty
-        .find('[aria-label="New POSTGRESQL connection"]')
-        .trigger("click");
+      const tile = empty
+        .findAll("li button")
+        .find((b) => b.text().includes("POSTGRESQL"))!;
+      // Named by its content, so the name holds all the visible text.
+      expect(tile.attributes("aria-label")).toBeUndefined();
+      await tile.trigger("click");
       expect(dialogs.visible).toBe(true);
       expect(dialogs.protocol).toBe("postgresql");
       await empty.find('[data-test="home-empty-create"]').trigger("click");

@@ -9,6 +9,7 @@ import { clearStoredScope } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
+import { showOnceResult } from "./panels/shared/showOnceState";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import ChunkLoadError from "./components/ChunkLoadError.vue";
@@ -25,6 +26,9 @@ const WebProxyStage = defineAsyncComponent(
 );
 const BulkResultDialog = defineAsyncComponent(
   () => import("./panels/shared/BulkResultDialog.vue"),
+);
+const ShowOnceDialog = defineAsyncComponent(
+  () => import("./panels/shared/ShowOnceDialog.vue"),
 );
 
 const toast = useToast();
@@ -149,6 +153,7 @@ onUnmounted(() => {
   />
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
+  <ShowOnceDialog v-if="showOnceResult" />
   <WasmStage v-if="stagesWanted.wasm" />
   <WebProxyStage v-if="stagesWanted.webProxy" />
   <ConfirmDialog>
