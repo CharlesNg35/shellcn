@@ -1674,6 +1674,20 @@
     "bulk": true
   },
   {
+    "plugin": "postgresql",
+    "id": "postgresql.prepared.commit",
+    "label": "Commit",
+    "target": "${record.gid}",
+    "successText": "Prepared transaction committed"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.prepared.rollback",
+    "label": "Roll back",
+    "target": "${record.gid}",
+    "successText": "Prepared transaction rolled back"
+  },
+  {
     "plugin": "mysql",
     "id": "mysql.database.create",
     "label": "Create database"

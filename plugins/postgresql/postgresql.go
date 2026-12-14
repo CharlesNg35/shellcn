@@ -29,7 +29,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Tree:                append(tree(), activityTree()...),
 		DefaultNode:         "databases",
 		Resources:           append(resources(), activityResources()...),
-		Actions:             append(actions(), activityActions()...),
+		Actions:             append(append(actions(), activityActions()...), preparedActions()...),
 		Streams: []plugin.Stream{
 			{ID: "postgresql.query", Kind: plugin.StreamQuery, RouteID: "postgresql.query"},
 		},
@@ -37,7 +37,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 }
 
 func (p *Plugin) Routes() []plugin.Route {
-	return append(append(append(routes(), activityRoutes()...), roleRoutes()...), consoleRoutes()...)
+	return append(append(append(append(routes(), activityRoutes()...), preparedRoutes()...), roleRoutes()...), consoleRoutes()...)
 }
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {

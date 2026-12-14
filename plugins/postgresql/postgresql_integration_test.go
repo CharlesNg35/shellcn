@@ -467,7 +467,7 @@ func integrationConfig(ctx context.Context, t *testing.T) map[string]any {
 		"-e", "POSTGRES_PASSWORD=shellcn",
 		"-e", "POSTGRES_DB=shellcn",
 		"-p", "127.0.0.1::5432",
-		"postgres:16-alpine")
+		"postgres:16-alpine", "postgres", "-c", "max_prepared_transactions=10")
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanupCancel()

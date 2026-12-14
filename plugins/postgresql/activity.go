@@ -66,6 +66,7 @@ func activityResource() plugin.ResourceType {
 			Tabs: []plugin.Panel{
 				{Key: "sessions", Label: "Sessions", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig()},
 				{Key: "blocking", Label: "Blocking", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.blocking"}, Config: blockingTableConfig()},
+				preparedTab(),
 				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.summary"}, Config: activitySummaryConfig()},
 			},
 		},

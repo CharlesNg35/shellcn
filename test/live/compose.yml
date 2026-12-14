@@ -32,6 +32,7 @@ services:
     <<: *target
     profiles: [sql]
     image: postgres:17-alpine
+    command: ["postgres", "-c", "max_prepared_transactions=10"]
     environment:
       POSTGRES_PASSWORD: pg-pass
       POSTGRES_DB: shop

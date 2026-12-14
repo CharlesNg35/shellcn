@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: 'PostgreSQL Server activity has a Prepared tab that lists transactions left prepared by two-phase commit (`pg_prepared_xacts`), with their database, owner and age, and commits or rolls one back after you type its ID. Resolving needs the new `postgresql.activity.resolve` permission and a writable connection.'
+time: 2026-12-14T17:00:00.000000000Z
