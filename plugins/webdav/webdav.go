@@ -268,6 +268,9 @@ func (c *Client) MapError(err error) error {
 	if gowebdav.IsErrCode(err, http.StatusForbidden) {
 		return plugin.ErrForbidden
 	}
+	if gowebdav.IsErrCode(err, http.StatusInsufficientStorage) {
+		return filesystem.NoSpace()
+	}
 	if gowebdav.IsErrCode(err, http.StatusLocked) {
 		return fmt.Errorf("%w: the resource is locked by another client", plugin.ErrConflict)
 	}

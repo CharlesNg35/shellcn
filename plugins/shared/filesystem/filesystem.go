@@ -786,7 +786,7 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 		return nil, mapClientError(fs, err)
 	}
 	if len(children) > 0 && linksHidden {
-		return nil, fmt.Errorf("%w: the folder is not empty, and this server shows symbolic links as ordinary folders, so only empty folders are deleted here; empty it first", plugin.ErrConflict)
+		return nil, fmt.Errorf("%w: the folder is not empty, and this server may show symbolic links as ordinary folders, so only empty folders are deleted here. Empty it first, or, if the server does not follow links, say so in the connection's settings", plugin.ErrConflict)
 	}
 	if len(children) > 0 {
 		return nil, fmt.Errorf("%w: %s is not empty; confirm a recursive delete to remove it and everything in it", plugin.ErrConflict, path.Base(p))
@@ -981,6 +981,9 @@ func mapClientError(fs Client, err error) error {
 		if mapped := mapper.MapError(err); mapped != nil {
 			return mapped
 		}
+	}
+	if !errors.Is(err, plugin.ErrTooLarge) && isNoSpace(err) {
+		return NoSpace()
 	}
 	for _, known := range []error{plugin.ErrNotFound, plugin.ErrForbidden, plugin.ErrInvalidInput, plugin.ErrConflict, plugin.ErrTooLarge, plugin.ErrUnavailable, plugin.ErrNotSupported} {
 		if errors.Is(err, known) {

@@ -44,7 +44,7 @@ for (const [protocol, { service, dir }] of Object.entries(roots)) {
       .getByRole("button", { name: "Delete" })
       .click();
     if (protocol === "smb") {
-      await expect(page.getByText(/empty it first/).last()).toBeVisible();
+      await expect(page.getByText(/Empty it first/).last()).toBeVisible();
     } else {
       await expect(page.getByText("Deleted.").last()).toBeVisible();
     }

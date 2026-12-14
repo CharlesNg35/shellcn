@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'A file write that fails because the server''s disk or quota is full now says so and suggests freeing space or choosing another location (SFTP, FTP, WebDAV, SMB and shell-based file browsers). SMB connections gain "The server shows links as links": turn it on for a server that does not follow symbolic links to delete folders with everything in them.'
+time: 2026-12-14T00:49:31.000000000Z

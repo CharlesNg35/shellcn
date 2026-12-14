@@ -3,6 +3,7 @@ package smb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -80,7 +81,7 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: smb mount failed: %w", plugin.ErrUnavailable, err)
 	}
-	return &Session{conn: conn, session: session, fs: &Client{share: share, root: opts.RootPath}}, nil
+	return &Session{conn: conn, session: session, fs: &Client{share: share, root: opts.RootPath, linksVisible: opts.LinksVisible}}, nil
 }
 
 func configSchema() plugin.Schema {
@@ -91,6 +92,7 @@ func configSchema() plugin.Schema {
 			{Key: "share", Label: "Share", Type: plugin.FieldText, Required: true, Placeholder: "shared"},
 			{Key: "root_path", Label: "Root path", Type: plugin.FieldText, Default: "/", Placeholder: "/"},
 			{Key: "domain", Label: "Domain", Type: plugin.FieldText, Placeholder: "WORKGROUP"},
+			{Key: "links_visible", Label: "The server shows links as links", Type: plugin.FieldToggle, Default: false, Help: "When on, anyone who can delete files on this connection can delete a folder together with everything in it. Turn it on only if the share does not follow symbolic links (a Windows server, or Samba with follow symlinks = no): on a server that follows them, a link to a folder looks like an ordinary folder, and deleting it deletes what it points to. Off, only empty folders can be deleted."},
 		}},
 		{Name: "Authentication", Fields: authFields()},
 	}}
@@ -120,6 +122,9 @@ type options struct {
 	Auth     string
 	Username string
 	Password string
+	// LinksVisible is the admin's word that the server reports links as
+	// reparse points instead of following them.
+	LinksVisible bool
 }
 
 func parseOptions(cfg plugin.ConnectConfig) (options, error) {
@@ -136,6 +141,8 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		Auth:     strings.TrimSpace(cfg.String("auth")),
 		Username: strings.TrimSpace(cfg.String("username")),
 		Password: cfg.String("password"),
+
+		LinksVisible: cfg.Bool("links_visible"),
 	}
 	if opts.Host == "" {
 		return options{}, fmt.Errorf("%w: host is required", plugin.ErrInvalidInput)
@@ -219,8 +226,9 @@ func (s *Session) Close() error {
 }
 
 type Client struct {
-	share *smb2.Share
-	root  string
+	share        *smb2.Share
+	root         string
+	linksVisible bool
 }
 
 func (c *Client) Home(context.Context) (string, error) {
@@ -240,9 +248,10 @@ func (c *Client) Lstat(_ context.Context, p string) (os.FileInfo, error) {
 	return c.share.Lstat(smbPath(p))
 }
 
-// MayHideLinks is true because Samba follows links by default and shows a link
-// to a folder as the folder itself; the client cannot tell them apart.
-func (c *Client) MayHideLinks() bool { return true }
+// MayHideLinks is true unless the connection says the server shows links:
+// Samba follows them by default and shows a link to a folder as the folder
+// itself, and the client cannot tell them apart.
+func (c *Client) MayHideLinks() bool { return !c.linksVisible }
 
 func (c *Client) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	return c.share.Open(smbPath(p))
@@ -320,4 +329,23 @@ func smbPath(p string) string {
 		return "."
 	}
 	return p
+}
+
+// NT status codes for a full disk and an exceeded quota.
+const (
+	statusDiskFull      = 0xC000007F
+	statusQuotaExceeded = 0xC0000044
+)
+
+// MapError names a full disk or quota by its NT status, before the shared
+// mapping reads any text.
+func (c *Client) MapError(err error) error {
+	var status *smb2.ResponseError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case statusDiskFull, statusQuotaExceeded:
+			return filesystem.NoSpace()
+		}
+	}
+	return nil
 }
