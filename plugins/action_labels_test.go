@@ -22,6 +22,9 @@ type actionLabel struct {
 	Noun        *plugin.Noun      `json:"noun,omitempty"`
 	Target      string            `json:"target,omitempty"`
 	SuccessText string            `json:"successText,omitempty"`
+	ConfirmText string            `json:"confirmText,omitempty"`
+	ConfirmOne  string            `json:"confirmTextOne,omitempty"`
+	HasInput    bool              `json:"hasInput,omitempty"`
 	Bulk        bool              `json:"bulk,omitempty"`
 	Open        plugin.OpenTarget `json:"open,omitempty"`
 	Panel       plugin.PanelType  `json:"panel,omitempty"`
@@ -35,6 +38,7 @@ func TestFirstPartyActionLabelsAreCurrent(t *testing.T) {
 			labels = append(labels, actionLabel{
 				Plugin: proj.Name, ID: a.ID, Label: a.Label, Verb: a.Verb,
 				Noun: a.Noun, Target: a.Target, SuccessText: a.SuccessText, Bulk: a.Bulk,
+				ConfirmText: a.ConfirmText, ConfirmOne: a.ConfirmTextOne, HasInput: a.Input != nil && a.Input.HasFields(),
 				Open: a.Open, Panel: a.Panel,
 			})
 		}
@@ -54,6 +58,6 @@ func TestFirstPartyActionLabelsAreCurrent(t *testing.T) {
 		t.Fatalf("read %s (run with UPDATE_GOLDEN=1 to create): %v", actionLabelsFile, err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is stale; run with UPDATE_GOLDEN=1 and review the toast snapshot", actionLabelsFile)
+		t.Fatalf("%s is stale; run with UPDATE_GOLDEN=1 and review the toast and confirm snapshots", actionLabelsFile)
 	}
 }

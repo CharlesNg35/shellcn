@@ -1,0 +1,264 @@
+ssh ssh.snippet.create [New snippet]: -
+ssh ssh.snippet.run [Run]: Run this snippet on the SSH host?
+ssh ssh.snippet.delete [Delete]: Delete snippet web-1? | Delete 2 snippets?
+ssh ssh.tunnel.create [New tunnel]: New tunnel web-1?
+ssh ssh.tunnel.open [Open]: Opens localhost:8080, a service on the SSH server's network, in a new tab. Every request through it is audited.
+ssh ssh.tunnel.delete [Delete]: Delete tunnel web-1? | Delete 2 tunnels?
+s3 s3.bucket.create [Create bucket]: -
+s3 s3.bucket.versions [Versions]: Run "Versions"?
+s3 s3.bucket.delete [Delete]: Delete bucket web-1? A bucket must be empty to be deleted. | Delete 2 buckets? A bucket must be empty to be deleted.
+s3 s3.bucket.versioning.set [Edit versioning]: Change bucket versioning? After versioning is enabled, S3 only allows suspending it.
+docker docker.container.create [New container]: -
+docker docker.container.open [Open port]: -
+docker docker.container.start [Start]: Start container web-1? | Start 2 containers?
+docker docker.container.stop [Stop]: Stop container web-1? | Stop 2 containers?
+docker docker.container.restart [Restart]: Restart container web-1? | Restart 2 containers?
+docker docker.container.pause [Pause]: Run "Pause"?
+docker docker.container.unpause [Unpause]: Run "Unpause"?
+docker docker.container.kill [Kill]: Kill container web-1? The process is killed without a chance to clean up. | Kill 2 containers? The process is killed without a chance to clean up.
+docker docker.container.rename [Rename]: -
+docker docker.container.commit [Commit image]: -
+docker docker.container.redeploy [Redeploy]: Recreate this container from its current configuration? The existing container will be removed first.
+docker docker.container.remove [Remove]: Force remove container web-1? Anonymous volumes are removed too; named volumes are not. | Force remove 2 containers? Anonymous volumes are removed too; named volumes are not.
+docker docker.image.pull [Pull image]: -
+docker docker.image.build [Build image]: -
+docker docker.image.tag [Tag]: -
+docker docker.image.push [Push]: -
+docker docker.image.remove [Remove]: Force remove image web-1? Untagged child layers are pruned. | Force remove 2 images? Untagged child layers are pruned.
+docker docker.volume.create [Create volume]: -
+docker docker.volume.backup [Backup]: Download this volume as a tar archive through a temporary helper container?
+docker docker.volume.remove [Remove]: Remove volume web-1? Volume data is permanently deleted. | Remove 2 volumes? Volume data is permanently deleted.
+docker docker.network.create [Create network]: -
+docker docker.network.connect [Connect container]: -
+docker docker.network.disconnect [Disconnect container]: -
+docker docker.network.remove [Remove]: Remove network web-1? | Remove 2 networks?
+docker docker.compose.up [Start project]: Start every stopped container in this Compose project?
+docker docker.compose.stop [Stop project]: Stop every running container in this Compose project? They are kept and can be started again.
+docker docker.compose.restart [Restart project]: Restart every container in this Compose project?
+docker docker.compose.down [Remove project containers]: Stop and force remove the containers of project web-1? Anonymous volumes are removed too; named volumes remain. | Stop and force remove the containers of 2 projects? Anonymous volumes are removed too; named volumes remain.
+docker docker.containers.prune [Prune stopped]: Prune stopped? Their writable layers and logs are deleted.
+docker docker.images.prune [Prune dangling]: Prune dangling? Untagged layers are deleted; tagged images stay.
+docker docker.images.prune.unused [Prune unused]: Prune unused? Every image no container uses is deleted, tagged ones included.
+docker docker.volumes.prune [Prune unused]: Prune unused? Their data is permanently deleted, named volumes included.
+docker docker.networks.prune [Prune unused]: Prune unused?
+docker docker.engine.shell [Docker shell]: Open a Docker shell with access to the Docker daemon?
+swarm swarm.service.open [Open port]: -
+swarm swarm.service.scale [Scale]: -
+swarm swarm.service.update [Update]: Update this service and trigger a rollout?
+swarm swarm.service.rollback [Rollback]: Roll this service back to its previous spec?
+swarm swarm.service.remove [Remove]: Remove service web-1? Its running tasks are stopped and removed. | Remove 2 services? Running tasks are stopped and removed.
+swarm swarm.node.drain [Drain]: Drain node web-1? Its tasks are rescheduled on other nodes. | Drain 2 nodes? Its tasks are rescheduled on other nodes.
+swarm swarm.node.pause [Pause]: Pause node web-1? No new tasks are scheduled on it; running tasks stay. | Pause 2 nodes? No new tasks are scheduled on it; running tasks stay.
+swarm swarm.node.activate [Activate]: Activate node web-1? | Activate 2 nodes?
+swarm swarm.service.restart [Restart]: Restart service web-1? Every task is replaced in a rolling update. | Restart 2 services? Every task is replaced in a rolling update.
+swarm swarm.node.update [Update]: Update this node's availability or role? Draining reschedules its tasks.
+swarm swarm.stack.deploy [Deploy stack]: Create or update stack services from the submitted service specs? Run this from a manager node.
+swarm swarm.stack.remove [Remove stack services]: Remove every service in stack web-1? Stack-scoped networks and volumes are not removed. | Remove every service in 2 stacks? Stack-scoped networks and volumes are not removed.
+swarm swarm.secret.create [Create secret]: -
+swarm swarm.secret.remove [Remove]: Remove secret web-1? Services that still use it cannot start new tasks until it is recreated. | Remove 2 secrets? Services that still use it cannot start new tasks until it is recreated.
+swarm swarm.config.create [Create config]: -
+swarm swarm.config.remove [Remove]: Remove config web-1? | Remove 2 configs?
+podman podman.container.create [New container]: -
+podman podman.container.open [Open port]: -
+podman podman.container.start [Start]: Start container web-1? | Start 2 containers?
+podman podman.container.stop [Stop]: Stop container web-1? | Stop 2 containers?
+podman podman.container.restart [Restart]: Restart container web-1? | Restart 2 containers?
+podman podman.container.pause [Pause]: Run "Pause"?
+podman podman.container.unpause [Unpause]: Run "Unpause"?
+podman podman.container.kill [Kill]: Kill container web-1? The process is killed without a chance to clean up. | Kill 2 containers? The process is killed without a chance to clean up.
+podman podman.container.rename [Rename]: -
+podman podman.container.commit [Commit image]: -
+podman podman.container.redeploy [Redeploy]: Recreate this container from its current configuration? The existing container will be removed first.
+podman podman.container.remove [Remove]: Force remove container web-1? Anonymous volumes are removed too; named volumes are not. | Force remove 2 containers? Anonymous volumes are removed too; named volumes are not.
+podman podman.image.pull [Pull image]: -
+podman podman.image.build [Build image]: -
+podman podman.image.tag [Tag]: -
+podman podman.image.push [Push]: -
+podman podman.image.remove [Remove]: Force remove image web-1? Untagged child layers are pruned. | Force remove 2 images? Untagged child layers are pruned.
+podman podman.volume.create [Create volume]: -
+podman podman.volume.backup [Backup]: Download this volume as a tar archive through a temporary helper container?
+podman podman.volume.remove [Remove]: Remove volume web-1? Volume data is permanently deleted. | Remove 2 volumes? Volume data is permanently deleted.
+podman podman.network.create [Create network]: -
+podman podman.network.connect [Connect container]: -
+podman podman.network.disconnect [Disconnect container]: -
+podman podman.network.remove [Remove]: Remove network web-1? | Remove 2 networks?
+podman podman.compose.up [Start project]: Start every stopped container in this Compose project?
+podman podman.compose.stop [Stop project]: Stop every running container in this Compose project? They are kept and can be started again.
+podman podman.compose.restart [Restart project]: Restart every container in this Compose project?
+podman podman.compose.down [Remove project containers]: Stop and force remove the containers of project web-1? Anonymous volumes are removed too; named volumes remain. | Stop and force remove the containers of 2 projects? Anonymous volumes are removed too; named volumes remain.
+podman podman.containers.prune [Prune stopped]: Prune stopped? Their writable layers and logs are deleted.
+podman podman.images.prune [Prune dangling]: Prune dangling? Untagged layers are deleted; tagged images stay.
+podman podman.images.prune.unused [Prune unused]: Prune unused? Every image no container uses is deleted, tagged ones included.
+podman podman.volumes.prune [Prune unused]: Prune unused? Their data is permanently deleted, named volumes included.
+podman podman.networks.prune [Prune unused]: Prune unused?
+podman podman.pod.start [Start]: Run "Start"?
+podman podman.pod.stop [Stop]: Stop this pod?
+podman podman.pod.restart [Restart]: Restart this pod?
+podman podman.pod.remove [Remove]: Remove pod web-1? Its containers are removed too. | Remove 2 pods? Their containers are removed too.
+proxmox act.qemu.start [Start]: Run "Start"?
+proxmox act.qemu.shutdown [Shutdown]: Gracefully shut down this guest?
+proxmox act.qemu.reboot [Reboot]: Reboot this guest?
+proxmox act.qemu.stop [Stop]: Force stop this guest? Unsaved state is lost.
+proxmox act.qemu.migrate [Migrate]: -
+proxmox act.qemu.snapshot.create [Snapshot]: -
+proxmox act.qemu.backup [Backup now]: -
+proxmox act.qemu.clone [Clone]: -
+proxmox act.qemu.destroy [Destroy]: Destroy this guest and all its disks? This cannot be undone.
+proxmox act.qemu.suspend [Suspend]: Suspend this VM to disk?
+proxmox act.qemu.resume [Resume]: Run "Resume"?
+proxmox act.qemu.resize [Resize disk]: -
+proxmox act.qemu.snapshot.rollback [Roll back]: Roll back? Everything since it was taken is lost.
+proxmox act.qemu.snapshot.delete [Delete]: Delete snapshot web-1? | Delete 2 snapshots?
+proxmox act.qemu.backup.restore [Restore]: Run "Restore" on web-1?
+proxmox act.lxc.start [Start]: Run "Start"?
+proxmox act.lxc.shutdown [Shutdown]: Gracefully shut down this guest?
+proxmox act.lxc.reboot [Reboot]: Reboot this guest?
+proxmox act.lxc.stop [Stop]: Force stop this guest? Unsaved state is lost.
+proxmox act.lxc.migrate [Migrate]: -
+proxmox act.lxc.snapshot.create [Snapshot]: -
+proxmox act.lxc.backup [Backup now]: -
+proxmox act.lxc.clone [Clone]: -
+proxmox act.lxc.destroy [Destroy]: Destroy this guest and all its disks? This cannot be undone.
+proxmox act.lxc.snapshot.rollback [Roll back]: Roll back? Everything since it was taken is lost.
+proxmox act.lxc.snapshot.delete [Delete]: Delete snapshot web-1? | Delete 2 snapshots?
+proxmox act.lxc.backup.restore [Restore]: Run "Restore" on web-1?
+proxmox act.node.power [Power]: Running guests are affected.
+proxmox act.task.stop [Stop]: Stop task web-1? | Stop 2 tasks?
+proxmox act.backup.delete [Delete backup]: Delete backup archive u1? This cannot be undone. | Delete 2 backup archives? This cannot be undone.
+kubernetes kubernetes.resource.delete [Delete]: Delete resource web-1? Kubernetes may also delete dependent objects through owner references and finalizers. | Delete 2 resources? Kubernetes may also delete dependent objects through owner references and finalizers.
+kubernetes kubernetes.customresource.delete [Delete]: Delete custom resource web-1? Kubernetes may also delete dependent objects through owner references and finalizers. | Delete 2 custom resources? Kubernetes may also delete dependent objects through owner references and finalizers.
+kubernetes kubernetes.resource.scale [Scale replicas]: -
+kubernetes kubernetes.resource.restart [Restart rollout]: Restart this workload by updating its pod template? This starts a rolling replacement of matching Pods.
+kubernetes kubernetes.node.cordon [Cordon]: Mark this node unschedulable?
+kubernetes kubernetes.node.uncordon [Uncordon]: Run "Uncordon"?
+kubernetes kubernetes.node.drain [Drain]: Cordon this node and evict eligible Pods? DaemonSet and mirror Pods are skipped; PodDisruptionBudgets can block eviction.
+kubernetes kubernetes.rollout.undo [Undo rollout]: Roll back to the previous revision of the pod template? This starts a rolling replacement of matching Pods.
+kubernetes kubernetes.rollout.pause [Pause rollout]: Run "Pause rollout"?
+kubernetes kubernetes.rollout.resume [Resume rollout]: Run "Resume rollout"?
+kubernetes kubernetes.rollout.rollback [Roll back to this revision]: Restore the pod template of this revision? This starts a rolling replacement of matching Pods.
+kubernetes kubernetes.cronjob.suspend [Suspend]: Suspend CronJob web-1? Stop scheduling new Jobs from this CronJob? Running Jobs keep running. | Suspend 2 CronJobs? Stop scheduling new Jobs from this CronJob? Running Jobs keep running.
+kubernetes kubernetes.cronjob.resume [Resume]: Resume CronJob web-1? | Resume 2 CronJobs?
+kubernetes kubernetes.cronjob.trigger [Trigger now]: Create a one-off Job from this CronJob now? This does not change the schedule.
+kubernetes kubernetes.service.open [Open]: -
+kubernetes kubernetes.pod.open [Open]: -
+kubernetes kubernetes.pod.debug [Debug]: Add an ephemeral debug container to this pod and open a shell? The container persists until the pod is recreated.
+kubernetes kubernetes.cluster.shell [Cluster Shell]: Open a cluster shell with elevated in-cluster permissions?
+kubernetes kubernetes.cluster.apply [Apply YAML]: -
+kubernetes kubernetes.configmap.edit [Edit value]: Run "Edit value" on web-1?
+kubernetes kubernetes.configmap.key.add [Add key]: -
+kubernetes kubernetes.configmap.key.remove [Remove key]: Remove key web-1? Remove this key? Pods that read it pick up the change or fail on their next start. | Remove 2 keys? Remove this key? Pods that read it pick up the change or fail on their next start.
+kubernetes kubernetes.secret.edit [Reveal value]: Show this Secret value in clear text? The reveal is recorded in the audit log.
+kubernetes kubernetes.secret.key.add [Add key]: -
+kubernetes kubernetes.secret.key.remove [Remove key]: Remove key web-1? Remove this key? Pods that read it pick up the change or fail on their next start. | Remove 2 keys? Remove this key? Pods that read it pick up the change or fail on their next start.
+kubernetes kubernetes.create.pod [Create Pod]: Run "Create Pod"?
+kubernetes kubernetes.create.deployment [Create Deployment]: Run "Create Deployment"?
+kubernetes kubernetes.create.statefulset [Create StatefulSet]: Run "Create StatefulSet"?
+kubernetes kubernetes.create.daemonset [Create DaemonSet]: Run "Create DaemonSet"?
+kubernetes kubernetes.create.replicaset [Create ReplicaSet]: Run "Create ReplicaSet"?
+kubernetes kubernetes.create.job [Create Job]: Run "Create Job"?
+kubernetes kubernetes.create.cronjob [Create CronJob]: Run "Create CronJob"?
+kubernetes kubernetes.create.replicationcontroller [Create Replication Controller]: Run "Create Replication Controller"?
+kubernetes kubernetes.create.service [Create Service]: Run "Create Service"?
+kubernetes kubernetes.create.endpoints [Create Endpoints]: Run "Create Endpoints"?
+kubernetes kubernetes.create.endpointslice [Create Endpoint Slice]: Run "Create Endpoint Slice"?
+kubernetes kubernetes.create.ingressclass [Create Ingress Class]: Run "Create Ingress Class"?
+kubernetes kubernetes.create.ingress [Create Ingress]: Run "Create Ingress"?
+kubernetes kubernetes.create.networkpolicy [Create Network Policy]: Run "Create Network Policy"?
+kubernetes kubernetes.create.persistentvolumeclaim [Create Persistent Volume Claim]: Run "Create Persistent Volume Claim"?
+kubernetes kubernetes.create.persistentvolume [Create Persistent Volume]: Run "Create Persistent Volume"?
+kubernetes kubernetes.create.storageclass [Create Storage Class]: Run "Create Storage Class"?
+kubernetes kubernetes.create.configmap [Create Config Map]: Run "Create Config Map"?
+kubernetes kubernetes.create.secret [Create Secret]: Run "Create Secret"?
+kubernetes kubernetes.create.resourcequota [Create Resource Quota]: Run "Create Resource Quota"?
+kubernetes kubernetes.create.limitrange [Create Limit Range]: Run "Create Limit Range"?
+kubernetes kubernetes.create.horizontalpodautoscaler [Create Horizontal Pod Autoscaler]: Run "Create Horizontal Pod Autoscaler"?
+kubernetes kubernetes.create.poddisruptionbudget [Create Pod Disruption Budget]: Run "Create Pod Disruption Budget"?
+kubernetes kubernetes.create.priorityclass [Create Priority Class]: Run "Create Priority Class"?
+kubernetes kubernetes.create.runtimeclass [Create Runtime Class]: Run "Create Runtime Class"?
+kubernetes kubernetes.create.lease [Create Lease]: Run "Create Lease"?
+kubernetes kubernetes.create.mutatingwebhookconfiguration [Create Mutating Webhook Config]: Run "Create Mutating Webhook Config"?
+kubernetes kubernetes.create.validatingwebhookconfiguration [Create Validating Webhook Config]: Run "Create Validating Webhook Config"?
+kubernetes kubernetes.create.validatingadmissionpolicy [Create Validating Admission Policy]: Run "Create Validating Admission Policy"?
+kubernetes kubernetes.create.validatingadmissionpolicybinding [Create Validating Admission Policy Binding]: Run "Create Validating Admission Policy Binding"?
+kubernetes kubernetes.create.serviceaccount [Create Service Account]: Run "Create Service Account"?
+kubernetes kubernetes.create.role [Create Role]: Run "Create Role"?
+kubernetes kubernetes.create.rolebinding [Create Role Binding]: Run "Create Role Binding"?
+kubernetes kubernetes.create.clusterrole [Create Cluster Role]: Run "Create Cluster Role"?
+kubernetes kubernetes.create.clusterrolebinding [Create Cluster Role Binding]: Run "Create Cluster Role Binding"?
+kubernetes kubernetes.create.namespace [Create Namespace]: Run "Create Namespace"?
+kubernetes kubernetes.create.node [Create Node]: Run "Create Node"?
+kubernetes kubernetes.create.event [Create Event]: Run "Create Event"?
+kubernetes kubernetes.create.customresourcedefinition [Create Definition]: Run "Create Definition"?
+kubernetes kubernetes.create.customresource [Create]: Run "Create"?
+server_monitor server_monitor.process.terminate [Terminate]: Terminate process web-1? The process is sent SIGTERM and may save its work before it exits. | Terminate 2 processes? Each process is sent SIGTERM and may save its work before it exits.
+server_monitor server_monitor.process.kill [Kill]: Kill process web-1? The process is sent SIGKILL and ends at once, without saving its work or cleaning up. | Kill 2 processes? Each process is sent SIGKILL and ends at once, without saving its work or cleaning up.
+server_monitor server_monitor.process.send_signal [Send signal]: Most signals end or pause the process; check what it does with the one you pick.
+server_monitor server_monitor.process.renice [Change priority]: -
+server_monitor server_monitor.process.raise_priority [Raise above normal]: A negative nice value lets the process take CPU time from everything else on the host.
+server_monitor server_monitor.service.start [Start]: Start service web-1? | Start 2 services?
+server_monitor server_monitor.service.stop [Stop]: Stop service web-1? The service stops, and whatever depends on it loses it until it is started again. | Stop 2 services? The services stop, and whatever depends on them loses them until they are started again.
+server_monitor server_monitor.service.restart [Restart]: Restart service web-1? The service stops and starts again; its open connections are dropped. | Restart 2 services? The services stop and start again; their open connections are dropped.
+server_monitor server_monitor.service.reload [Reload]: Reload service web-1?
+server_monitor server_monitor.service.enable [Enable at boot]: Enable at boot service web-1?
+server_monitor server_monitor.service.disable [Disable at boot]: Disable at boot service web-1? The service no longer starts when the host boots. It keeps running until it is stopped.
+server_monitor server_monitor.service.logs [Logs]: Run "Logs" on web-1?
+postgresql postgresql.database.create [Create database]: -
+postgresql postgresql.database.drop [Drop database]: Drop database web-1? All schemas and data are permanently deleted. | Drop 2 databases? All schemas and data are permanently deleted.
+postgresql postgresql.schema.create [Create schema]: -
+postgresql postgresql.schema.drop [Drop schema]: Drop schema web-1? A schema must be empty to be dropped. | Drop 2 schemas? A schema must be empty to be dropped.
+postgresql postgresql.table.create [Create table]: -
+postgresql postgresql.table.create.in_database [Create table]: -
+postgresql postgresql.column.add [Add column]: -
+postgresql postgresql.column.drop [Drop column]: Drop column web-1? Column data is permanently removed. | Drop 2 columns? Column data is permanently removed.
+postgresql postgresql.column.rename [Rename column]: -
+postgresql postgresql.column.alter [Change type]: -
+postgresql postgresql.constraint.add [Add constraint]: -
+postgresql postgresql.constraint.drop [Drop constraint]: Drop constraint web-1? | Drop 2 constraints?
+postgresql postgresql.table.rename [Rename table]: -
+postgresql postgresql.index.create [Create index]: -
+postgresql postgresql.index.drop [Drop index]: Drop index web-1? | Drop 2 indexes?
+postgresql postgresql.table.row.delete [Delete row]: Delete row web-1? This cannot be undone. | Delete 2 rows? This cannot be undone.
+postgresql postgresql.table.truncate [Truncate]: Truncate table web-1? Every row is deleted. | Truncate 2 tables? Every row is deleted.
+postgresql postgresql.table.drop [Drop table]: Drop table web-1? Table definitions and data are permanently deleted. | Drop 2 tables? Table definitions and data are permanently deleted.
+postgresql postgresql.view.drop [Drop view]: Drop view web-1? | Drop 2 views?
+postgresql postgresql.session.cancel [Cancel query]: Cancel the running query of session web-1? Its open transaction is rolled back; the session stays connected. | Cancel the running query of 2 sessions? Open transactions are rolled back; sessions stay connected.
+postgresql postgresql.session.terminate [Terminate session]: Terminate session web-1? The backend is killed, its open transaction is rolled back and the client is disconnected. | Terminate 2 sessions? Backends are killed, open transactions are rolled back and clients are disconnected.
+mysql mysql.database.create [Create database]: -
+mysql mysql.table.create [Create table]: -
+mysql mysql.column.add [Add column]: -
+mysql mysql.column.drop [Drop column]: Drop column web-1? Column data is permanently removed. | Drop 2 columns? Column data is permanently removed.
+mysql mysql.index.create [Create index]: -
+mysql mysql.index.drop [Drop index]: Drop index web-1? | Drop 2 indexes?
+mysql mysql.table.row.delete [Delete row]: Delete row web-1? This cannot be undone. | Delete 2 rows? This cannot be undone.
+mysql mysql.table.truncate [Truncate]: Truncate table web-1? Every row is deleted. | Truncate 2 tables? Every row is deleted.
+mysql mysql.table.drop [Drop table]: Drop table web-1? Table definitions and data are permanently deleted. | Drop 2 tables? Table definitions and data are permanently deleted.
+mysql mysql.table.rename [Rename table]: -
+mysql mysql.view.drop [Drop view]: Drop view web-1? | Drop 2 views?
+mysql mysql.database.drop [Drop database]: Drop database web-1? All tables, views and data are permanently deleted. | Drop 2 databases? All tables, views and data are permanently deleted.
+mysql mysql.constraint.add [Add constraint]: -
+mysql mysql.constraint.drop [Drop constraint]: Drop constraint web-1? | Drop 2 constraints?
+mysql mysql.column.alter [Alter column]: -
+mysql mysql.user.create [Create user]: Create this MySQL user?
+mysql mysql.user.grant [Grant privileges]: Grant these privileges to this MySQL user?
+mysql mysql.user.drop [Drop user]: Drop user web-1? Its privileges are permanently removed. | Drop 2 users? Their privileges are permanently removed.
+mysql mysql.thread.kill_query [Kill query]: Kill the running statement of connection web-1? The statement is aborted; the connection stays open. | Kill the running statement of 2 connections? Statements are aborted; connections stay open.
+mysql mysql.thread.kill_connection [Kill connection]: Kill connection web-1? Its open transaction is rolled back and the client is disconnected. | Kill 2 connections? Open transactions are rolled back and clients are disconnected.
+redis redis.client.kill [Kill connection]: Close client connection web-1? Its blocking calls and subscriptions end, and a client that reconnects comes back with a new id. | Close 2 client connections? Their blocking calls and subscriptions end, and clients that reconnect come back with a new id.
+mongodb mongodb.database.create [Create database]: -
+mongodb mongodb.database.drop [Drop database]: Every collection, document and index in it is permanently deleted.
+mongodb mongodb.collection.create [Create collection]: -
+mongodb mongodb.index.create [Create index]: -
+mongodb mongodb.index.drop [Drop index]: Drop index web-1? | Drop 2 indexes?
+mongodb mongodb.collection.drop [Drop collection]: Drop collection web-1? All documents are permanently deleted. | Drop 2 collections? All documents are permanently deleted.
+mongodb mongodb.document.create [Create document]: -
+mongodb mongodb.document.delete [Delete document]: Delete document web-1? | Delete 2 documents?
+ldap ldap.entry.add [Add child entry]: -
+ldap ldap.entry.rename [Rename or move]: Rename or move this entry? Existing references to its DN may need to be updated.
+ldap ldap.entry.objectclass.add [Add object class]: -
+ldap ldap.entry.member.add [Add member]: -
+ldap ldap.entry.member.remove [Remove member]: Remove member web-1? The member loses whatever access this group grants. | Remove 2 members? The members lose whatever access this group grants.
+ldap ldap.entry.password [Set password]: -
+ldap ldap.ldif.export [Export LDIF]: Run "Export LDIF"?
+ldap ldap.ldif.import [Import LDIF]: The records are applied to the directory as written, including any deletes and renames. Every record is checked first; nothing is applied if one is invalid or not permitted, and applying stops at the first record the server refuses.
+ldap ldap.entry.delete [Delete entry]: Delete entry web-1? The entry is permanently removed from the directory. | Delete 2 entries? Entries are permanently removed from the directory.
+ldap ldap.entry.delete_subtree [Delete subtree]: This entry and every entry below it are permanently removed from the directory.

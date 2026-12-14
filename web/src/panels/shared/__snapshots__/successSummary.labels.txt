@@ -1,5 +1,5 @@
 ssh ssh.snippet.create [New snippet]: Snippet created
-ssh ssh.snippet.run [Run]: Run succeeded
+ssh ssh.snippet.run [Run]: Run: done
 ssh ssh.snippet.delete [Delete]: Snippet deleted | 2 snippets deleted
 ssh ssh.tunnel.create [New tunnel]: Tunnel "new-1" created
 ssh ssh.tunnel.open [Open]: opens a url
@@ -35,12 +35,12 @@ docker docker.network.remove [Remove]: Network "web-1" removed | 2 networks remo
 docker docker.compose.up [Start project]: Project started
 docker docker.compose.stop [Stop project]: Project stopped
 docker docker.compose.restart [Restart project]: Project restarted
-docker docker.compose.down [Remove project containers]: Containers of web-1 removed | Stop and force remove the containers of 2 projects succeeded
-docker docker.containers.prune [Prune stopped]: Container removed
-docker docker.images.prune [Prune dangling]: Image removed
-docker docker.images.prune.unused [Prune unused]: Image removed
-docker docker.volumes.prune [Prune unused]: Volume deleted
-docker docker.networks.prune [Prune unused]: Network removed
+docker docker.compose.down [Remove project containers]: Containers of web-1 removed | Remove project containers: done for 2 projects
+docker docker.containers.prune [Prune stopped]: Prune stopped: containers removed
+docker docker.images.prune [Prune dangling]: Prune dangling: images removed
+docker docker.images.prune.unused [Prune unused]: Prune unused: images removed
+docker docker.volumes.prune [Prune unused]: Prune unused: volumes deleted
+docker docker.networks.prune [Prune unused]: Prune unused: networks removed
 docker docker.engine.shell [Docker shell]: opens a dock
 swarm swarm.service.open [Open port]: opens a url
 swarm swarm.service.scale [Scale]: "web-1" scaled
@@ -53,7 +53,7 @@ swarm swarm.node.activate [Activate]: Node "web-1" activated | 2 nodes activated
 swarm swarm.service.restart [Restart]: Service "web-1" restarted | 2 services restarted
 swarm swarm.node.update [Update]: "web-1" updated
 swarm swarm.stack.deploy [Deploy stack]: Stack deployed
-swarm swarm.stack.remove [Remove stack services]: Services of web-1 removed | Remove every service in 2 stacks succeeded
+swarm swarm.stack.remove [Remove stack services]: Services of web-1 removed | Remove stack services: done for 2 stacks
 swarm swarm.secret.create [Create secret]: Secret created
 swarm swarm.secret.remove [Remove]: Secret "web-1" removed | 2 secrets removed
 swarm swarm.config.create [Create config]: Config created
@@ -85,12 +85,12 @@ podman podman.network.remove [Remove]: Network "web-1" removed | 2 networks remo
 podman podman.compose.up [Start project]: Project started
 podman podman.compose.stop [Stop project]: Project stopped
 podman podman.compose.restart [Restart project]: Project restarted
-podman podman.compose.down [Remove project containers]: Containers of web-1 removed | Stop and force remove the containers of 2 projects succeeded
-podman podman.containers.prune [Prune stopped]: Container removed
-podman podman.images.prune [Prune dangling]: Image removed
-podman podman.images.prune.unused [Prune unused]: Image removed
-podman podman.volumes.prune [Prune unused]: Volume deleted
-podman podman.networks.prune [Prune unused]: Network removed
+podman podman.compose.down [Remove project containers]: Containers of web-1 removed | Remove project containers: done for 2 projects
+podman podman.containers.prune [Prune stopped]: Prune stopped: containers removed
+podman podman.images.prune [Prune dangling]: Prune dangling: images removed
+podman podman.images.prune.unused [Prune unused]: Prune unused: images removed
+podman podman.volumes.prune [Prune unused]: Prune unused: volumes deleted
+podman podman.networks.prune [Prune unused]: Prune unused: networks removed
 podman podman.pod.start [Start]: "web-1" started
 podman podman.pod.stop [Stop]: "web-1" stopped
 podman podman.pod.restart [Restart]: "web-1" restarted
@@ -135,13 +135,13 @@ kubernetes kubernetes.node.drain [Drain]: "web-1" drained
 kubernetes kubernetes.rollout.undo [Undo rollout]: Rollout undone
 kubernetes kubernetes.rollout.pause [Pause rollout]: Rollout paused
 kubernetes kubernetes.rollout.resume [Resume rollout]: Rollout resumed
-kubernetes kubernetes.rollout.rollback [Roll back to this revision]: Roll back to this revision succeeded
+kubernetes kubernetes.rollout.rollback [Roll back to this revision]: Roll back to this revision: done
 kubernetes kubernetes.cronjob.suspend [Suspend]: CronJob suspended | 2 CronJobs suspended
 kubernetes kubernetes.cronjob.resume [Resume]: CronJob resumed | 2 CronJobs resumed
 kubernetes kubernetes.cronjob.trigger [Trigger now]: Job started from web-1
 kubernetes kubernetes.service.open [Open]: opens a url
 kubernetes kubernetes.pod.open [Open]: opens a url
-kubernetes kubernetes.pod.debug [Debug]: Debug succeeded
+kubernetes kubernetes.pod.debug [Debug]: Debug: done
 kubernetes kubernetes.cluster.shell [Cluster Shell]: opens a dock
 kubernetes kubernetes.cluster.apply [Apply YAML]: opens a dialog
 kubernetes kubernetes.configmap.edit [Edit value]: opens a dialog
@@ -192,15 +192,15 @@ kubernetes kubernetes.create.customresourcedefinition [Create Definition]: opens
 kubernetes kubernetes.create.customresource [Create]: opens a dialog
 server_monitor server_monitor.process.terminate [Terminate]: Process terminated | 2 processes terminated
 server_monitor server_monitor.process.kill [Kill]: Process killed | 2 processes killed
-server_monitor server_monitor.process.send_signal [Send signal]: Send signal succeeded
+server_monitor server_monitor.process.send_signal [Send signal]: Send signal: done
 server_monitor server_monitor.process.renice [Change priority]: Priority changed
-server_monitor server_monitor.process.raise_priority [Raise above normal]: Raise above normal succeeded
+server_monitor server_monitor.process.raise_priority [Raise above normal]: Raise above normal: done
 server_monitor server_monitor.service.start [Start]: Service started | 2 services started
 server_monitor server_monitor.service.stop [Stop]: Service stopped | 2 services stopped
 server_monitor server_monitor.service.restart [Restart]: Service restarted | 2 services restarted
-server_monitor server_monitor.service.reload [Reload]: Reload succeeded
-server_monitor server_monitor.service.enable [Enable at boot]: Enable at boot succeeded
-server_monitor server_monitor.service.disable [Disable at boot]: Disable at boot succeeded
+server_monitor server_monitor.service.reload [Reload]: Reload: done
+server_monitor server_monitor.service.enable [Enable at boot]: Enable at boot: done
+server_monitor server_monitor.service.disable [Disable at boot]: Disable at boot: done
 server_monitor server_monitor.service.logs [Logs]: opens a dock
 postgresql postgresql.database.create [Create database]: Database created
 postgresql postgresql.database.drop [Drop database]: Database dropped | 2 databases dropped
@@ -221,7 +221,7 @@ postgresql postgresql.table.row.delete [Delete row]: Row deleted | 2 rows delete
 postgresql postgresql.table.truncate [Truncate]: Table truncated | 2 tables truncated
 postgresql postgresql.table.drop [Drop table]: Table dropped | 2 tables dropped
 postgresql postgresql.view.drop [Drop view]: View dropped | 2 views dropped
-postgresql postgresql.session.cancel [Cancel query]: Query canceled | Cancel the running query of 2 sessions succeeded
+postgresql postgresql.session.cancel [Cancel query]: Query canceled | Cancel query: done for 2 sessions
 postgresql postgresql.session.terminate [Terminate session]: Session terminated | 2 sessions terminated
 mysql mysql.database.create [Create database]: Database created
 mysql mysql.table.create [Create table]: Table created
@@ -241,7 +241,7 @@ mysql mysql.column.alter [Alter column]: Column altered
 mysql mysql.user.create [Create user]: User created
 mysql mysql.user.grant [Grant privileges]: Privileges granted
 mysql mysql.user.drop [Drop user]: User dropped | 2 users dropped
-mysql mysql.thread.kill_query [Kill query]: Statement killed | Kill the running statement of 2 connections succeeded
+mysql mysql.thread.kill_query [Kill query]: Statement killed | Kill query: done for 2 connections
 mysql mysql.thread.kill_connection [Kill connection]: Connection killed | 2 connections killed
 redis redis.client.kill [Kill connection]: Client connection closed | 2 client connections closed
 mongodb mongodb.database.create [Create database]: Database created
@@ -259,6 +259,6 @@ ldap ldap.entry.member.add [Add member]: Member added
 ldap ldap.entry.member.remove [Remove member]: Member "web-1" removed | 2 members removed
 ldap ldap.entry.password [Set password]: Password set
 ldap ldap.ldif.export [Export LDIF]: opens a url
-ldap ldap.ldif.import [Import LDIF]: Import LDIF succeeded
+ldap ldap.ldif.import [Import LDIF]: Import LDIF: done
 ldap ldap.entry.delete [Delete entry]: Entry deleted | 2 entries deleted
 ldap ldap.entry.delete_subtree [Delete subtree]: Subtree deleted

@@ -2,12 +2,14 @@
   {
     "plugin": "ssh",
     "id": "ssh.snippet.create",
-    "label": "New snippet"
+    "label": "New snippet",
+    "hasInput": true
   },
   {
     "plugin": "ssh",
     "id": "ssh.snippet.run",
-    "label": "Run"
+    "label": "Run",
+    "confirmText": "Run this snippet on the SSH host?"
   },
   {
     "plugin": "ssh",
@@ -27,13 +29,15 @@
       "one": "tunnel",
       "other": "tunnels"
     },
-    "target": "${input.name}"
+    "target": "${input.name}",
+    "hasInput": true
   },
   {
     "plugin": "ssh",
     "id": "ssh.tunnel.open",
     "label": "Open",
     "target": "${record.name}",
+    "confirmText": "Opens ${record.target}, a service on the SSH server's network, in a new tab. Every request through it is audited.",
     "open": "url"
   },
   {
@@ -50,7 +54,8 @@
   {
     "plugin": "s3",
     "id": "s3.bucket.create",
-    "label": "Create bucket"
+    "label": "Create bucket",
+    "hasInput": true
   },
   {
     "plugin": "s3",
@@ -67,22 +72,27 @@
       "one": "bucket",
       "other": "buckets"
     },
+    "confirmText": "A bucket must be empty to be deleted.",
     "bulk": true
   },
   {
     "plugin": "s3",
     "id": "s3.bucket.versioning.set",
-    "label": "Edit versioning"
+    "label": "Edit versioning",
+    "confirmText": "Change bucket versioning? After versioning is enabled, S3 only allows suspending it.",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.container.create",
-    "label": "New container"
+    "label": "New container",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.container.open",
     "label": "Open port",
+    "hasInput": true,
     "open": "url"
   },
   {
@@ -133,22 +143,28 @@
       "one": "container",
       "other": "containers"
     },
+    "confirmText": "The process is killed without a chance to clean up.",
+    "hasInput": true,
     "bulk": true
   },
   {
     "plugin": "docker",
     "id": "docker.container.rename",
-    "label": "Rename"
+    "label": "Rename",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.container.commit",
-    "label": "Commit image"
+    "label": "Commit image",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.container.redeploy",
-    "label": "Redeploy"
+    "label": "Redeploy",
+    "confirmText": "Recreate this container from its current configuration? The existing container will be removed first.",
+    "hasInput": true
   },
   {
     "plugin": "docker",
@@ -160,29 +176,34 @@
       "other": "containers"
     },
     "target": "${resource.name}",
+    "confirmText": "Anonymous volumes are removed too; named volumes are not.",
     "bulk": true
   },
   {
     "plugin": "docker",
     "id": "docker.image.pull",
     "label": "Pull image",
+    "hasInput": true,
     "open": "dock",
     "panel": "task_progress"
   },
   {
     "plugin": "docker",
     "id": "docker.image.build",
-    "label": "Build image"
+    "label": "Build image",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.image.tag",
-    "label": "Tag"
+    "label": "Tag",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.image.push",
-    "label": "Push"
+    "label": "Push",
+    "hasInput": true
   },
   {
     "plugin": "docker",
@@ -194,17 +215,20 @@
       "other": "images"
     },
     "target": "${resource.name}",
+    "confirmText": "Untagged child layers are pruned.",
     "bulk": true
   },
   {
     "plugin": "docker",
     "id": "docker.volume.create",
-    "label": "Create volume"
+    "label": "Create volume",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.volume.backup",
     "label": "Backup",
+    "confirmText": "Download this volume as a tar archive through a temporary helper container?",
     "open": "url"
   },
   {
@@ -216,22 +240,26 @@
       "other": "volumes"
     },
     "target": "${resource.name}",
+    "confirmText": "Volume data is permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "docker",
     "id": "docker.network.create",
-    "label": "Create network"
+    "label": "Create network",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.network.connect",
-    "label": "Connect container"
+    "label": "Connect container",
+    "hasInput": true
   },
   {
     "plugin": "docker",
     "id": "docker.network.disconnect",
-    "label": "Disconnect container"
+    "label": "Disconnect container",
+    "hasInput": true
   },
   {
     "plugin": "docker",
@@ -247,17 +275,20 @@
   {
     "plugin": "docker",
     "id": "docker.compose.up",
-    "label": "Start project"
+    "label": "Start project",
+    "confirmText": "Start every stopped container in this Compose project?"
   },
   {
     "plugin": "docker",
     "id": "docker.compose.stop",
-    "label": "Stop project"
+    "label": "Stop project",
+    "confirmText": "Stop every running container in this Compose project? They are kept and can be started again."
   },
   {
     "plugin": "docker",
     "id": "docker.compose.restart",
-    "label": "Restart project"
+    "label": "Restart project",
+    "confirmText": "Restart every container in this Compose project?"
   },
   {
     "plugin": "docker",
@@ -270,6 +301,7 @@
     },
     "target": "${resource.name}",
     "successText": "Containers of ${resource.name} removed",
+    "confirmText": "Anonymous volumes are removed too; named volumes remain.",
     "bulk": true
   },
   {
@@ -280,7 +312,8 @@
     "noun": {
       "one": "container",
       "other": "containers"
-    }
+    },
+    "confirmText": "Their writable layers and logs are deleted."
   },
   {
     "plugin": "docker",
@@ -290,7 +323,8 @@
     "noun": {
       "one": "image",
       "other": "images"
-    }
+    },
+    "confirmText": "Untagged layers are deleted; tagged images stay."
   },
   {
     "plugin": "docker",
@@ -300,7 +334,8 @@
     "noun": {
       "one": "image",
       "other": "images"
-    }
+    },
+    "confirmText": "Every image no container uses is deleted, tagged ones included."
   },
   {
     "plugin": "docker",
@@ -310,7 +345,8 @@
     "noun": {
       "one": "volume",
       "other": "volumes"
-    }
+    },
+    "confirmText": "Their data is permanently deleted, named volumes included."
   },
   {
     "plugin": "docker",
@@ -326,6 +362,8 @@
     "plugin": "docker",
     "id": "docker.engine.shell",
     "label": "Docker shell",
+    "confirmText": "Open a Docker shell with access to the Docker daemon?",
+    "hasInput": true,
     "open": "dock",
     "panel": "terminal"
   },
@@ -333,22 +371,27 @@
     "plugin": "swarm",
     "id": "swarm.service.open",
     "label": "Open port",
+    "hasInput": true,
     "open": "url"
   },
   {
     "plugin": "swarm",
     "id": "swarm.service.scale",
-    "label": "Scale"
+    "label": "Scale",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.service.update",
-    "label": "Update"
+    "label": "Update",
+    "confirmText": "Update this service and trigger a rollout?",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.service.rollback",
-    "label": "Rollback"
+    "label": "Rollback",
+    "confirmText": "Roll this service back to its previous spec?"
   },
   {
     "plugin": "swarm",
@@ -359,6 +402,8 @@
       "other": "services"
     },
     "target": "${resource.name}",
+    "confirmText": "Running tasks are stopped and removed.",
+    "confirmTextOne": "Its running tasks are stopped and removed.",
     "bulk": true
   },
   {
@@ -370,6 +415,7 @@
       "other": "nodes"
     },
     "target": "${resource.name}",
+    "confirmText": "Its tasks are rescheduled on other nodes.",
     "bulk": true
   },
   {
@@ -381,6 +427,7 @@
       "other": "nodes"
     },
     "target": "${resource.name}",
+    "confirmText": "No new tasks are scheduled on it; running tasks stay.",
     "bulk": true
   },
   {
@@ -403,17 +450,22 @@
       "other": "services"
     },
     "target": "${resource.name}",
+    "confirmText": "Every task is replaced in a rolling update.",
     "bulk": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.node.update",
-    "label": "Update"
+    "label": "Update",
+    "confirmText": "Update this node's availability or role? Draining reschedules its tasks.",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.stack.deploy",
-    "label": "Deploy stack"
+    "label": "Deploy stack",
+    "confirmText": "Create or update stack services from the submitted service specs? Run this from a manager node.",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
@@ -425,12 +477,14 @@
       "other": "stacks"
     },
     "successText": "Services of ${resource.name} removed",
+    "confirmText": "Stack-scoped networks and volumes are not removed.",
     "bulk": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.secret.create",
-    "label": "Create secret"
+    "label": "Create secret",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
@@ -441,12 +495,14 @@
       "other": "secrets"
     },
     "target": "${resource.name}",
+    "confirmText": "Services that still use it cannot start new tasks until it is recreated.",
     "bulk": true
   },
   {
     "plugin": "swarm",
     "id": "swarm.config.create",
-    "label": "Create config"
+    "label": "Create config",
+    "hasInput": true
   },
   {
     "plugin": "swarm",
@@ -462,12 +518,14 @@
   {
     "plugin": "podman",
     "id": "podman.container.create",
-    "label": "New container"
+    "label": "New container",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.container.open",
     "label": "Open port",
+    "hasInput": true,
     "open": "url"
   },
   {
@@ -518,22 +576,28 @@
       "one": "container",
       "other": "containers"
     },
+    "confirmText": "The process is killed without a chance to clean up.",
+    "hasInput": true,
     "bulk": true
   },
   {
     "plugin": "podman",
     "id": "podman.container.rename",
-    "label": "Rename"
+    "label": "Rename",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.container.commit",
-    "label": "Commit image"
+    "label": "Commit image",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.container.redeploy",
-    "label": "Redeploy"
+    "label": "Redeploy",
+    "confirmText": "Recreate this container from its current configuration? The existing container will be removed first.",
+    "hasInput": true
   },
   {
     "plugin": "podman",
@@ -545,29 +609,34 @@
       "other": "containers"
     },
     "target": "${resource.name}",
+    "confirmText": "Anonymous volumes are removed too; named volumes are not.",
     "bulk": true
   },
   {
     "plugin": "podman",
     "id": "podman.image.pull",
     "label": "Pull image",
+    "hasInput": true,
     "open": "dock",
     "panel": "task_progress"
   },
   {
     "plugin": "podman",
     "id": "podman.image.build",
-    "label": "Build image"
+    "label": "Build image",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.image.tag",
-    "label": "Tag"
+    "label": "Tag",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.image.push",
-    "label": "Push"
+    "label": "Push",
+    "hasInput": true
   },
   {
     "plugin": "podman",
@@ -579,17 +648,20 @@
       "other": "images"
     },
     "target": "${resource.name}",
+    "confirmText": "Untagged child layers are pruned.",
     "bulk": true
   },
   {
     "plugin": "podman",
     "id": "podman.volume.create",
-    "label": "Create volume"
+    "label": "Create volume",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.volume.backup",
     "label": "Backup",
+    "confirmText": "Download this volume as a tar archive through a temporary helper container?",
     "open": "url"
   },
   {
@@ -601,22 +673,26 @@
       "other": "volumes"
     },
     "target": "${resource.name}",
+    "confirmText": "Volume data is permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "podman",
     "id": "podman.network.create",
-    "label": "Create network"
+    "label": "Create network",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.network.connect",
-    "label": "Connect container"
+    "label": "Connect container",
+    "hasInput": true
   },
   {
     "plugin": "podman",
     "id": "podman.network.disconnect",
-    "label": "Disconnect container"
+    "label": "Disconnect container",
+    "hasInput": true
   },
   {
     "plugin": "podman",
@@ -632,17 +708,20 @@
   {
     "plugin": "podman",
     "id": "podman.compose.up",
-    "label": "Start project"
+    "label": "Start project",
+    "confirmText": "Start every stopped container in this Compose project?"
   },
   {
     "plugin": "podman",
     "id": "podman.compose.stop",
-    "label": "Stop project"
+    "label": "Stop project",
+    "confirmText": "Stop every running container in this Compose project? They are kept and can be started again."
   },
   {
     "plugin": "podman",
     "id": "podman.compose.restart",
-    "label": "Restart project"
+    "label": "Restart project",
+    "confirmText": "Restart every container in this Compose project?"
   },
   {
     "plugin": "podman",
@@ -655,6 +734,7 @@
     },
     "target": "${resource.name}",
     "successText": "Containers of ${resource.name} removed",
+    "confirmText": "Anonymous volumes are removed too; named volumes remain.",
     "bulk": true
   },
   {
@@ -665,7 +745,8 @@
     "noun": {
       "one": "container",
       "other": "containers"
-    }
+    },
+    "confirmText": "Their writable layers and logs are deleted."
   },
   {
     "plugin": "podman",
@@ -675,7 +756,8 @@
     "noun": {
       "one": "image",
       "other": "images"
-    }
+    },
+    "confirmText": "Untagged layers are deleted; tagged images stay."
   },
   {
     "plugin": "podman",
@@ -685,7 +767,8 @@
     "noun": {
       "one": "image",
       "other": "images"
-    }
+    },
+    "confirmText": "Every image no container uses is deleted, tagged ones included."
   },
   {
     "plugin": "podman",
@@ -695,7 +778,8 @@
     "noun": {
       "one": "volume",
       "other": "volumes"
-    }
+    },
+    "confirmText": "Their data is permanently deleted, named volumes included."
   },
   {
     "plugin": "podman",
@@ -715,12 +799,14 @@
   {
     "plugin": "podman",
     "id": "podman.pod.stop",
-    "label": "Stop"
+    "label": "Stop",
+    "confirmText": "Stop this pod?"
   },
   {
     "plugin": "podman",
     "id": "podman.pod.restart",
-    "label": "Restart"
+    "label": "Restart",
+    "confirmText": "Restart this pod?"
   },
   {
     "plugin": "podman",
@@ -731,6 +817,8 @@
       "other": "pods"
     },
     "target": "${resource.name}",
+    "confirmText": "Their containers are removed too.",
+    "confirmTextOne": "Its containers are removed too.",
     "bulk": true
   },
   {
@@ -741,48 +829,57 @@
   {
     "plugin": "proxmox",
     "id": "act.qemu.shutdown",
-    "label": "Shutdown"
+    "label": "Shutdown",
+    "confirmText": "Gracefully shut down this guest?"
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.reboot",
-    "label": "Reboot"
+    "label": "Reboot",
+    "confirmText": "Reboot this guest?"
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.stop",
-    "label": "Stop"
+    "label": "Stop",
+    "confirmText": "Force stop this guest? Unsaved state is lost."
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.migrate",
-    "label": "Migrate"
+    "label": "Migrate",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.snapshot.create",
-    "label": "Snapshot"
+    "label": "Snapshot",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.backup",
     "label": "Backup now",
-    "successText": "Backup of ${resource.name} started"
+    "successText": "Backup of ${resource.name} started",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.clone",
-    "label": "Clone"
+    "label": "Clone",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.destroy",
-    "label": "Destroy"
+    "label": "Destroy",
+    "confirmText": "Destroy this guest and all its disks? This cannot be undone."
   },
   {
     "plugin": "proxmox",
     "id": "act.qemu.suspend",
-    "label": "Suspend"
+    "label": "Suspend",
+    "confirmText": "Suspend this VM to disk?"
   },
   {
     "plugin": "proxmox",
@@ -792,7 +889,8 @@
   {
     "plugin": "proxmox",
     "id": "act.qemu.resize",
-    "label": "Resize disk"
+    "label": "Resize disk",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
@@ -803,7 +901,8 @@
       "one": "snapshot",
       "other": "snapshots"
     },
-    "successText": "Rolled back to snapshot ${resource.name}"
+    "successText": "Rolled back to snapshot ${resource.name}",
+    "confirmText": "Everything since it was taken is lost."
   },
   {
     "plugin": "proxmox",
@@ -819,7 +918,9 @@
     "plugin": "proxmox",
     "id": "act.qemu.backup.restore",
     "label": "Restore",
-    "target": "${option.vmid}"
+    "target": "${option.vmid}",
+    "confirmText": "Restore this backup archive into ${option.vmid}.",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
@@ -829,43 +930,51 @@
   {
     "plugin": "proxmox",
     "id": "act.lxc.shutdown",
-    "label": "Shutdown"
+    "label": "Shutdown",
+    "confirmText": "Gracefully shut down this guest?"
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.reboot",
-    "label": "Reboot"
+    "label": "Reboot",
+    "confirmText": "Reboot this guest?"
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.stop",
-    "label": "Stop"
+    "label": "Stop",
+    "confirmText": "Force stop this guest? Unsaved state is lost."
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.migrate",
-    "label": "Migrate"
+    "label": "Migrate",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.snapshot.create",
-    "label": "Snapshot"
+    "label": "Snapshot",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.backup",
     "label": "Backup now",
-    "successText": "Backup of ${resource.name} started"
+    "successText": "Backup of ${resource.name} started",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.clone",
-    "label": "Clone"
+    "label": "Clone",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
     "id": "act.lxc.destroy",
-    "label": "Destroy"
+    "label": "Destroy",
+    "confirmText": "Destroy this guest and all its disks? This cannot be undone."
   },
   {
     "plugin": "proxmox",
@@ -876,7 +985,8 @@
       "one": "snapshot",
       "other": "snapshots"
     },
-    "successText": "Rolled back to snapshot ${resource.name}"
+    "successText": "Rolled back to snapshot ${resource.name}",
+    "confirmText": "Everything since it was taken is lost."
   },
   {
     "plugin": "proxmox",
@@ -892,7 +1002,9 @@
     "plugin": "proxmox",
     "id": "act.lxc.backup.restore",
     "label": "Restore",
-    "target": "${option.vmid}"
+    "target": "${option.vmid}",
+    "confirmText": "Restore this backup archive into ${option.vmid}.",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
@@ -903,7 +1015,9 @@
       "one": "node",
       "other": "nodes"
     },
-    "successText": "Power command sent to ${resource.name}"
+    "successText": "Power command sent to ${resource.name}",
+    "confirmText": "Running guests are affected.",
+    "hasInput": true
   },
   {
     "plugin": "proxmox",
@@ -925,6 +1039,7 @@
       "other": "backup archives"
     },
     "target": "${resource.uid}",
+    "confirmText": "This cannot be undone.",
     "bulk": true
   },
   {
@@ -936,6 +1051,7 @@
       "other": "resources"
     },
     "target": "${resource.namespace}/${resource.name}",
+    "confirmText": "Kubernetes may also delete dependent objects through owner references and finalizers.",
     "bulk": true
   },
   {
@@ -947,22 +1063,26 @@
       "other": "custom resources"
     },
     "target": "${resource.namespace}/${resource.name}",
+    "confirmText": "Kubernetes may also delete dependent objects through owner references and finalizers.",
     "bulk": true
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.resource.scale",
-    "label": "Scale replicas"
+    "label": "Scale replicas",
+    "hasInput": true
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.resource.restart",
-    "label": "Restart rollout"
+    "label": "Restart rollout",
+    "confirmText": "Restart this workload by updating its pod template? This starts a rolling replacement of matching Pods."
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.node.cordon",
-    "label": "Cordon"
+    "label": "Cordon",
+    "confirmText": "Mark this node unschedulable?"
   },
   {
     "plugin": "kubernetes",
@@ -972,12 +1092,15 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.node.drain",
-    "label": "Drain"
+    "label": "Drain",
+    "confirmText": "Cordon this node and evict eligible Pods? DaemonSet and mirror Pods are skipped; PodDisruptionBudgets can block eviction.",
+    "hasInput": true
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.rollout.undo",
-    "label": "Undo rollout"
+    "label": "Undo rollout",
+    "confirmText": "Roll back to the previous revision of the pod template? This starts a rolling replacement of matching Pods."
   },
   {
     "plugin": "kubernetes",
@@ -994,7 +1117,8 @@
     "id": "kubernetes.rollout.rollback",
     "label": "Roll back to this revision",
     "target": "${record.workload} to revision ${record.revision}",
-    "successText": "${record.workload} rolled back to revision ${record.revision}"
+    "successText": "${record.workload} rolled back to revision ${record.revision}",
+    "confirmText": "Restore the pod template of this revision? This starts a rolling replacement of matching Pods."
   },
   {
     "plugin": "kubernetes",
@@ -1004,6 +1128,7 @@
       "one": "CronJob",
       "other": "CronJobs"
     },
+    "confirmText": "Stop scheduling new Jobs from this CronJob? Running Jobs keep running.",
     "bulk": true
   },
   {
@@ -1020,29 +1145,35 @@
     "plugin": "kubernetes",
     "id": "kubernetes.cronjob.trigger",
     "label": "Trigger now",
-    "successText": "Job started from ${resource.name}"
+    "successText": "Job started from ${resource.name}",
+    "confirmText": "Create a one-off Job from this CronJob now? This does not change the schedule."
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.service.open",
     "label": "Open",
+    "hasInput": true,
     "open": "url"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.pod.open",
     "label": "Open",
+    "hasInput": true,
     "open": "url"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.pod.debug",
-    "label": "Debug"
+    "label": "Debug",
+    "confirmText": "Add an ephemeral debug container to this pod and open a shell? The container persists until the pod is recreated.",
+    "hasInput": true
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.cluster.shell",
     "label": "Cluster Shell",
+    "confirmText": "Open a cluster shell with elevated in-cluster permissions?",
     "open": "dock",
     "panel": "terminal"
   },
@@ -1050,6 +1181,7 @@
     "plugin": "kubernetes",
     "id": "kubernetes.cluster.apply",
     "label": "Apply YAML",
+    "hasInput": true,
     "open": "dialog",
     "panel": "code_editor"
   },
@@ -1064,7 +1196,8 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.configmap.key.add",
-    "label": "Add key"
+    "label": "Add key",
+    "hasInput": true
   },
   {
     "plugin": "kubernetes",
@@ -1075,6 +1208,7 @@
       "other": "keys"
     },
     "target": "${record.key}",
+    "confirmText": "Remove this key? Pods that read it pick up the change or fail on their next start.",
     "bulk": true
   },
   {
@@ -1082,13 +1216,15 @@
     "id": "kubernetes.secret.edit",
     "label": "Reveal value",
     "target": "${record.key} in ${record.name}",
+    "confirmText": "Show this Secret value in clear text? The reveal is recorded in the audit log.",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.secret.key.add",
-    "label": "Add key"
+    "label": "Add key",
+    "hasInput": true
   },
   {
     "plugin": "kubernetes",
@@ -1099,6 +1235,7 @@
       "other": "keys"
     },
     "target": "${record.key}",
+    "confirmText": "Remove this key? Pods that read it pick up the change or fail on their next start.",
     "bulk": true
   },
   {
@@ -1390,6 +1527,8 @@
       "other": "processes"
     },
     "target": "${record.name} (PID ${record.pid})",
+    "confirmText": "Each process is sent SIGTERM and may save its work before it exits.",
+    "confirmTextOne": "The process is sent SIGTERM and may save its work before it exits.",
     "bulk": true
   },
   {
@@ -1401,25 +1540,32 @@
       "other": "processes"
     },
     "target": "${record.name} (PID ${record.pid})",
+    "confirmText": "Each process is sent SIGKILL and ends at once, without saving its work or cleaning up.",
+    "confirmTextOne": "The process is sent SIGKILL and ends at once, without saving its work or cleaning up.",
     "bulk": true
   },
   {
     "plugin": "server_monitor",
     "id": "server_monitor.process.send_signal",
     "label": "Send signal",
-    "target": "${record.name} (PID ${record.pid})"
+    "target": "${record.name} (PID ${record.pid})",
+    "confirmText": "Most signals end or pause the process; check what it does with the one you pick.",
+    "hasInput": true
   },
   {
     "plugin": "server_monitor",
     "id": "server_monitor.process.renice",
     "label": "Change priority",
-    "target": "${record.name} (PID ${record.pid})"
+    "target": "${record.name} (PID ${record.pid})",
+    "hasInput": true
   },
   {
     "plugin": "server_monitor",
     "id": "server_monitor.process.raise_priority",
     "label": "Raise above normal",
-    "target": "${record.name} (PID ${record.pid})"
+    "target": "${record.name} (PID ${record.pid})",
+    "confirmText": "A negative nice value lets the process take CPU time from everything else on the host.",
+    "hasInput": true
   },
   {
     "plugin": "server_monitor",
@@ -1441,6 +1587,8 @@
       "other": "services"
     },
     "target": "${record.unit}",
+    "confirmText": "The services stop, and whatever depends on them loses them until they are started again.",
+    "confirmTextOne": "The service stops, and whatever depends on it loses it until it is started again.",
     "bulk": true
   },
   {
@@ -1452,6 +1600,8 @@
       "other": "services"
     },
     "target": "${record.unit}",
+    "confirmText": "The services stop and start again; their open connections are dropped.",
+    "confirmTextOne": "The service stops and starts again; its open connections are dropped.",
     "bulk": true
   },
   {
@@ -1484,7 +1634,8 @@
       "one": "service",
       "other": "services"
     },
-    "target": "${record.unit}"
+    "target": "${record.unit}",
+    "confirmText": "The service no longer starts when the host boots. It keeps running until it is stopped."
   },
   {
     "plugin": "server_monitor",
@@ -1497,7 +1648,8 @@
   {
     "plugin": "postgresql",
     "id": "postgresql.database.create",
-    "label": "Create database"
+    "label": "Create database",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
@@ -1507,12 +1659,14 @@
       "one": "database",
       "other": "databases"
     },
+    "confirmText": "All schemas and data are permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.schema.create",
-    "label": "Create schema"
+    "label": "Create schema",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
@@ -1522,22 +1676,26 @@
       "one": "schema",
       "other": "schemas"
     },
+    "confirmText": "A schema must be empty to be dropped.",
     "bulk": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.table.create",
-    "label": "Create table"
+    "label": "Create table",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.table.create.in_database",
-    "label": "Create table"
+    "label": "Create table",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.column.add",
-    "label": "Add column"
+    "label": "Add column",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
@@ -1547,22 +1705,26 @@
       "one": "column",
       "other": "columns"
     },
+    "confirmText": "Column data is permanently removed.",
     "bulk": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.column.rename",
-    "label": "Rename column"
+    "label": "Rename column",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.column.alter",
-    "label": "Change type"
+    "label": "Change type",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.constraint.add",
-    "label": "Add constraint"
+    "label": "Add constraint",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
@@ -1577,12 +1739,14 @@
   {
     "plugin": "postgresql",
     "id": "postgresql.table.rename",
-    "label": "Rename table"
+    "label": "Rename table",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
     "id": "postgresql.index.create",
-    "label": "Create index"
+    "label": "Create index",
+    "hasInput": true
   },
   {
     "plugin": "postgresql",
@@ -1602,6 +1766,7 @@
       "one": "row",
       "other": "rows"
     },
+    "confirmText": "This cannot be undone.",
     "bulk": true
   },
   {
@@ -1612,6 +1777,7 @@
       "one": "table",
       "other": "tables"
     },
+    "confirmText": "Every row is deleted.",
     "bulk": true
   },
   {
@@ -1622,6 +1788,7 @@
       "one": "table",
       "other": "tables"
     },
+    "confirmText": "Table definitions and data are permanently deleted.",
     "bulk": true
   },
   {
@@ -1645,6 +1812,8 @@
     },
     "target": "${record.pid} (${record.user})",
     "successText": "Query canceled",
+    "confirmText": "Open transactions are rolled back; sessions stay connected.",
+    "confirmTextOne": "Its open transaction is rolled back; the session stays connected.",
     "bulk": true
   },
   {
@@ -1656,22 +1825,27 @@
       "other": "sessions"
     },
     "target": "${record.pid} (${record.user})",
+    "confirmText": "Backends are killed, open transactions are rolled back and clients are disconnected.",
+    "confirmTextOne": "The backend is killed, its open transaction is rolled back and the client is disconnected.",
     "bulk": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.database.create",
-    "label": "Create database"
+    "label": "Create database",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.table.create",
-    "label": "Create table"
+    "label": "Create table",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.column.add",
-    "label": "Add column"
+    "label": "Add column",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
@@ -1681,12 +1855,14 @@
       "one": "column",
       "other": "columns"
     },
+    "confirmText": "Column data is permanently removed.",
     "bulk": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.index.create",
-    "label": "Create index"
+    "label": "Create index",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
@@ -1706,6 +1882,7 @@
       "one": "row",
       "other": "rows"
     },
+    "confirmText": "This cannot be undone.",
     "bulk": true
   },
   {
@@ -1716,6 +1893,7 @@
       "one": "table",
       "other": "tables"
     },
+    "confirmText": "Every row is deleted.",
     "bulk": true
   },
   {
@@ -1726,12 +1904,14 @@
       "one": "table",
       "other": "tables"
     },
+    "confirmText": "Table definitions and data are permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.table.rename",
-    "label": "Rename table"
+    "label": "Rename table",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
@@ -1751,12 +1931,14 @@
       "one": "database",
       "other": "databases"
     },
+    "confirmText": "All tables, views and data are permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.constraint.add",
-    "label": "Add constraint"
+    "label": "Add constraint",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
@@ -1771,18 +1953,23 @@
   {
     "plugin": "mysql",
     "id": "mysql.column.alter",
-    "label": "Alter column"
+    "label": "Alter column",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.user.create",
-    "label": "Create user"
+    "label": "Create user",
+    "confirmText": "Create this MySQL user?",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
     "id": "mysql.user.grant",
     "label": "Grant privileges",
-    "target": "${resource.name}@${resource.namespace}"
+    "target": "${resource.name}@${resource.namespace}",
+    "confirmText": "Grant these privileges to this MySQL user?",
+    "hasInput": true
   },
   {
     "plugin": "mysql",
@@ -1793,6 +1980,8 @@
       "other": "users"
     },
     "target": "${resource.name}@${resource.namespace}",
+    "confirmText": "Their privileges are permanently removed.",
+    "confirmTextOne": "Its privileges are permanently removed.",
     "bulk": true
   },
   {
@@ -1806,6 +1995,8 @@
     },
     "target": "${record.id} (${record.user}@${record.host})",
     "successText": "Statement killed",
+    "confirmText": "Statements are aborted; connections stay open.",
+    "confirmTextOne": "The statement is aborted; the connection stays open.",
     "bulk": true
   },
   {
@@ -1817,6 +2008,8 @@
       "other": "connections"
     },
     "target": "${record.id} (${record.user}@${record.host})",
+    "confirmText": "Open transactions are rolled back and clients are disconnected.",
+    "confirmTextOne": "Its open transaction is rolled back and the client is disconnected.",
     "bulk": true
   },
   {
@@ -1829,28 +2022,34 @@
       "other": "client connections"
     },
     "target": "client ${record.id} (${record.addr})",
+    "confirmText": "Their blocking calls and subscriptions end, and clients that reconnect come back with a new id.",
+    "confirmTextOne": "Its blocking calls and subscriptions end, and a client that reconnects comes back with a new id.",
     "bulk": true
   },
   {
     "plugin": "mongodb",
     "id": "mongodb.database.create",
-    "label": "Create database"
+    "label": "Create database",
+    "hasInput": true
   },
   {
     "plugin": "mongodb",
     "id": "mongodb.database.drop",
     "label": "Drop database",
-    "target": "${resource.name}"
+    "target": "${resource.name}",
+    "confirmText": "Every collection, document and index in it is permanently deleted."
   },
   {
     "plugin": "mongodb",
     "id": "mongodb.collection.create",
-    "label": "Create collection"
+    "label": "Create collection",
+    "hasInput": true
   },
   {
     "plugin": "mongodb",
     "id": "mongodb.index.create",
-    "label": "Create index"
+    "label": "Create index",
+    "hasInput": true
   },
   {
     "plugin": "mongodb",
@@ -1870,12 +2069,14 @@
       "one": "collection",
       "other": "collections"
     },
+    "confirmText": "All documents are permanently deleted.",
     "bulk": true
   },
   {
     "plugin": "mongodb",
     "id": "mongodb.document.create",
     "label": "Create document",
+    "hasInput": true,
     "open": "dialog",
     "panel": "code_editor"
   },
@@ -1892,23 +2093,28 @@
   {
     "plugin": "ldap",
     "id": "ldap.entry.add",
-    "label": "Add child entry"
+    "label": "Add child entry",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
     "id": "ldap.entry.rename",
     "label": "Rename or move",
-    "successText": "Entry renamed or moved"
+    "successText": "Entry renamed or moved",
+    "confirmText": "Rename or move this entry? Existing references to its DN may need to be updated.",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
     "id": "ldap.entry.objectclass.add",
-    "label": "Add object class"
+    "label": "Add object class",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
     "id": "ldap.entry.member.add",
-    "label": "Add member"
+    "label": "Add member",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
@@ -1919,12 +2125,15 @@
       "other": "members"
     },
     "target": "${record.name}",
+    "confirmText": "The members lose whatever access this group grants.",
+    "confirmTextOne": "The member loses whatever access this group grants.",
     "bulk": true
   },
   {
     "plugin": "ldap",
     "id": "ldap.entry.password",
-    "label": "Set password"
+    "label": "Set password",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
@@ -1935,7 +2144,9 @@
   {
     "plugin": "ldap",
     "id": "ldap.ldif.import",
-    "label": "Import LDIF"
+    "label": "Import LDIF",
+    "confirmText": "The records are applied to the directory as written, including any deletes and renames. Every record is checked first; nothing is applied if one is invalid or not permitted, and applying stops at the first record the server refuses.",
+    "hasInput": true
   },
   {
     "plugin": "ldap",
@@ -1945,11 +2156,14 @@
       "one": "entry",
       "other": "entries"
     },
+    "confirmText": "Entries are permanently removed from the directory.",
+    "confirmTextOne": "The entry is permanently removed from the directory.",
     "bulk": true
   },
   {
     "plugin": "ldap",
     "id": "ldap.entry.delete_subtree",
-    "label": "Delete subtree"
+    "label": "Delete subtree",
+    "confirmText": "This entry and every entry below it are permanently removed from the directory."
   }
 ]
