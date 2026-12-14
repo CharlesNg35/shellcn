@@ -304,7 +304,7 @@ func (h handlers) list(rc *plugin.RequestContext) (any, error) {
 	} else {
 		var infos []os.FileInfo
 		if infos, err = fs.ReadDir(rc.Ctx, p); err == nil {
-			page = pageEntries(p, dirEntries(rc.Ctx, fs, p, infos), req)
+			page = listWindow(rc.Ctx, fs, p, infos, req)
 		}
 	}
 	if err != nil {
@@ -326,40 +326,69 @@ func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plug
 	return FilePage{Items: dirEntries(ctx, fs, p, infos), NextCursor: next, Path: p, Truncated: next != ""}, nil
 }
 
+// listWindow orders the whole folder, which needs only each link's kind, and
+// resolves link targets and owners for the requested page alone.
+func listWindow(ctx context.Context, fs Client, dir string, infos []os.FileInfo, req plugin.PageRequest) FilePage {
+	ordered := orderInfos(ctx, fs, dir, infos)
+	offset, end, next := pageWindow(len(ordered), req)
+	total := len(ordered)
+	return FilePage{Items: entriesOf(ctx, fs, dir, ordered[offset:end]), NextCursor: next, Total: &total, Path: dir, Truncated: next != ""}
+}
+
 func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []FileEntry {
+	return entriesOf(ctx, fs, dir, orderInfos(ctx, fs, dir, infos))
+}
+
+// listedInfo is an entry and whether it opens as a folder, which for a link
+// only a Stat of its target tells.
+type listedInfo struct {
+	info os.FileInfo
+	dir  bool
+}
+
+func orderInfos(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []listedInfo {
+	listed := make([]listedInfo, len(infos))
+	for i, info := range infos {
+		listed[i] = listedInfo{info: info, dir: info.IsDir()}
+		if isLink(info) {
+			// A link to a folder opens like a folder; delete still acts on the link.
+			if target, err := fs.Stat(ctx, joinRemote(dir, info.Name())); err == nil && target.IsDir() {
+				listed[i].dir = true
+			}
+		}
+	}
+	sort.Slice(listed, func(i, j int) bool {
+		if listed[i].dir != listed[j].dir {
+			return listed[i].dir
+		}
+		return strings.ToLower(listed[i].info.Name()) < strings.ToLower(listed[j].info.Name())
+	})
+	return listed
+}
+
+func entriesOf(ctx context.Context, fs Client, dir string, listed []listedInfo) []FileEntry {
 	linker, _ := fs.(Linker)
 	owners, _ := fs.(Chowner)
 	var users, groups map[int]string
-	if namer, ok := fs.(OwnerNamer); ok && owners != nil {
+	if namer, ok := fs.(OwnerNamer); ok && owners != nil && len(listed) > 0 {
 		users, groups = namer.OwnerNames(ctx)
 	}
-	entries := make([]FileEntry, 0, len(infos))
-	for _, info := range infos {
-		entry := fileEntry(joinRemote(dir, info.Name()), info)
+	entries := make([]FileEntry, 0, len(listed))
+	for _, l := range listed {
+		entry := fileEntry(joinRemote(dir, l.info.Name()), l.info)
+		entry.IsDir = l.dir
 		if owners != nil {
-			if uid, gid, ok := owners.Owner(info); ok {
+			if uid, gid, ok := owners.Owner(l.info); ok {
 				entry.Owner, entry.Group = idLabel(users, uid), idLabel(groups, gid)
 			}
 		}
-		if isLink(info) {
-			if linker != nil {
-				if target, err := linker.ReadLink(ctx, entry.Path); err == nil {
-					entry.Symlink = target
-				}
-			}
-			// A link to a folder opens like a folder; delete still acts on the link.
-			if target, err := fs.Stat(ctx, entry.Path); err == nil && target.IsDir() {
-				entry.IsDir = true
+		if linker != nil && isLink(l.info) {
+			if target, err := linker.ReadLink(ctx, entry.Path); err == nil {
+				entry.Symlink = target
 			}
 		}
 		entries = append(entries, entry)
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
 	return entries
 }
 
@@ -901,21 +930,16 @@ func fileEntry(p string, info os.FileInfo) FileEntry {
 	}
 }
 
-func pageEntries(currentPath string, entries []FileEntry, req plugin.PageRequest) FilePage {
-	offset := cursorOffset(req.Cursor)
-	if offset < 0 || offset > len(entries) {
+func pageWindow(total int, req plugin.PageRequest) (offset, end int, next string) {
+	offset = cursorOffset(req.Cursor)
+	if offset < 0 || offset > total {
 		offset = 0
 	}
-	end := offset + pageLimit(req.Limit)
-	if end > len(entries) {
-		end = len(entries)
-	}
-	next := ""
-	if end < len(entries) {
+	end = min(offset+pageLimit(req.Limit), total)
+	if end < total {
 		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end)))
 	}
-	total := len(entries)
-	return FilePage{Items: entries[offset:end], NextCursor: next, Total: &total, Path: currentPath, Truncated: next != ""}
+	return offset, end, next
 }
 
 func cursorOffset(cursor string) int {
