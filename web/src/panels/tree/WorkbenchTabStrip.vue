@@ -9,6 +9,7 @@ import type { MenuItem } from "primevue/menuitem";
 import AppIcon from "@/components/AppIcon.vue";
 import TabPinButton from "../core/TabPinButton.vue";
 import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
+import { useEndedWatchesStore } from "@/stores/endedWatches";
 import type { OpenView } from "@/stores/workspace";
 
 const props = defineProps<{
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 }>();
 
 const guards = useCloseGuardsStore();
+const endedWatches = useEndedWatchesStore();
 const strip = ref<HTMLElement | null>(null);
 const overflowing = ref(false);
 
@@ -44,6 +46,10 @@ function title(v: OpenView): string {
 
 function dirty(v: OpenView): boolean {
   return guards.isGuarded(closeScope("view", props.connectionId, v.id));
+}
+
+function liveStopped(v: OpenView): boolean {
+  return endedWatches.isEnded(closeScope("view", props.connectionId, v.id));
 }
 
 function measure(): void {
@@ -196,12 +202,21 @@ function subtitle(v: OpenView): string | undefined {
               data-test="tab-dirty"
             />
             <span
+              v-else-if="isLive?.(v) && liveStopped(v)"
+              class="h-1.5 w-1.5 shrink-0 rounded-full bg-surface-400"
+              title="Live updates stopped"
+              data-test="tab-live-stopped"
+            />
+            <span
               v-else-if="isLive?.(v)"
               class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
               title="Live updates"
               data-test="tab-live"
             />
             <span v-if="dirty(v)" class="sr-only">(unsaved changes)</span>
+            <span v-else-if="isLive?.(v) && liveStopped(v)" class="sr-only"
+              >(live updates stopped)</span
+            >
           </button>
           <TabPinButton
             :pinned="Boolean(v.pinned)"

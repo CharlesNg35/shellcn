@@ -48,11 +48,16 @@ test("a refused live watch says live updates stopped, and Reconnect resumes them
   await expect(bar.locator("[data-test=stream-status-label]")).toHaveText(
     "Live updates stopped",
   );
+  // The view's tab no longer reads as live while its watch is down.
+  await expect(page.locator("[data-test=tab-live-stopped]")).toHaveCount(1);
+  await expect(page.locator("[data-test=tab-live]")).toHaveCount(0);
   await snap(page, "watch-ended-bar");
 
   await page.unroute("**/api/connections/*/tickets", refuseWatch);
   await bar.getByRole("button", { name: "Reconnect" }).click();
   await expect(bar).toHaveCount(0);
+  await expect(page.locator("[data-test=tab-live]")).toHaveCount(1);
+  await expect(page.locator("[data-test=tab-live-stopped]")).toHaveCount(0);
 
   await main(page).getByPlaceholder("Filter…").fill(POD);
   kubectl(

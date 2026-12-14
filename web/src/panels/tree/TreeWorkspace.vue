@@ -45,6 +45,7 @@ import {
   useKeptTabNotices,
 } from "../core/useKeptTabNotices";
 import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
+import { useEndedWatchesStore } from "@/stores/endedWatches";
 import { shortcutKeys } from "@/composables/keymap";
 import { provideHeldState } from "../core/heldState";
 import type {
@@ -421,24 +422,30 @@ const activeDetailGone = computed(() => {
 });
 
 const detailWatchEnded = ref<string | null>(null);
+const endedWatches = useEndedWatchesStore();
+let detailWatchScope: string | undefined;
 
 function stopActiveDetailWatch(): void {
   stopDetailWatch?.();
   stopDetailWatch = undefined;
   detailWatchEnded.value = null;
+  if (detailWatchScope) endedWatches.set(detailWatchScope, "detail", null);
+  detailWatchScope = undefined;
 }
 
 const activeDetailWatch = computed(() => {
   const v = activeView.value;
   const res = activeDetailResource.value;
   if (v?.kind !== "detail" || !v.ref || !res?.watch) return undefined;
-  return { ref: v.ref, source: res.watch };
+  return { ref: v.ref, source: res.watch, viewId: v.id };
 });
 
 function startActiveDetailWatch(): void {
   stopActiveDetailWatch();
   const next = activeDetailWatch.value;
   if (!next) return;
+  const scope = closeScope("view", props.connectionId, next.viewId);
+  detailWatchScope = scope;
   stopDetailWatch = watchResource(
     props.connectionId,
     next.source,
@@ -446,7 +453,10 @@ function startActiveDetailWatch(): void {
     applyActiveDetailEvent,
     {
       onResync: () => void resyncActiveDetail(),
-      onEnded: (reason) => (detailWatchEnded.value = reason),
+      onEnded: (reason) => {
+        detailWatchEnded.value = reason;
+        endedWatches.set(scope, "detail", reason);
+      },
     },
   );
 }

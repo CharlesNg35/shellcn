@@ -17,6 +17,7 @@ import type { PanelProps } from "../core/types";
 import type { Row, TimelinePanelConfig } from "@/types/projection";
 import PanelError from "../shared/PanelError.vue";
 import WatchEndedBar from "../shared/WatchEndedBar.vue";
+import { useReportWatchEnded } from "../core/watchEnded";
 import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { badgeClassFor } from "../shared/severity";
@@ -125,6 +126,7 @@ const { apply: mergeEvent } = useLiveCollection({
 
 let stopWatch: (() => void) | null = null;
 const watchEnded = ref<string | null>(null);
+useReportWatchEnded(() => watchEnded.value);
 function startWatch(): void {
   const source = cfg.value.watch;
   if (stopWatch || !source) return;

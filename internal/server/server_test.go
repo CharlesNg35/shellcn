@@ -346,7 +346,13 @@ type heldDial struct {
 	release chan struct{}
 }
 
+// dialedHosts keeps the config host of each connection's latest tester dial.
+var dialedHosts sync.Map
+
 func (testPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	if host, ok := cfg.Config["host"].(string); ok {
+		dialedHosts.Store(cfg.ConnectionID, host)
+	}
 	if v, ok := heldDials.LoadAndDelete(cfg.ConnectionID); ok {
 		held := v.(heldDial)
 		close(held.entered)

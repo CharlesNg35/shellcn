@@ -10,6 +10,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/internal/server"
+	"github.com/charlesng35/shellcn/internal/service"
 	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -115,5 +116,40 @@ func TestEditingAConnectionTargetClearsEveryUsersHealth(t *testing.T) {
 	stale := store.HealthRecord{Health: "ok", Plugin: "tester@0", At: time.Now(), SessionStart: time.Now().Add(-time.Minute)}
 	if written, err := h.store.ConnectionPlacements.SetHealth(context.Background(), "op", "c-op", stale); err != nil || written {
 		t.Fatalf("a session opened before the edit recorded its health: %v %v", written, err)
+	}
+}
+
+// A keepalive that read the connection before a target edit committed must
+// not leave a session dialed with the replaced target, nor record its outcome:
+// it retries with the saved settings.
+func TestAKeepaliveAcrossATargetEditDialsTheNewTarget(t *testing.T) {
+	gate := &gatedProtocolSettings{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		gate.ProtocolSettingStore = d.Store.ProtocolSettings
+		d.Protocols = service.NewProtocolService(gate)
+	})
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"old.local"}}`)
+	t.Cleanup(func() { dialedHosts.Delete("c-op") })
+
+	gate.armed.Store(true)
+	done := make(chan apiResp, 1)
+	go func() { done <- h.do(t, http.MethodPost, "/api/connections/c-op/session", "op", nil) }()
+	select {
+	case <-gate.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the keepalive never reached its session acquire")
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"new.local"}}`)
+	close(gate.release)
+
+	resp := <-done
+	if resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), `"state":"connected"`) {
+		t.Fatalf("keepalive: %d %s", resp.Status, resp.Body)
+	}
+	if host, _ := dialedHosts.Load("c-op"); host != "new.local" {
+		t.Fatalf("the session left serving dialed %v, want the saved target new.local", host)
+	}
+	if got := listedHealth(t, h, "op", "c-op"); got != "ok" {
+		t.Fatalf("health after the retried keepalive = %q, want ok from the new target", got)
 	}
 }

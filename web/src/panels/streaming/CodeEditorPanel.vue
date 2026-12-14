@@ -16,6 +16,7 @@ import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "../core/closeGuard";
+import { useReportWatchEnded } from "../core/watchEnded";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
@@ -220,6 +221,7 @@ watch(
 );
 
 const watchEnded = ref<string | null>(null);
+useReportWatchEnded(() => watchEnded.value);
 function startWatch(): void {
   const source = editorConfig.value?.watch;
   if (stopWatch || !source) return;

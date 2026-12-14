@@ -188,7 +188,6 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
-	edited := time.Now()
 	updated, err := s.deps.Connections.Update(ctx, conn, service.ConnectionInput{
 		Name: req.Name, Transport: req.Transport, Config: req.Config,
 		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials,
@@ -204,8 +203,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	s.recheckConnection(ctx, conn.ID)
 	if s.deps.Connections.ReachChanged(ctx, conn, updated) {
 		s.resetConnectionSessions(conn.ID)
-		// An outcome under the old target says nothing about the new one.
-		if err := s.deps.Store.ConnectionPlacements.ClearHealth(ctx, conn.ID, edited); err != nil {
+		// An outcome under the old target says nothing about the new one. The
+		// reset point follows the commit and the session reset: a keepalive that
+		// read the old config started before it, so its outcome is refused.
+		if err := s.deps.Store.ConnectionPlacements.ClearHealth(ctx, conn.ID, time.Now()); err != nil {
 			s.deps.Logger.Warn("clear connection health", "connection", conn.ID, "err", err)
 		}
 		s.forgetHealth(conn.ID)
@@ -262,13 +263,31 @@ func (s *Server) handleConnectionSessionStatus(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http.Request) {
+	// A save between two reads rarely lands twice in a row; after that the
+	// next heartbeat answers.
+	const attempts = 2
+	for range attempts {
+		if s.keepaliveConnectionSession(w, r) {
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, connectionSessionDTO{State: "idle"})
+}
+
+// keepaliveConnectionSession answers one keepalive. It reports false, having
+// written nothing, when the connection's settings changed while it ran: the
+// session it reached may have been opened with the replaced settings, so it is
+// closed and its outcome is not recorded.
+func (s *Server) keepaliveConnectionSession(w http.ResponseWriter, r *http.Request) bool {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	connID := chi.URLParam(r, "id")
+	settings := s.settingsGeneration(connID)
 	loaded := time.Now()
-	conn, err := s.deps.Store.Connections.Get(ctx, chi.URLParam(r, "id"))
+	conn, err := s.deps.Store.Connections.Get(ctx, connID)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
-		return
+		return true
 	}
 	res := resolved{user: user, conn: conn, route: plugin.Route{
 		ID: "connection.session.keepalive", Permission: "connection.use", Risk: plugin.RiskSafe, AuditEvent: "connection.session.keepalive",
@@ -277,24 +296,30 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		s.incAuthzFailure(err)
 		writeError(w, s.deps.Logger, err)
-		return
+		return true
 	}
 	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
-		return
+		return true
 	}
+	key := session.Key{ConnectionID: conn.ID, ActorScope: user.ID}
 	handle, err := s.acquireSession(ctx, res)
+	if s.settingsGeneration(conn.ID) != settings {
+		s.deps.Sessions.Close(key)
+		return false
+	}
 	if err != nil {
-		if snap, ok := s.deps.Sessions.Status(session.Key{ConnectionID: conn.ID, ActorScope: user.ID}); ok {
+		if snap, ok := s.deps.Sessions.Status(key); ok {
 			s.recordHealth(ctx, user.ID, conn.Protocol, snap, loaded)
 			writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
-			return
+			return true
 		}
 		writeError(w, s.deps.Logger, err)
-		return
+		return true
 	}
 	snap := handle.Snapshot()
 	s.recordHealth(ctx, user.ID, conn.Protocol, snap, loaded)
 	writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
+	return true
 }
 
 // recordHealth keeps the outcome of the user's session on the connection, so
