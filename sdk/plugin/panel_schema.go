@@ -537,6 +537,7 @@ func streamControl() PanelConfigProperty {
 		Properties: props(
 			prop("param", stringProp()),
 			prop("label", stringProp()),
+			prop("options", array(PanelConfigProperty{Type: "object", Properties: props(prop("label", stringProp()), prop("value", stringProp())), Required: []string{"label", "value"}})),
 			prop("optionsSource", dataSource()),
 		),
 		Required: []string{"param"},

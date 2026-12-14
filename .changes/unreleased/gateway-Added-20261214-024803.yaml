@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: Container and Compose logs have an Output picker to show stdout, stderr or both; a log stream control can declare fixed options.
+time: 2026-12-14T02:48:03.59442479Z

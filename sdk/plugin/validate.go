@@ -970,11 +970,7 @@ func checkPanelConfigRoutes(
 				checkReadSource(ctx+" routes."+r[0], DataSource{RouteID: r[1]})
 			}
 		}
-		for i, ctrl := range c.Controls {
-			if ctrl.OptionsSource != nil {
-				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
-			}
-		}
+		checkStreamControls(ctx, c.Controls, checkReadSource, add)
 	case FormPanelConfig:
 		checkWriteRouteID(ctx+" submitRouteId", c.SubmitRouteID)
 		validateWriteConfigMethod(ctx+" submitMethod", c.SubmitMethod, add)
@@ -996,17 +992,9 @@ func checkPanelConfigRoutes(
 			}
 		}
 	case LogStreamConfig:
-		for i, ctrl := range c.Controls {
-			if ctrl.OptionsSource != nil {
-				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
-			}
-		}
+		checkStreamControls(ctx, c.Controls, checkReadSource, add)
 	case TerminalConfig:
-		for i, ctrl := range c.Controls {
-			if ctrl.OptionsSource != nil {
-				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
-			}
-		}
+		checkStreamControls(ctx, c.Controls, checkReadSource, add)
 		if c.Shell != "" && c.Shell != TerminalShellPOSIX {
 			add("%s shell %q is not %q", ctx, c.Shell, TerminalShellPOSIX)
 		}
@@ -1062,11 +1050,7 @@ func checkPanelConfigRoutes(
 	case QueryEditorConfig:
 		checkWriteRouteID(ctx+" cancelRouteId", c.CancelRouteID)
 		checkRouteID(ctx+" completionRouteId", c.CompletionRouteID)
-		for i, ctrl := range c.Controls {
-			if ctrl.OptionsSource != nil {
-				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
-			}
-		}
+		checkStreamControls(ctx, c.Controls, checkReadSource, add)
 	case CanvasConfig:
 		switch c.ScaleMode {
 		case "", CanvasScaleResize, CanvasScaleFit, CanvasScaleScroll:
@@ -1389,5 +1373,24 @@ func checkThresholds(ctx string, warn, critical *float64, lowerIsWorse bool, add
 	}
 	if !lowerIsWorse && c < w {
 		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, c, w)
+	}
+}
+
+// checkStreamControls requires each control to name its param and to offer
+// either fixed options or an options route, not both.
+func checkStreamControls(ctx string, controls []StreamControl, checkReadSource func(string, DataSource), add func(string, ...any)) {
+	for i, ctrl := range controls {
+		at := fmt.Sprintf("%s control[%d]", ctx, i)
+		if ctrl.Param == "" {
+			add("%s is missing a param", at)
+		}
+		switch {
+		case ctrl.OptionsSource != nil && len(ctrl.Options) > 0:
+			add("%s has both options and an optionsSource", at)
+		case ctrl.OptionsSource != nil:
+			checkReadSource(at+" optionsSource", *ctrl.OptionsSource)
+		case len(ctrl.Options) == 0:
+			add("%s has neither options nor an optionsSource", at)
+		}
 	}
 }

@@ -765,9 +765,10 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 	if err != nil {
 		return nil, DockerErr(err)
 	}
+	stdout, stderr := logStreams(params["stream"])
 	logs, err := s.cli.ContainerLogs(ctx, id, dockerclient.ContainerLogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
+		ShowStdout: stdout,
+		ShowStderr: stderr,
 		Follow:     boolParam(params, "follow", true),
 		Timestamps: boolParam(params, "timestamps", true),
 		Since:      params["since"],
@@ -1239,7 +1240,7 @@ func containerEventKind(action events.Action) (evType, state string, ok bool) {
 
 func streamParams(rc *plugin.RequestContext) map[string]string {
 	params := map[string]string{"id": rc.Param("id")}
-	for _, key := range []string{"cols", "rows", "command", "tail", "since", "follow", "timestamps"} {
+	for _, key := range []string{"cols", "rows", "command", "tail", "since", "follow", "timestamps", "stream"} {
 		if v := rc.Param(key); v != "" {
 			params[key] = v
 		} else if v := rc.Query().Get(key); v != "" {
@@ -1304,7 +1305,33 @@ func LogsSchema() *plugin.Schema {
 		{Key: "since", Label: "Since", Type: plugin.FieldText, Placeholder: "10m, 2026-06-13T12:00:00Z", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[0-9A-Za-z:.+-]{0,40}$`, Message: "Since is a duration such as 15m or an RFC 3339 time"}}},
 		{Key: "follow", Label: "Follow", Type: plugin.FieldToggle, Default: true},
 		{Key: "timestamps", Label: "Timestamps", Type: plugin.FieldToggle, Default: true},
+		{Key: "stream", Label: "Output", Type: plugin.FieldSelect, Default: logStreamAll, Options: logStreamOptions},
 	}}}}
+}
+
+const (
+	logStreamAll    = "all"
+	logStreamStdout = "stdout"
+	logStreamStderr = "stderr"
+)
+
+var logStreamOptions = []plugin.Option{
+	{Label: "stdout and stderr", Value: logStreamAll},
+	{Label: "stdout only", Value: logStreamStdout},
+	{Label: "stderr only", Value: logStreamStderr},
+}
+
+// logStreams picks the output streams a log shows. A TTY container writes
+// everything to stdout, so "stderr only" shows nothing there.
+func logStreams(stream string) (stdout, stderr bool) {
+	switch stream {
+	case logStreamStdout:
+		return true, false
+	case logStreamStderr:
+		return false, true
+	default:
+		return true, true
+	}
 }
 
 func ExecSchema() *plugin.Schema {

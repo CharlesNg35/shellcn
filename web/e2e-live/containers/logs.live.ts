@@ -226,6 +226,56 @@ test.describe("container logs", () => {
     docker("exec", engine, "docker", "rm", "-f", "live-done");
   });
 
+  test("the Output picker shows stdout, stderr or both", async ({
+    page,
+    connectLive,
+  }) => {
+    const engine = targetContainer("docker");
+    try {
+      docker("exec", engine, "docker", "rm", "-f", "live-twostreams");
+    } catch {
+      // Not there from an earlier run.
+    }
+    docker(
+      "exec",
+      engine,
+      "docker",
+      "run",
+      "-d",
+      "--name",
+      "live-twostreams",
+      "docker.io/library/alpine:3.20",
+      "sh",
+      "-c",
+      "for i in 1 2 3; do echo out-line-$i; echo err-line-$i >&2; done; sleep 3600",
+    );
+    try {
+      await connectLive("docker");
+      await openContainerTab(page, "live-twostreams", "Logs");
+      const view = logViewport(page);
+      await expect(logCount(page)).toHaveText("6 lines", { timeout: 20_000 });
+
+      const output = main(page).getByRole("combobox", { name: "Output" });
+      for (const [choice, shown, hidden] of [
+        ["stderr only", "err-line-2", "out-line-2"],
+        ["stdout only", "out-line-2", "err-line-2"],
+      ] as const) {
+        await output.click();
+        await page.getByRole("option", { name: choice }).click();
+        await expect(logCount(page)).toHaveText("3 lines", { timeout: 20_000 });
+        await expect(view).toContainText(shown);
+        await expect(view).not.toContainText(hidden);
+      }
+      await shot(page, "logs-output-stdout-only");
+
+      await output.click();
+      await page.getByRole("option", { name: "stdout and stderr" }).click();
+      await expect(logCount(page)).toHaveText("6 lines", { timeout: 20_000 });
+    } finally {
+      docker("exec", engine, "docker", "rm", "-f", "live-twostreams");
+    }
+  });
+
   test("a crash-looping container stays followed across restarts", async ({
     page,
     connectLive,

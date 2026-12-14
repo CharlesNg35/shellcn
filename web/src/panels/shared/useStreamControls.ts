@@ -23,6 +23,13 @@ export function useStreamControls(
 
   async function load(): Promise<void> {
     for (const ctrl of controls.value) {
+      if (ctrl.options?.length) {
+        options.value = { ...options.value, [ctrl.param]: ctrl.options };
+        if (values[ctrl.param] === undefined) {
+          values[ctrl.param] = String(ctrl.options[0].value);
+        }
+        continue;
+      }
       if (!ctrl.optionsSource) continue;
       try {
         const page = await fetchPage<Option>(
