@@ -212,6 +212,13 @@ describe("autocomplete field", () => {
       await input.trigger("keydown", { key: "Escape", code: "Escape" });
       await new Promise((r) => setTimeout(r, 50));
       expect(reachedDialog).toHaveBeenCalled();
+
+      reachedDialog.mockClear();
+      await input.setValue("   ");
+      await new Promise((r) => setTimeout(r, 400));
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reachedDialog).toHaveBeenCalled();
     } finally {
       document.removeEventListener("keydown", reachedDialog);
       w.unmount();

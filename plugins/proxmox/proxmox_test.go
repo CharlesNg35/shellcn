@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/plugins/proxmox/pvefake"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -1143,8 +1144,16 @@ func TestARefusedNextIDCostsOneReloginPerSession(t *testing.T) {
 		}
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if logins-before != 1 || nextids != 2 {
 		t.Fatalf("5 suggestions cost %d re-logins and %d nextid calls, want 1 and 2 (the refusal and its retry)", logins-before, nextids)
+	}
+	mu.Unlock()
+
+	sess.nextIDRefusedAt.Store(time.Now().Add(-nextIDRetry - time.Second).UnixNano())
+	_ = sess.nextVMID(context.Background())
+	mu.Lock()
+	defer mu.Unlock()
+	if nextids != 4 {
+		t.Fatalf("after %v nextid was called %d times in all, want it asked again (4)", nextIDRetry, nextids)
 	}
 }
