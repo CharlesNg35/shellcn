@@ -1,8 +1,30 @@
 import { resolve } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { live } from "./env";
 
 type Theme = "light" | "dark";
+
+type ScreenshotOptions = NonNullable<Parameters<Page["screenshot"]>[0]>;
+
+// Review screenshots are evidence, not assertions: a capture that times out on
+// a loaded host (a popup still waiting for fonts, a full page mid-resize) is
+// noted on the test and in the log, and the test goes on.
+export async function screenshotQuietly(
+  target: Page | Locator,
+  options: ScreenshotOptions,
+): Promise<boolean> {
+  try {
+    await target.screenshot(options);
+    return true;
+  } catch (err) {
+    const reason =
+      err instanceof Error ? err.message.split("\n")[0] : String(err);
+    const description = `${options.path ?? "screenshot"}: ${reason}`;
+    test.info().annotations.push({ type: "screenshot skipped", description });
+    console.warn(`screenshot skipped: ${description}`);
+    return false;
+  }
+}
 
 function slug(text: string): string {
   return text
@@ -29,7 +51,17 @@ export async function pickTheme(page: Page, theme: Theme): Promise<void> {
   await page
     .getByRole("menuitem", { name: new RegExp(`^${theme}`, "i") })
     .click();
-  if (drawer) await page.keyboard.press("Escape");
+  if (!drawer) return;
+  // Escape closes the innermost overlay; while the menu is still closing it
+  // takes the key, so press again until the drawer itself has closed.
+  const opener = page.getByRole("button", { name: "Open navigation" });
+  await expect(async () => {
+    if ((await opener.getAttribute("aria-expanded")) === "true")
+      await page.keyboard.press("Escape");
+    await expect(opener).toHaveAttribute("aria-expanded", "false", {
+      timeout: 500,
+    });
+  }).toPass();
 }
 
 // Flips the theme through the real toggle, as a user would.
@@ -106,7 +138,7 @@ async function shoot(page: Page, name: string, theme: Theme): Promise<void> {
     slug(process.env.LIVE_WORKSTREAM ?? "default"),
     slug(test.info().titlePath.slice(1).join(" ")),
   );
-  await page.screenshot({
+  await screenshotQuietly(page, {
     path: resolve(dir, `${slug(name)}.${theme}.png`),
     fullPage: true,
     animations: "disabled",

@@ -51,7 +51,9 @@ func (h handlers) archive(rc *plugin.RequestContext) (any, error) {
 		}
 	}
 	pr, pw := io.Pipe()
-	go func() { _ = pw.CloseWithError(plan.write(pw)) }()
+	plugin.Go("files archive", func() {
+		_ = pw.CloseWithError(plugin.Safely("files archive", func() error { return plan.write(pw) }))
+	})
 	return &plugin.Download{
 		Name: archiveName(paths),
 		MIME: "application/zip",

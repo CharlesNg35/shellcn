@@ -51,6 +51,7 @@ type Options struct {
 }
 
 type Session struct {
+	plugin.NoChannels
 	fs *Client
 }
 
@@ -61,10 +62,6 @@ func (s *Session) Filesystem() (filesystem.Client, error) {
 func (s *Session) HealthCheck(ctx context.Context) error {
 	_, err := s.fs.s3.HeadBucket(ctx, &awss3.HeadBucketInput{Bucket: aws.String(s.fs.bucket)})
 	return err
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

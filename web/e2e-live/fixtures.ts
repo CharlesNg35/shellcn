@@ -10,6 +10,9 @@ const IGNORED_CONSOLE = [
   // Live containers add docker bridges mid-run, which Chrome reports as a
   // network change on any request in flight.
   /net::ERR_NETWORK_CHANGED/,
+  // The gateway holds every critical call until it carries the phrase it
+  // names in its 428; the UI then asks for it and resends.
+  /status of 428 \(Precondition Required\)/,
 ];
 
 export interface BrowserIssues {
@@ -97,7 +100,14 @@ export async function fieldControl(
   scope: Locator,
   key: string,
 ): Promise<Locator> {
-  const wrapper = scope.locator(`[data-field-path="${key}"]`).first();
+  const field = `[data-field-path="${key}"]`;
+  const wrapper = scope.locator(field).first();
+  // A field in a collapsed group ("Advanced") is reached by opening the group.
+  const folded = scope
+    .locator("fieldset", { has: scope.page().locator(field) })
+    .locator('legend button[aria-expanded="false"]');
+  if (!(await wrapper.isVisible()) && (await folded.count()))
+    await folded.first().click();
   const id = await wrapper.locator("label[for]").first().getAttribute("for");
   const byId = id ? scope.locator(`[id="${id}"]`) : null;
   if (byId && (await byId.count())) return byId;

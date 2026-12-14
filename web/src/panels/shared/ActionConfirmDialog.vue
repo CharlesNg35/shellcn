@@ -24,7 +24,16 @@ export interface ConfirmView {
   // sessions."; empty when the phrase is a name.
   countHelp: string;
   message: string;
+  // consequence is what the action replaces or destroys for the input typed
+  // so far; it leads the warning when a phrase is asked for.
+  consequence?: string;
   phrase: string;
+  // held is set when the phrase is the gateway's, from a held request; it is
+  // then typed as given, never replaced by a preview's count.
+  held?: boolean;
+  // context names the whole held target (each route parameter), shown above
+  // the phrase so a person sees exactly what is affected.
+  context?: { name: string; value: string }[];
   targets: string[];
   dangerous: boolean;
   // critical is the action's criticality for the input typed so far.
@@ -84,21 +93,25 @@ const previewReady = computed(
     !preview.error.value &&
     preview.count.value > 0,
 );
-const message = computed(() =>
-  preview.active.value
-    ? (props.action?.confirmText ?? "")
-    : (props.view?.message ?? ""),
-);
+const asksPhrase = computed(() => Boolean(phrase.value) && !blocked.value);
+const message = computed(() => {
+  if (preview.active.value) return props.action?.confirmText ?? "";
+  const base = props.view?.message ?? "";
+  const consequence = props.view?.consequence ?? "";
+  return asksPhrase.value
+    ? base
+    : [base, consequence].filter(Boolean).join(" ");
+});
 
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() =>
-  preview.active.value && props.view?.phrase
+  preview.active.value && props.view?.phrase && !props.view.held
     ? String(preview.count.value)
     : (props.view?.phrase ?? ""),
 );
 const phraseHelp = computed(() => {
   const noun = props.action?.noun;
-  if (preview.active.value && noun)
+  if (preview.active.value && noun && !props.view?.held)
     return `Enter the number of ${noun.other} listed.`;
   return props.view?.countHelp || "Type it exactly as shown.";
 });
@@ -110,9 +123,14 @@ const moreTargets = computed(() =>
   Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
 );
 const warning = computed(() =>
-  props.view?.critical
-    ? "This cannot be undone."
-    : "This runs with elevated privileges on the target.",
+  [
+    props.view?.consequence,
+    props.view?.critical
+      ? "This cannot be undone."
+      : "This runs with elevated privileges on the target.",
+  ]
+    .filter(Boolean)
+    .join(" "),
 );
 const confirmLabel = computed(() => {
   const action = props.action;
@@ -134,7 +152,8 @@ watch(
 // The typed confirmation phrase is not user data: backing out of a dangerous
 // action must never ask for a second confirmation.
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: () => !props.busy && Boolean(formRef.value?.isDirty()),
+  isDirty: () =>
+    !props.busy && !props.view?.held && Boolean(formRef.value?.isDirty()),
   header: "Discard this action?",
   message: "The values you entered will be lost.",
 });
@@ -179,6 +198,23 @@ async function onShow(): Promise<void> {
   target?.setAttribute("autofocus", "");
   target?.focus();
 }
+
+// When the gateway holds the call, the dialog stays open and now asks for the
+// gateway's phrase: that is where the person's attention goes.
+watch(
+  () => props.view?.held,
+  async (held) => {
+    if (!held) return;
+    typed.value = "";
+    await nextTick();
+    const target = document.getElementById(typedId);
+    contentEl.value
+      ?.querySelectorAll("[autofocus]")
+      .forEach((el) => el.removeAttribute("autofocus"));
+    target?.setAttribute("autofocus", "");
+    target?.focus();
+  },
+);
 
 defineExpose({
   showErrors: (fields: ApiFieldError[]) => formRef.value?.showErrors(fields),
@@ -239,6 +275,18 @@ defineExpose({
 
       <div v-if="phrase && !blocked" class="flex min-w-0 flex-col gap-1.5">
         <Message severity="error">{{ warning }}</Message>
+        <p
+          v-if="view?.context?.length"
+          :id="`${typedId}-context`"
+          class="min-w-0 text-sm wrap-break-word text-surface-700 dark:text-surface-200"
+        >
+          <span class="text-muted-color">Affects</span>
+          <span v-for="(c, i) in view.context" :key="c.name">
+            {{ i ? " · " : " "
+            }}<span class="text-muted-color">{{ c.name }}</span> {{ " "
+            }}<strong class="font-mono">{{ c.value }}</strong>
+          </span>
+        </p>
         <label :for="typedId" :class="fieldLabel">
           Type <strong class="font-mono select-all">{{ phrase }}</strong> to
           confirm
@@ -248,7 +296,11 @@ defineExpose({
           v-model="typed"
           autocomplete="off"
           spellcheck="false"
-          :aria-describedby="`${typedId}-help`"
+          :aria-describedby="
+            view?.context?.length
+              ? `${typedId}-context ${typedId}-help`
+              : `${typedId}-help`
+          "
           @keydown.enter.prevent="confirm"
         />
         <p :id="`${typedId}-help`" :class="fieldHelp">

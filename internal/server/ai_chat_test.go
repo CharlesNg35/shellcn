@@ -40,16 +40,16 @@ func TestAITurnRegistryScopesControlsAndDeliversConfirmation(t *testing.T) {
 	})
 	defer reg.remove("turn-1")
 
-	result := make(chan bool, 1)
+	result := make(chan tools.Approval, 1)
 	go func() {
-		ok, err := confirmer.Confirm(context.Background(), tools.ConfirmRequest{
+		answer, err := confirmer.Confirm(context.Background(), tools.ConfirmRequest{
 			ToolCallID: "tool-1",
 			ToolName:   "delete_file",
 		})
 		if err != nil {
 			t.Errorf("confirm returned error: %v", err)
 		}
-		result <- ok
+		result <- answer
 	}()
 
 	select {
@@ -64,13 +64,13 @@ func TestAITurnRegistryScopesControlsAndDeliversConfirmation(t *testing.T) {
 	if err := reg.control("other-user", "conn-1", "turn-1", aiTurnControlRequest{Type: "confirm", ToolID: "tool-1"}); !errors.Is(err, plugin.ErrNotFound) {
 		t.Fatalf("wrong user control error = %v, want not found", err)
 	}
-	if err := reg.control("user-1", "conn-1", "turn-1", aiTurnControlRequest{Type: "confirm", ToolID: "tool-1"}); err != nil {
+	if err := reg.control("user-1", "conn-1", "turn-1", aiTurnControlRequest{Type: "confirm", ToolID: "tool-1", Phrase: "notes.txt"}); err != nil {
 		t.Fatalf("confirm control failed: %v", err)
 	}
 	select {
-	case ok := <-result:
-		if !ok {
-			t.Fatal("confirmation was rejected, want approved")
+	case answer := <-result:
+		if !answer.Approved || answer.Typed != "notes.txt" {
+			t.Fatalf("answer = %+v, want approved with the typed phrase", answer)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("confirmation decision was not delivered")

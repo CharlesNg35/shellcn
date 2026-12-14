@@ -99,7 +99,9 @@ func streamExecCommands(client plugin.ClientStream, newExec execFactory, command
 		sizes.push(cols, rows)
 	}
 	bridge := plugin.NewTerminalBridge(client, sizes.push)
-	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
+	plugin.Go("kubernetes exec input", func() {
+		_ = stdinW.CloseWithError(plugin.Safely("kubernetes exec input", func() error { return bridge.CopyInput(stdinW) }))
+	})
 	out := &lockedWriter{w: bridge.Output()}
 
 	var lastErr error

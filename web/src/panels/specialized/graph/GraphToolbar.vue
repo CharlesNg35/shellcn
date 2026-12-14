@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
 import { computed, ref } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import Select from "primevue/select";
-import SelectButton from "primevue/selectbutton";
 import type { MenuItem } from "primevue/menuitem";
 import AppIcon from "@/components/AppIcon.vue";
 import GraphSearch from "./GraphSearch.vue";
@@ -37,7 +37,7 @@ const exportItems: MenuItem[] = [
   { label: "JPEG", command: () => emit("export", "jpeg") },
   { label: "SVG", command: () => emit("export", "svg") },
 ];
-const viewOptions = [
+const viewOptions: { value: GraphView; label: string; icon: string }[] = [
   { value: "diagram", label: "Diagram", icon: "workflow" },
   { value: "list", label: "List", icon: "list" },
 ];
@@ -73,25 +73,13 @@ const countLabel = computed(() =>
       <GraphSearch :nodes="nodes" @select="emit('focus', $event)" />
     </div>
     <div class="flex shrink-0 items-center gap-1.5">
-      <SelectButton
+      <IconSelectButton
         :model-value="view"
         :options="viewOptions"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         size="small"
         aria-label="Graph view"
         @update:model-value="emit('update:view', $event)"
-      >
-        <template #option="{ option }">
-          <AppIcon
-            :icon="{ type: 'lucide', value: option.icon }"
-            :size="14"
-            :title="option.label"
-          />
-          <span class="sr-only">{{ option.label }}</span>
-        </template>
-      </SelectButton>
+      />
       <template v-if="view === 'diagram'">
         <div class="w-36 shrink-0">
           <Select

@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { fetchPanelDoc, panelSourceKey } from "@/panels/shared/panelSource";
 import { computed, markRaw, ref, watch } from "vue";
 import Button from "primevue/button";
 import DataTable from "primevue/datatable";
 import Column from "primevue/column";
 import InputText from "primevue/inputtext";
-import { fetchDoc } from "@/api/dataSource";
 import type { TracePanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
@@ -45,10 +45,7 @@ const traceConfig = computed(
 
 async function loadTrace(): Promise<TracePayload> {
   if (!props.source) return {};
-  const doc = await fetchDoc<TracePayload>(props.connectionId, props.source, {
-    resource: props.resource,
-    record: props.record,
-  });
+  const doc = await fetchPanelDoc<TracePayload>(props, props.source);
   return markRaw(doc ?? {});
 }
 
@@ -147,13 +144,7 @@ function selectRow(event: { data: unknown }): void {
 }
 
 watch(
-  () => [
-    props.connectionId,
-    props.resource?.uid,
-    props.source?.routeId,
-    JSON.stringify(props.source?.params ?? {}),
-    JSON.stringify(props.record ?? {}),
-  ],
+  () => panelSourceKey(props),
   () => {
     selectedKey.value = null;
     collapsed.value = new Set();

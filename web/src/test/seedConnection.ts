@@ -10,6 +10,7 @@ export function seedConnection(
     name?: string;
     protocol?: string;
     privilegedRoutes?: string[];
+    criticalRoutes?: string[];
   } = {},
 ): void {
   const { id = "c1", name = "prod", protocol = "acme" } = opts;
@@ -18,6 +19,7 @@ export function seedConnection(
   store.projections = {
     [protocol]: {
       privilegedRoutes: opts.privilegedRoutes ?? [],
+      criticalRoutes: opts.criticalRoutes ?? [],
     } as PluginProjection,
   };
 }

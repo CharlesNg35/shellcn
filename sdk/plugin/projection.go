@@ -32,6 +32,7 @@ type ProjectedAction struct {
 	CriticalWhen    *Condition        `json:"criticalWhen,omitempty"`
 	RequiresConfirm bool              `json:"requiresConfirm"`
 	ConfirmText     string            `json:"confirmText,omitempty"`
+	ConfirmNotes    []ConfirmNote     `json:"confirmNotes,omitempty"`
 	Target          string            `json:"target,omitempty"`
 	ConfirmPhrase   string            `json:"confirmPhrase,omitempty"`
 	Input           *Schema           `json:"input,omitempty"`
@@ -50,6 +51,8 @@ type ProjectedAction struct {
 	SuccessText     string            `json:"successText,omitempty"`
 	PromptInput     bool              `json:"promptInput,omitempty"`
 	Preview         *ActionPreview    `json:"preview,omitempty"`
+	// ShowOnce lists the result paths the renderer shows once, from the route.
+	ShowOnce []string `json:"showOnce,omitempty"`
 }
 
 // ProjectedRecording tells the browser which recording options a plugin offers
@@ -91,6 +94,10 @@ type Projection struct {
 	// PrivilegedRoutes are the write routes a panel save must have the user
 	// confirm by typing a phrase, as a privileged action does.
 	PrivilegedRoutes []string `json:"privilegedRoutes,omitempty"`
+	// CriticalRoutes are the write routes the gateway holds for a typed
+	// confirmation it derives itself; a panel save through one confirms in
+	// the gateway's dialog, not with a phrase of its own.
+	CriticalRoutes []string `json:"criticalRoutes,omitempty"`
 }
 
 // BuildProjection derives the browser projection from a validated manifest and
@@ -120,6 +127,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 	}
 
 	p.PrivilegedRoutes = privilegedWrites(routes)
+	p.CriticalRoutes = criticalWrites(routes)
 
 	if m.Agent != nil {
 		p.Agent = &ProjectedAgentProfile{
@@ -152,6 +160,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Body:            a.Body,
 				RequiresConfirm: a.Confirm,
 				ConfirmText:     a.ConfirmText,
+				ConfirmNotes:    a.ConfirmNotes,
 				Target:          a.Target,
 				ConfirmPhrase:   a.ConfirmPhrase,
 				OnSuccess:       a.OnSuccess,
@@ -183,6 +192,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				if rt.Input.HasFields() {
 					pa.Input = rt.Input
 				}
+				pa.ShowOnce = rt.ShowOnce
 			}
 			p.Actions = append(p.Actions, pa)
 		}
@@ -197,6 +207,17 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+func criticalWrites(routes map[string]Route) []string {
+	var ids []string
+	for id, rt := range routes {
+		if (rt.Critical || rt.CriticalWhen != nil) && rt.Method != MethodGet && !rt.IsStream() {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func privilegedWrites(routes map[string]Route) []string {

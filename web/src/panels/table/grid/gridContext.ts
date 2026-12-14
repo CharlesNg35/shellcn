@@ -14,6 +14,7 @@ import type {
 } from "@/types/projection";
 import type { ColumnBinding } from "../columns/useColumnBindings";
 import type { CellEditor } from "./useCellEditor";
+import type { CellReveal } from "../cells/useCellReveal";
 
 // GridContext is what the grid's rows and header read from the table panel:
 // the column layout, what each cell shows and the row-level actions. Rows get
@@ -52,7 +53,10 @@ export interface GridContext {
   openDetail: (row: Row) => void;
   onRowMenuButton: (event: Event, row: Row) => void;
   toggleInSelection: (row: Row) => void;
+  toggleTree: (row: Row) => void;
+  loadMoreTree: (parentId: string) => void;
   editor: CellEditor;
+  reveal: CellReveal;
 }
 
 const KEY: InjectionKey<GridContext> = Symbol("grid");

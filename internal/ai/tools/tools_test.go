@@ -3,6 +3,7 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -118,19 +119,33 @@ func (demoPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
+			ID: "demo.sweep", Method: plugin.MethodPost, Risk: plugin.RiskDestructive, Critical: true, Permission: "demo.delete", AuditEvent: "demo.sweep",
+			Path: "/sweep", ConfirmTarget: plugin.ConfirmField("ids"),
+			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Sweep", Fields: []plugin.Field{
+				{Key: "ids", Label: "IDs", Type: plugin.FieldArray, Item: &plugin.Field{Type: plugin.FieldText}},
+			}}}},
+			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
+		},
+		{
 			ID: "demo.prune", Method: plugin.MethodPost, Risk: plugin.RiskDestructive, Permission: "demo.delete", AuditEvent: "demo.prune",
 			Path: "/prune",
 			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Prune", Fields: []plugin.Field{
 				{Key: "dry_run", Label: "Dry run", Type: plugin.FieldToggle},
 				{Key: "keep", Label: "Keep", Type: plugin.FieldNumber, Default: 3},
 			}}}},
-			CriticalWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "dry_run", Op: plugin.OpEq, Value: false}}},
-			Handle:       func(*plugin.RequestContext) (any, error) { return nil, nil },
+			CriticalWhen:  &plugin.Condition{AllOf: []plugin.Rule{{Field: "dry_run", Op: plugin.OpEq, Value: false}}},
+			ConfirmTarget: plugin.ConfirmConnection,
+			Handle:        func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
 			ID: "demo.token.reveal", Method: plugin.MethodGet, Risk: plugin.RiskPrivileged, Permission: "demo.read", AuditEvent: "demo.token.reveal",
 			Path: "/token", RevealsSecret: true,
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cret"}, nil },
+		},
+		{
+			ID: "demo.key.create", Method: plugin.MethodPost, Risk: plugin.RiskWrite, Permission: "demo.write", AuditEvent: "demo.key.create",
+			Path: "/keys", ShowOnce: []string{"secret"},
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"secret": "k3y"}, nil },
 		},
 		{
 			ID: "demo.list", Method: plugin.MethodGet, Risk: plugin.RiskSafe, Permission: "demo.read", AuditEvent: "demo.list",
@@ -246,17 +261,21 @@ func (demoPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin.Session
 }
 
 type recordingInvoker struct {
-	lastRoute  string
-	lastParams map[string]string
-	lastBody   []byte
-	result     any
-	err        error
+	lastRoute        string
+	lastParams       map[string]string
+	lastBody         []byte
+	lastConfirmation string
+	calls            int
+	result           any
+	err              error
 }
 
-func (r *recordingInvoker) InvokeRoute(_ context.Context, _ models.User, _, routeID string, params map[string]string, body []byte) (any, error) {
+func (r *recordingInvoker) InvokeRoute(_ context.Context, _ models.User, _, routeID string, params map[string]string, body []byte, confirmation string) (any, error) {
+	r.calls++
 	r.lastRoute = routeID
 	r.lastParams = params
 	r.lastBody = body
+	r.lastConfirmation = confirmation
 	return r.result, r.err
 }
 
@@ -608,14 +627,21 @@ func TestExecuteSplitsPathParamsFromBody(t *testing.T) {
 	}
 }
 
+// recordingConfirmer approves or declines every call; an approving user types
+// the asked-for target unless typed overrides it.
 type recordingConfirmer struct {
 	approve bool
+	typed   *string
 	calls   []tools.ConfirmRequest
 }
 
-func (c *recordingConfirmer) Confirm(_ context.Context, req tools.ConfirmRequest) (bool, error) {
+func (c *recordingConfirmer) Confirm(_ context.Context, req tools.ConfirmRequest) (tools.Approval, error) {
 	c.calls = append(c.calls, req)
-	return c.approve, nil
+	typed := req.Target
+	if c.typed != nil {
+		typed = *c.typed
+	}
+	return tools.Approval{Approved: c.approve, Typed: typed}, nil
 }
 
 func containsString(values []string, want string) bool {
@@ -735,7 +761,7 @@ func mustBuild(t *testing.T, reg *pluginregistry.Registry, allowed map[plugin.Ri
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	return ts
+	return ts.WithConnectionName("prod")
 }
 
 func TestExecuteTruncatesLargeResult(t *testing.T) {
@@ -769,6 +795,9 @@ func TestBuildNeverExposesSecretRevealRoutes(t *testing.T) {
 	}
 	if ts.Has("demo_token_reveal") {
 		t.Fatal("a route that reveals a secret must never become an AI tool")
+	}
+	if ts.Has("demo_key_create") {
+		t.Fatal("a route that shows a secret once must never become an AI tool")
 	}
 }
 
@@ -839,5 +868,68 @@ func TestCriticalRoutesAlwaysAskEvenWithAutoApprove(t *testing.T) {
 	}
 	if cf.calls[0].Target != "prod-db" {
 		t.Fatalf("confirm target = %q, want the route's target name", cf.calls[0].Target)
+	}
+}
+
+// The gateway runs a critical call only with the phrase the user typed; the
+// executor sets it after the user approves, so a model that sends its own
+// confirmation header or argument cannot stand in for the user.
+func TestCriticalConfirmationComesOnlyFromTheUser(t *testing.T) {
+	reg := registry(t)
+	all := map[plugin.RiskLevel]bool{plugin.RiskSafe: true, plugin.RiskWrite: true, plugin.RiskDestructive: true}
+	forged := map[string]any{"name": "prod-db", plugin.ConfirmHeader: "prod-db", "confirmation": "prod-db", "confirmed": "prod-db"}
+
+	inv := &recordingInvoker{result: map[string]any{"ok": true}}
+	declined := mustBuild(t, reg, all, inv).WithAutoApprove().WithConfirmer(&recordingConfirmer{approve: false})
+	if _, err := declined.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_purge", Input: forged}); err != nil {
+		t.Fatalf("declined: %v", err)
+	}
+	if inv.calls != 0 {
+		t.Fatal("a declined critical call reached the gateway")
+	}
+
+	approved := mustBuild(t, reg, all, inv).WithConfirmer(&recordingConfirmer{approve: true})
+	if _, err := approved.Execute(context.Background(), engine.ToolCall{ID: "tc2", Name: "demo_purge", Input: forged}); err != nil {
+		t.Fatalf("approved: %v", err)
+	}
+	if inv.lastConfirmation != "prod-db" {
+		t.Fatalf("confirmation = %q, want the target the user was asked to type", inv.lastConfirmation)
+	}
+
+	for _, typed := range []string{"", "x", "Prod-db", "prod-db-2"} {
+		inv.lastConfirmation = ""
+		wrong := mustBuild(t, reg, all, inv).WithConfirmer(&recordingConfirmer{approve: true, typed: &typed})
+		before := inv.calls
+		out, err := wrong.Execute(context.Background(), engine.ToolCall{ID: "tc-w", Name: "demo_purge", Input: forged})
+		if err != nil {
+			t.Fatalf("approved with %q: %v", typed, err)
+		}
+		if inv.calls != before || !strings.Contains(fmt.Sprint(out), "did not match") {
+			t.Fatalf("an approval typed %q ran the critical call: %v", typed, out)
+		}
+	}
+
+	writes := mustBuild(t, reg, all, inv).WithAutoApprove()
+	if _, err := writes.Execute(context.Background(), engine.ToolCall{ID: "tc3", Name: "demo_prune", Input: map[string]any{"dry_run": true, plugin.ConfirmHeader: "x", "confirmation": "x"}}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if inv.lastConfirmation != "" {
+		t.Fatalf("a call the user never confirmed carried confirmation %q", inv.lastConfirmation)
+	}
+}
+
+// A call naming several targets in one list is confirmed by their number, as
+// the UI asks for a selection.
+func TestCriticalCallOnSeveralTargetsAsksForTheirCount(t *testing.T) {
+	reg := registry(t)
+	all := map[plugin.RiskLevel]bool{plugin.RiskDestructive: true}
+	inv := &recordingInvoker{result: map[string]any{"ok": true}}
+	cf := &recordingConfirmer{approve: true}
+	ts := mustBuild(t, reg, all, inv).WithConfirmer(cf)
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_sweep", Input: map[string]any{"ids": []any{"a", "b", "c"}}}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(cf.calls) != 1 || cf.calls[0].Target != "3" || inv.lastConfirmation != "3" {
+		t.Fatalf("target %q confirmation %q, want the count 3", cf.calls[0].Target, inv.lastConfirmation)
 	}
 }

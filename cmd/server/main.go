@@ -53,6 +53,9 @@ import (
 // A "-dev" (or any non-release) value disables the update check.
 var version = "v0.1.0-dev"
 
+// revocationPruneEvery is how often expired sign-outs are dropped.
+const revocationPruneEvery = 10 * time.Minute
+
 func main() {
 	var (
 		showVersion bool
@@ -360,12 +363,30 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	if err != nil {
 		return fmt.Errorf("listen proxy origin %s: %w", proxyAddr, err)
 	}
+	sessionMgr := auth.NewSessionManagerWithKey(cfg.Auth.SessionTTLDuration(), authKey)
+	sessionMgr.UseRevocationStore(st.RevokedSessions)
+	stopRevocationPrune := make(chan struct{})
+	defer close(stopRevocationPrune)
+	go func() {
+		t := time.NewTicker(revocationPruneEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-stopRevocationPrune:
+				return
+			case <-t.C:
+				if err := sessionMgr.Prune(context.Background(), time.Now()); err != nil {
+					logger.Warn("pruning expired sign-outs failed", "err", err)
+				}
+			}
+		}
+	}()
 	srv := server.New(server.Deps{
 		Plugins:    reg,
 		Store:      st,
 		Sessions:   sessions,
 		Auth:       auth.NewLocalAuthenticator(st.Users),
-		SessionMgr: auth.NewSessionManagerWithKey(cfg.Auth.SessionTTLDuration(), authKey),
+		SessionMgr: sessionMgr,
 		Tickets: auth.NewTicketStore(auth.TicketStoreOptions{
 			SigningKey: authKey,
 			Leases:     leases,
@@ -450,7 +471,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	proxyErr := proxyServer.Shutdown(ctx)
-	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	err = errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	srv.FlushAudit()
+	return err
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {

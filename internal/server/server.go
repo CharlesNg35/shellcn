@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/time/rate"
 
 	"github.com/charlesng35/shellcn/internal/ai"
@@ -22,6 +22,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/config"
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/livelease"
+	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
 	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/internal/policy"
@@ -127,6 +128,7 @@ type Server struct {
 	aiTurns      *aiTurnRegistry
 	exports      *exportJobs
 	transfers    *transferJobs
+	proxyAudit   *proxyAudit
 	health       sync.Map
 	shuttingDown atomic.Bool
 	live         liveStreams
@@ -137,7 +139,15 @@ type Server struct {
 // BeginShutdown marks the server as going away, so streams that end while the
 // process stops tell browsers to reconnect rather than reporting a failure.
 // Register it with http.Server.RegisterOnShutdown.
-func (s *Server) BeginShutdown() { s.shuttingDown.Store(true) }
+func (s *Server) BeginShutdown() {
+	s.shuttingDown.Store(true)
+}
+
+// FlushAudit writes the pending proxy audit summaries. Call it after the HTTP
+// servers have shut down and before the store closes.
+func (s *Server) FlushAudit() {
+	s.proxyAudit.flushAll()
+}
 
 // New builds the server and its routes.
 func New(d Deps) *Server {
@@ -150,6 +160,10 @@ func New(d Deps) *Server {
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
 	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs(), transfers: newTransferJobs()}
+
+	s.proxyAudit = newProxyAudit(proxyAuditWindow, func(ctx context.Context, res resolved, params map[string]string) {
+		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
+	})
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
@@ -181,8 +195,8 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(telemetry.RequestIDMiddleware)
+	r.Use(s.recoverPanics)
 	r.Use(s.withRemoteAddr)
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
@@ -262,6 +276,10 @@ func (s *Server) routes() chi.Router {
 				pr.Post("/connections/{id}/session", s.handleKeepaliveConnectionSession)
 				pr.Delete("/connections/{id}/session", s.handleDisconnectConnectionSession)
 				pr.Post("/connections/{id}/session/trust", s.handleTrustConnectionIdentity)
+				pr.Get("/connections/{id}/preferences", s.handleListPreferences)
+				pr.Get("/connections/{id}/preferences/{key}", s.handleGetPreference)
+				pr.Put("/connections/{id}/preferences/{key}", s.handlePutPreference)
+				pr.Delete("/connections/{id}/preferences/{key}", s.handleDeletePreference)
 				pr.Post("/connection-folders", s.handleCreateConnectionFolder)
 				pr.Put("/connection-folders/{folderId}", s.handleUpdateConnectionFolder)
 				pr.Delete("/connection-folders/{folderId}", s.handleDeleteConnectionFolder)
@@ -273,6 +291,11 @@ func (s *Server) routes() chi.Router {
 			}
 
 			pr.Get("/audit/me", s.handleMyAudit)
+
+			pr.Get("/me/preferences", s.handleListPreferences)
+			pr.Get("/me/preferences/{key}", s.handleGetPreference)
+			pr.Put("/me/preferences/{key}", s.handlePutPreference)
+			pr.Delete("/me/preferences/{key}", s.handleDeletePreference)
 
 			// AI exposes shared status plus owner-scoped provider CRUD.
 			if s.deps.AI != nil {

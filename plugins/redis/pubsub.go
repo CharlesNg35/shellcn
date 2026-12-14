@@ -110,11 +110,12 @@ func subscribeStream(rc *plugin.RequestContext, client plugin.ClientStream) erro
 	}
 	queue := newMonitorQueue(pubsubQueueLimit)
 	messages := ps.Channel(redisclient.WithChannelSize(256))
-	go func() {
+	feed := plugin.GoErr("redis pubsub feed", func() error {
 		for msg := range messages {
-			queue.push(monitorLine(time.Now(), pubsubLine(msg)))
+			queue.push(monitorLine(time.Now(), formatPubsub(msg)))
 		}
-	}()
+		return nil
+	})
 	if err := writeMonitorLines(client, []string{monitorLine(time.Now(), "Subscribed to "+subscriptionLabel(channel)+". Messages published from now on appear here.")}, 0); err != nil {
 		return err
 	}
@@ -122,6 +123,11 @@ func subscribeStream(rc *plugin.RequestContext, client plugin.ClientStream) erro
 		select {
 		case <-ctx.Done():
 			return nil
+		case err := <-feed:
+			if err != nil {
+				return err
+			}
+			feed = nil
 		case <-queue.ready:
 			lines, dropped := queue.take()
 			if err := writeMonitorLines(client, lines, dropped); err != nil {
@@ -140,6 +146,9 @@ func subscriptionLabel(channel string) string {
 	}
 	return fmt.Sprintf("%q", channel)
 }
+
+// formatPubsub is pubsubLine; a test swaps it to break the feed.
+var formatPubsub = pubsubLine
 
 func pubsubLine(msg *redisclient.Message) string {
 	payload := msg.Payload

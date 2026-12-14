@@ -11,6 +11,8 @@ const props = defineProps<{
   loaded: number;
   total?: number;
   error?: string | null;
+  // What the rows are called, plural.
+  noun?: string;
 }>();
 const emit = defineEmits<{ stop: []; reload: []; pages: [] }>();
 
@@ -19,17 +21,18 @@ const of = computed(() =>
   props.total === undefined ? "" : ` of ${n(props.total)}`,
 );
 const status = computed(() => {
+  const rows = props.noun ?? "rows";
   switch (props.phase) {
     case "loading":
-      return `Loading rows… ${n(props.loaded)}${of.value}`;
+      return `Loading ${rows}… ${n(props.loaded)}${of.value}`;
     case "done":
-      return `All ${n(props.loaded)} rows`;
+      return `All ${n(props.loaded)} ${rows}`;
     case "capped":
-      return `First ${n(props.loaded)}${of.value} rows, the most a table holds`;
+      return `First ${n(props.loaded)}${of.value} ${rows}, the most a table holds`;
     case "stopped":
-      return `${n(props.loaded)}${of.value} rows, stopped`;
+      return `${n(props.loaded)}${of.value} ${rows}, stopped`;
     case "error":
-      return `${n(props.loaded)}${of.value} rows, then: ${props.error ?? "failed"}`;
+      return `${n(props.loaded)}${of.value} ${rows}, then: ${props.error ?? "failed"}`;
     default:
       return "";
   }

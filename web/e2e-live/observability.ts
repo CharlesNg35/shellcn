@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { live } from "./env";
 import { expect, grid, main, openTreeItem } from "./smoke";
+import { screenshotQuietly } from "./snap";
 
 export const screensDir = resolve(live.root, "tmp/screens/observability");
 mkdirSync(screensDir, { recursive: true });
@@ -11,7 +12,9 @@ export async function shot(
   target: Page | Locator,
   name: string,
 ): Promise<void> {
-  await target.screenshot({ path: resolve(screensDir, `${name}.png`) });
+  await screenshotQuietly(target, {
+    path: resolve(screensDir, `${name}.png`),
+  });
 }
 
 export async function openContainerTab(

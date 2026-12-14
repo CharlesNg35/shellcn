@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PanelEmits } from "../core/types";
 import { computed } from "vue";
 import DashboardCellCard from "./DashboardCell.vue";
 import MetricsRangePicker from "../streaming/metrics/MetricsRangePicker.vue";
@@ -42,10 +43,7 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 function spanClass(cell: DashboardCell): string {
   return (cell.span ?? 1) >= 2 ? "@3xl:col-span-2" : "";

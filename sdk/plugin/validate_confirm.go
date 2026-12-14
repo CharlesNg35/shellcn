@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -25,15 +26,44 @@ func validateConfirmTemplates(a Action, routes map[string]Route, add func(string
 	if rt, ok := routes[a.RouteID]; ok {
 		input = rt.Input
 	}
-	for _, t := range []struct{ name, tmpl string }{
+	checks := []struct{ name, tmpl string }{
 		{"target", a.Target},
 		{"confirmPhrase", a.ConfirmPhrase},
 		{"confirmText", a.ConfirmText},
 		{"successText", a.SuccessText},
-	} {
+	}
+	for i, n := range a.ConfirmNotes {
+		checks = append(checks, struct{ name, tmpl string }{fmt.Sprintf("confirmNotes[%d]", i), n.Text})
+	}
+	for _, t := range checks {
 		for _, m := range templateToken.FindAllStringSubmatch(t.tmpl, -1) {
 			if msg := confirmTokenProblem(strings.TrimSpace(m[1]), input); msg != "" {
 				add("action %q %s %q: %s", a.ID, t.name, t.tmpl, msg)
+			}
+		}
+	}
+}
+
+// validateConfirmNotes checks that each note has text and a condition over
+// fields of the route's Input.
+func validateConfirmNotes(a Action, routes map[string]Route, add func(string, ...any)) {
+	if len(a.ConfirmNotes) == 0 {
+		return
+	}
+	rt, ok := routes[a.RouteID]
+	if !ok || rt.Input == nil {
+		add("action %q has confirmNotes but its route has no Input schema to evaluate them over", a.ID)
+		return
+	}
+	for i, n := range a.ConfirmNotes {
+		if strings.TrimSpace(n.Text) == "" || n.When == nil {
+			add("action %q confirmNotes[%d] needs text and a when condition", a.ID, i)
+			continue
+		}
+		for _, field := range conditionFields(n.When) {
+			key, _, _ := strings.Cut(field, ".")
+			if !rt.Input.hasField(key) {
+				add("action %q confirmNotes[%d] references %q, which is not a field of its route's Input", a.ID, i, field)
 			}
 		}
 	}

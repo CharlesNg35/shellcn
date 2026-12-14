@@ -82,6 +82,16 @@ describe("keymap on Windows and Linux", () => {
     expect(press({ key: "\\", code: "Backslash", altKey: true })?.command).toBe(
       KeyCommand.ToggleTree,
     );
+    expect(press({ key: ".", code: "Period", altKey: true })?.command).toBe(
+      KeyCommand.MoveTab,
+    );
+    expect(press({ key: ",", code: "Comma", altKey: true })?.command).toBe(
+      KeyCommand.NextPane,
+    );
+    expect(
+      press({ key: ".", code: "Period", ctrlKey: true }, undefined, true)
+        ?.command,
+    ).toBe(KeyCommand.MoveTab);
   });
 
   it("leaves Alt chords to text fields, where AltGr types characters", () => {
@@ -150,5 +160,12 @@ describe("keymap on macOS", () => {
     expect(terminal.find((s) => s.label === "Split right")?.keys).toEqual([
       shortcutLabel(TerminalCommand.SplitRight, false),
     ]);
+  });
+
+  it("lists the grid keys that reach row and header controls", () => {
+    const tables = shortcutHelp(true).filter((s) => s.section === "Tables");
+    const keys = tables.flatMap((s) => s.keys);
+    for (const k of ["F2", "Space", "Shift F10", "Alt ↓", "⌘ C"])
+      expect(keys).toContain(k);
   });
 });

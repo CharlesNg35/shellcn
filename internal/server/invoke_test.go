@@ -41,7 +41,7 @@ func TestInvokeRouteAllowedRecordsAudit(t *testing.T) {
 	h := newHarness(t)
 	ctx := audit.WithSource(context.Background(), audit.SourceAI, "turn-7")
 
-	result, err := h.srv.InvokeRoute(ctx, h.user(t, "op"), "c-op", "tester.list", nil, nil)
+	result, err := h.srv.InvokeRoute(ctx, h.user(t, "op"), "c-op", "tester.list", nil, nil, "")
 	if err != nil {
 		t.Fatalf("invoke tester.list: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestInvokeRouteAllowedRecordsAudit(t *testing.T) {
 
 func TestInvokeRouteRedactsDeclaredKeys(t *testing.T) {
 	h := newHarness(t)
-	result, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.secret", nil, nil)
+	result, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.secret", nil, nil, "")
 	if err != nil {
 		t.Fatalf("invoke tester.secret: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestInvokeRouteRedactsDeclaredKeys(t *testing.T) {
 func TestInvokeRouteDeniedForStranger(t *testing.T) {
 	h := newHarness(t)
 	// viewer is neither owner nor grantee of c-op → forbidden, audited denied.
-	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "viewer"), "c-op", "tester.list", nil, nil)
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "viewer"), "c-op", "tester.list", nil, nil, "")
 	if !errors.Is(err, policy.ErrForbidden) {
 		t.Fatalf("stranger invoke: want ErrForbidden, got %v", err)
 	}
@@ -95,7 +95,7 @@ func TestInvokeRouteRBACBlocksRiskBeyondRole(t *testing.T) {
 	h := newHarness(t)
 	// viewer owns c-view but the viewer role cannot perform a destructive route,
 	// exactly as over HTTP — the agent cannot exceed the user's RBAC.
-	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "viewer"), "c-view", "tester.danger", nil, nil)
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "viewer"), "c-view", "tester.danger", nil, nil, "")
 	if !errors.Is(err, policy.ErrForbidden) {
 		t.Fatalf("viewer destructive: want ErrForbidden, got %v", err)
 	}
@@ -105,7 +105,7 @@ func TestInvokeRouteValidationFailureSkipsHandler(t *testing.T) {
 	h := newHarness(t)
 	schemaOnlyCalls.Store(0)
 
-	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.schema", nil, []byte(`{}`))
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.schema", nil, []byte(`{}`), "")
 	if err == nil {
 		t.Fatal("invalid input: want error")
 	}
@@ -113,7 +113,7 @@ func TestInvokeRouteValidationFailureSkipsHandler(t *testing.T) {
 		t.Fatalf("handler ran despite invalid input: calls=%d", got)
 	}
 
-	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.schema", nil, []byte(`{"name":"release"}`)); err != nil {
+	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.schema", nil, []byte(`{"name":"release"}`), ""); err != nil {
 		t.Fatalf("valid input: %v", err)
 	}
 	if got := schemaOnlyCalls.Load(); got != 1 {
@@ -123,7 +123,7 @@ func TestInvokeRouteValidationFailureSkipsHandler(t *testing.T) {
 
 func TestInvokeRouteHandlerErrorAudited(t *testing.T) {
 	h := newHarness(t)
-	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.unauth", nil, nil)
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.unauth", nil, nil, "")
 	if !errors.Is(err, plugin.ErrUnauthorized) {
 		t.Fatalf("handler error: want ErrUnauthorized, got %v", err)
 	}
@@ -137,7 +137,7 @@ func TestInvokeRouteHandlerErrorAudited(t *testing.T) {
 
 func TestInvokeRouteResolvesPathParams(t *testing.T) {
 	h := newHarness(t)
-	result, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.echoparam", map[string]string{"name": "resolved"}, nil)
+	result, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.echoparam", map[string]string{"name": "resolved"}, nil, "")
 	if err != nil {
 		t.Fatalf("invoke echoparam: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestInvokeRouteResolvesPathParams(t *testing.T) {
 		t.Fatalf("unexpected result %#v", result)
 	}
 
-	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.echoparam", nil, nil); !errors.Is(err, plugin.ErrInvalidInput) {
+	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.echoparam", nil, nil, ""); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("missing required param: want ErrInvalidInput, got %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestInvokeRouteRedactsSecretAuditParams(t *testing.T) {
 	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.redact", map[string]string{
 		"name":     "visible",
 		"password": "correct-horse",
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatalf("invoke tester.redact: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestInvokeRouteRedactsSecretAuditParams(t *testing.T) {
 
 func TestInvokeRouteRejectsStreamRoutes(t *testing.T) {
 	h := newHarness(t)
-	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.ws", nil, nil); !errors.Is(err, plugin.ErrNotSupported) {
+	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.ws", nil, nil, ""); !errors.Is(err, plugin.ErrNotSupported) {
 		t.Fatalf("stream route: want ErrNotSupported, got %v", err)
 	}
 }
@@ -235,7 +235,7 @@ func TestHTTPDispatchRecordsHTTPSource(t *testing.T) {
 
 func TestInvokeRouteAuditsHandlerDetailUnderPathParams(t *testing.T) {
 	h := newHarness(t)
-	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.detail", map[string]string{"name": "real"}, nil)
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.detail", map[string]string{"name": "real"}, nil, "")
 	if !errors.Is(err, plugin.ErrConflict) {
 		t.Fatalf("invoke tester.detail: %v", err)
 	}

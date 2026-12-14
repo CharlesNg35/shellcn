@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -118,14 +119,16 @@ func (n *IDNames) fetch(open IDOpener) {
 	// deadline rather than the request's context.
 	ctx, cancel := context.WithTimeout(context.Background(), idReadTimeout)
 	done := make(chan idRead, 1)
-	go func() {
+	plugin.Go("files owner names", func() {
+		defer func() {
+			n.mu.Lock()
+			n.reading = false
+			n.mu.Unlock()
+		}()
 		users, uerr := readIDFile(ctx, open, "/etc/passwd")
 		groups, gerr := readIDFile(ctx, open, "/etc/group")
 		done <- idRead{users: users, groups: groups, err: errors.Join(uerr, gerr)}
-		n.mu.Lock()
-		n.reading = false
-		n.mu.Unlock()
-	}()
+	})
 
 	var res idRead
 	select {

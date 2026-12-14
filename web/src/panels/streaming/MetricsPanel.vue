@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBusyAction } from "@/composables/useBusyAction";
 import { computed, ref, shallowRef, watch } from "vue";
 import Message from "primevue/message";
 import { useStream } from "@/composables/useStream";
@@ -89,9 +90,13 @@ const groups = computed(() => {
 const chartData = shallowRef<SeriesWindow>({ x: [], y: {} });
 const windowEnd = ref(Date.now());
 const span = shallowRef(chartSpan(undefined, Date.now(), range.value));
-const reconnecting = ref(false);
+const { busy: reconnecting, run: onReconnect } = useBusyAction(() =>
+  reconnect(),
+);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
+// A partial sample charts what it has and names what is missing.
+const partialMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
 const staleness = useStaleWhileOffline(() => props.connectionId);
@@ -177,6 +182,12 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       ? frame.message
       : "Live metrics are unavailable."
     : null;
+  partialMessage.value =
+    !unavailable && frame.metricsPartial === true
+      ? typeof frame.message === "string"
+        ? frame.message
+        : "Some metrics could not be read."
+      : null;
   liveSeen = true;
   const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
   if (keepLatest(frame)) {
@@ -221,17 +232,10 @@ const { status, error, reconnect } = useStream(
 // Once the stream itself has dropped, the status bar says why; the last
 // sample's "unavailable" note would only repeat it.
 const sampleNote = computed(() =>
-  status.value === "open" ? availabilityMessage.value : null,
+  status.value === "open"
+    ? (availabilityMessage.value ?? partialMessage.value)
+    : null,
 );
-
-async function onReconnect(): Promise<void> {
-  reconnecting.value = true;
-  try {
-    await reconnect();
-  } finally {
-    reconnecting.value = false;
-  }
-}
 
 // The server backs off between failed samples; once the agent is back, reopen
 // rather than keep showing its outage until the next attempt.

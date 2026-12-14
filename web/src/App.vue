@@ -9,6 +9,12 @@ import { clearStoredScope } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
+import { setConfirmationHandler } from "./api/dataSource";
+import {
+  askForConfirmation,
+  pendingConfirmation,
+} from "./panels/shared/heldConfirmation";
+import { showOnceResult } from "./panels/shared/showOnceState";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import ChunkLoadError from "./components/ChunkLoadError.vue";
@@ -25,6 +31,12 @@ const WebProxyStage = defineAsyncComponent(
 );
 const BulkResultDialog = defineAsyncComponent(
   () => import("./panels/shared/BulkResultDialog.vue"),
+);
+const HeldConfirmationDialog = defineAsyncComponent(
+  () => import("./panels/shared/HeldConfirmationDialog.vue"),
+);
+const ShowOnceDialog = defineAsyncComponent(
+  () => import("./panels/shared/ShowOnceDialog.vue"),
 );
 
 const toast = useToast();
@@ -73,6 +85,7 @@ onMounted(() => {
   removeAfterGuard = router.afterEach(stopRouteLoading);
   removeErrorGuard = router.onError(stopRouteLoading);
 
+  setConfirmationHandler(askForConfirmation);
   setApiErrorHandler((err: ApiError) => {
     // Until the session check settles, failures are the boot screen's to show.
     if (!auth.ready) return;
@@ -115,6 +128,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   setApiErrorHandler(null);
+  setConfirmationHandler(null);
   lastApiErrorToast = undefined;
   removeBeforeGuard?.();
   removeAfterGuard?.();
@@ -149,6 +163,8 @@ onUnmounted(() => {
   />
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
+  <HeldConfirmationDialog v-if="pendingConfirmation" />
+  <ShowOnceDialog v-if="showOnceResult" />
   <WasmStage v-if="stagesWanted.wasm" />
   <WebProxyStage v-if="stagesWanted.webProxy" />
   <ConfirmDialog>

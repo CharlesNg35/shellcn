@@ -492,7 +492,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
   function resolveConfirm(
     connId: string,
     approve: boolean,
-    options: { remember?: boolean } = {},
+    options: { remember?: boolean; phrase?: string } = {},
   ): void {
     const st = state(connId);
     const pending = st.pendingConfirm;
@@ -508,6 +508,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     void aiApi.turnControl(connId, st.turnId, {
       type: approve ? "confirm" : "reject",
       toolId: pending.toolId,
+      ...(approve && options.phrase ? { phrase: options.phrase } : {}),
     });
   }
 

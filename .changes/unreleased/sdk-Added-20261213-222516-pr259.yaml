@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Goroutines that survive a panic.** `plugin.Go(where, fn)` starts a goroutine that recovers and logs a panic; `plugin.GoErr(where, fn)` also returns a channel carrying fn''s error, or `plugin.ErrPanicked`; `plugin.Safely(where, fn)` runs fn in place the same way. The log names `where` and the stack, and a panic value only by its type unless it is a runtime error, so a secret in it is never logged. Plugin and SDK code no longer uses a bare `go` statement (a build check enforces it): one panicking stream, pump or watcher now ends with an error instead of stopping the gateway. `grpcplugin.Relay` returns `ErrPanicked` for a panicking peer copy instead of a clean end.'
+time: 2026-12-13T22:25:16.000000000Z

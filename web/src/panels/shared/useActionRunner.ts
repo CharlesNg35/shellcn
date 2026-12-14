@@ -1,7 +1,7 @@
 import { rowRef } from "@/types/projection";
 import { computed, ref, shallowRef } from "vue";
 import { useToast } from "primevue/usetoast";
-import { ApiError } from "@/api/client";
+import { ApiError, type ConfirmPrompt } from "@/api/client";
 import { errorKind } from "@/api/errorKind";
 import { ITEM, nounFor } from "@/lib/plural";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
@@ -13,6 +13,7 @@ import { useDockStore, type DockItem } from "@/stores/dock";
 import { confirmTone, isDangerous, needsConfirmation } from "./actionRules";
 import {
   confirmHeader,
+  confirmConsequence,
   confirmMessage,
   confirmPhrase,
   isCritical,
@@ -32,8 +33,9 @@ import {
 } from "./bulkResult";
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
-import { runBulk } from "./runBulk";
+import { runBulk, type BulkFailure } from "./runBulk";
 import { isOutcome, previewOutcome } from "./previewOutcome";
+import { showOnceResult, takeShowOnce } from "./showOnce";
 
 export type { ActionTarget };
 
@@ -85,6 +87,14 @@ function nameOf(
   return targetLabel(action, t, ctx) || `Item ${index + 1}`;
 }
 
+// The gateway holds a critical request until it carries the phrase the
+// gateway derives from it; the prompt says what that phrase is.
+function heldPrompt(e: unknown): ConfirmPrompt | null {
+  return e instanceof ApiError && e.status === 428
+    ? (e.confirmation ?? null)
+    : null;
+}
+
 function opensPanel(action: Action): boolean {
   return Boolean(
     action.panel && (action.open === "dock" || action.open === "dialog"),
@@ -111,6 +121,9 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   // ${input.*} and a criticalWhen condition while the dialog is open.
   const form = shallowRef<Record<string, unknown>>({});
   const optionLabels = shallowRef<Record<string, string>>({});
+  // held maps each target the gateway is holding to its prompt; the dialog
+  // then asks for the gateway's phrase, never one computed here.
+  const held = shallowRef<Map<ActionTarget, ConfirmPrompt> | null>(null);
   let dialog: FieldErrorSink | null = null;
 
   const first = computed<ActionTarget>(
@@ -132,8 +145,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     if (!action) return null;
     const list = targets.value;
     const ctx = confirmContext(action);
-    const phrase = confirmPhrase(action, list, ctx);
+    if (held.value) return heldView(action, held.value, list, ctx);
     const critical = isCritical(action, ctx.input);
+    // A critical call's phrase comes only from the gateway, once it holds the
+    // call; opening a panel sends no call, so that confirm stays here.
+    const phrase =
+      critical && !opensPanel(action) ? "" : confirmPhrase(action, list, ctx);
     const many = list.length > 1;
     return {
       header: confirmHeader(action, list, ctx),
@@ -143,6 +160,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           ? `Enter the number of selected ${nounFor(list.length, action.noun)}.`
           : "",
       message: confirmMessage(action, list, ctx),
+      consequence: confirmConsequence(action, list, ctx),
       phrase,
       tone: confirmTone(action, phrase),
       targets:
@@ -151,6 +169,37 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       critical,
     };
   });
+
+  function heldView(
+    action: Action,
+    prompts: Map<ActionTarget, ConfirmPrompt>,
+    list: ActionTarget[],
+    ctx: ConfirmContext,
+  ): ConfirmView {
+    const all = [...prompts.values()];
+    const one = all.length === 1 ? all[0] : null;
+    const count = one ? (one.count ?? 0) : all.length;
+    const names = one
+      ? (one.targets ?? [])
+      : all.map((p) => p.targets?.[0] ?? p.expected);
+    const label = one?.action ?? action.label;
+    return {
+      header: confirmHeader(action, list, ctx),
+      button: action.label,
+      countHelp: count ? `Enter the number of targets: ${count}.` : "",
+      message: count
+        ? `${label} acts on ${count} targets.`
+        : confirmMessage(action, list, ctx) ||
+          `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
+      phrase: one ? one.expected : String(all.length),
+      held: true,
+      context: one && !count ? (one.context ?? []) : [],
+      targets: count ? names : [],
+      dangerous: true,
+      critical: true,
+      tone: "danger",
+    };
+  }
 
   function setInput(
     values: Record<string, unknown>,
@@ -253,6 +302,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     action: Action,
     t: ActionTarget,
     form?: Record<string, unknown>,
+    confirmation?: string,
   ): Promise<Record<string, unknown>> {
     return runFormAction(
       opts.connectionId(),
@@ -261,7 +311,22 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       body(action, t, form),
       params(action, t),
       action.method ?? "POST",
+      { confirmation, heldByCaller: true },
     ) as Promise<Record<string, unknown>>;
+  }
+
+  // askAgain keeps the dialog open on the targets the gateway held, now
+  // asking for the gateway's phrase.
+  // The typed step already says what the gateway asks for, so the 428's
+  // message is not repeated as an error.
+  function askAgain(
+    action: Action,
+    prompts: Map<ActionTarget, ConfirmPrompt>,
+  ): void {
+    targets.value = [...prompts.keys()];
+    held.value = prompts;
+    pending.value = action;
+    error.value = null;
   }
 
   function fail(action: Action, e: unknown): void {
@@ -329,14 +394,13 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     }
   }
 
-  async function executeBulk(
+  function reportBulk(
     action: Action,
     list: ActionTarget[],
-    form?: Record<string, unknown>,
-  ): Promise<void> {
-    const { succeeded, failed } = await runBulk(list, (t) =>
-      runOne(action, t, form),
-    );
+    succeeded: number,
+    failed: BulkFailure<ActionTarget>[],
+    form: Record<string, unknown> | undefined,
+  ): void {
     const total = list.length;
     const title = selectionTitle(action, total);
     if (failed.length === 0) {
@@ -373,17 +437,48 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       toast.add(
         withAction(
           {
-            severity: succeeded.length ? "warn" : "error",
-            summary: `${title}: ${succeeded.length} of ${total} succeeded`,
+            severity: succeeded ? "warn" : "error",
+            summary: `${title}: ${succeeded} of ${total} succeeded`,
             detail: lines.join("\n"),
             life: 10000,
           },
           { label: "View details", run: () => showBulkResult(result) },
         ),
       );
-      if (succeeded.length) pending.value = null;
+      if (succeeded) pending.value = null;
     }
-    if (succeeded.length) opts.onDone?.(action);
+    if (succeeded) opts.onDone?.(action);
+  }
+
+  async function executeBulk(
+    action: Action,
+    list: ActionTarget[],
+    form: Record<string, unknown> | undefined,
+    confirmed: Map<ActionTarget, ConfirmPrompt> | null,
+  ): Promise<void> {
+    const { succeeded, failed } = await runBulk(list, (t) =>
+      runOne(action, t, form, confirmed?.get(t)?.expected),
+    );
+    const prompts = new Map<ActionTarget, ConfirmPrompt>();
+    for (const f of failed) {
+      const prompt = heldPrompt(f.error);
+      if (prompt) prompts.set(f.target, prompt);
+    }
+    if (prompts.size === 0 || confirmed) {
+      reportBulk(action, list, succeeded.length, failed, form);
+      return;
+    }
+    const rest = list.filter((t) => !prompts.has(t));
+    if (rest.length) {
+      reportBulk(
+        action,
+        rest,
+        succeeded.length,
+        failed.filter((f) => !prompts.has(f.target)),
+        form,
+      );
+    }
+    askAgain(action, prompts);
   }
 
   function reportPreview(action: Action, raw: unknown): void {
@@ -414,15 +509,27 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   ): Promise<void> {
     start(action);
     const list = targets.value;
+    // A retry after the gateway held the call sends each target the phrase
+    // the gateway gave for it, once the person typed what the dialog showed.
+    const confirmed = held.value;
+    held.value = null;
     try {
       if (list.length > 1) {
-        await executeBulk(action, list, form);
+        await executeBulk(action, list, form, confirmed);
         return;
       }
       const t = first.value;
-      const result = await runOne(action, t, form);
+      const raw = await runOne(action, t, form, confirmed?.get(t)?.expected);
       pending.value = null;
-      if (action.preview || isOutcome(result)) reportPreview(action, result);
+      const { secrets, rest } = takeShowOnce(raw, action.showOnce ?? []);
+      const result = rest as Record<string, unknown>;
+      if (secrets.length)
+        showOnceResult.value = {
+          title: `${confirmHeader(action, [t])} succeeded`,
+          secrets,
+        };
+      else if (action.preview || isOutcome(result))
+        reportPreview(action, result);
       else
         toast.add({
           severity: "success",
@@ -431,7 +538,10 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         });
       opts.onDone?.(action, result);
     } catch (e) {
-      fail(action, e);
+      const prompt = heldPrompt(e);
+      if (prompt && !confirmed)
+        askAgain(action, new Map([[first.value, prompt]]));
+      else fail(action, e);
     } finally {
       finish();
     }
@@ -439,6 +549,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
 
   function run(action: Action, on: ActionTarget[]): void {
     forgetBulkResult();
+    held.value = null;
     const panel = opts.panel?.() ?? null;
     targets.value = uniqueTargets(
       on.map((t) => ({ ...t, panel: t.panel ?? panel })),
@@ -454,6 +565,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       )
         pending.value = action;
       else openPanel(action);
+      return;
+    }
+    // A route that is always critical is held by the gateway, which then says
+    // what will run and what to type: that is the one confirmation asked.
+    if (action.critical && !action.input && !action.preview && !action.open) {
+      void execute(action);
       return;
     }
     if (action.input || needsConfirmation(action)) {
@@ -476,6 +593,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
 
   function cancel(): void {
     pending.value = null;
+    held.value = null;
     form.value = {};
     optionLabels.value = {};
     error.value = null;

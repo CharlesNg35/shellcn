@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -482,7 +483,13 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 		return nil, DockerErr(err)
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker volume backup", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
+		removeHelper := sync.OnceFunc(func() {
+			_, _ = s.cli.ContainerRemove(context.WithoutCancel(ctx), created.ID, dockerclient.ContainerRemoveOptions{Force: true})
+		})
+		defer removeHelper()
+		defer resp.Close()
 		_, copyErr := stdcopy.StdCopy(pw, io.Discard, resp.Reader)
 		resp.Close()
 		var waitErr error
@@ -493,7 +500,7 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 		case <-ctx.Done():
 			waitErr = ctx.Err()
 		}
-		_, _ = s.cli.ContainerRemove(ctx, created.ID, dockerclient.ContainerRemoveOptions{Force: true})
+		removeHelper()
 		if copyErr != nil {
 			_ = pw.CloseWithError(copyErr)
 			return
@@ -507,7 +514,7 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 			return
 		}
 		_ = pw.Close()
-	}()
+	})
 	return pr, nil
 }
 

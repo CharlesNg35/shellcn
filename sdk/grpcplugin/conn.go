@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // chunkStream is the common surface of the Conn.Pipe client and server streams.
@@ -92,7 +93,11 @@ func (c *streamConn) fill() error {
 		return c.readErr
 	}
 	c.readOnce.Do(func() {
-		go c.recvLoop()
+		plugin.Go("plugin stream receive", func() {
+			if err := plugin.Safely("plugin stream receive", func() error { c.recvLoop(); return nil }); err != nil {
+				c.readCh <- readResult{err: err}
+			}
+		})
 	})
 	for len(c.buf) == 0 {
 		deadline, wake := c.readDeadline()
@@ -302,17 +307,23 @@ func Relay(local io.ReadWriter, peer net.Conn) error {
 	var peerErr error
 	peerDone := make(chan struct{})
 	localDone := make(chan struct{})
-	go func() {
-		_, peerErr = io.Copy(local, peer)
-		close(peerDone)
-	}()
-	go func() {
+	plugin.Go("plugin relay from peer", func() {
+		defer close(peerDone)
+		peerErr = plugin.Safely("plugin relay from peer", func() error {
+			_, err := io.Copy(local, peer)
+			return err
+		})
+	})
+	plugin.Go("plugin relay to peer", func() {
+		defer close(localDone)
 		_, _ = io.Copy(peer, local)
-		close(localDone)
-	}()
+	})
 	select {
 	case <-peerDone:
 		_ = peer.Close()
+		if errors.Is(peerErr, plugin.ErrPanicked) {
+			return peerErr
+		}
 		if st, ok := status.FromError(peerErr); !ok || peerErr == nil || st.Code() == codes.Canceled {
 			return nil
 		}
@@ -328,12 +339,14 @@ func Relay(local io.ReadWriter, peer net.Conn) error {
 // closes both (closes are idempotent for brokered conns).
 func Bridge(a, b io.ReadWriteCloser) {
 	done := make(chan struct{}, 2)
-	cp := func(dst io.Writer, src io.Reader) {
-		_, _ = io.Copy(dst, src)
-		done <- struct{}{}
+	cp := func(dst io.Writer, src io.Reader) func() {
+		return func() {
+			defer func() { done <- struct{}{} }()
+			_, _ = io.Copy(dst, src)
+		}
 	}
-	go cp(a, b)
-	go cp(b, a)
+	plugin.Go("plugin bridge", cp(a, b))
+	plugin.Go("plugin bridge", cp(b, a))
 	<-done
 	_ = a.Close()
 	_ = b.Close()

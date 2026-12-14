@@ -290,6 +290,49 @@ Design points the code must honor:
   and `${connection.id|name|protocol}`. `${panel.*}` also resolves in action
   params and bodies. Bulk confirmations list the selected targets and type
   their count.
+- **The gateway enforces the typed confirmation.** A request to a `Critical`
+  route, or one whose input matches `CriticalWhen`, runs only when its
+  `X-ShellCN-Confirm` header (percent-encoded, at most 512 bytes) equals the
+  phrase the gateway derives from the request itself, for built-in and
+  external plugins alike. `Route.ConfirmTarget` names where the phrase comes
+  from: a route parameter, a top-level input field, or the connection's name;
+  left unset it is the route's last path parameter, and a critical route with
+  neither fails validation at plugin load. A parameter or a scalar field
+  confirms with its value; a list with one string or number item with that
+  item; any other list (several items, or one object) with its item count; a
+  missing, empty, boolean or object target, or one made only of invisible
+  characters, makes the request unconfirmable (400). A field target is read
+  only from its exact key: a body with another key equal to it but for case
+  is refused (a struct bind matches keys case-insensitively), and a field
+  target needs an input schema that declares it, except `ids` read through
+  `PreviewIDs`, whose body may then hold no other key. The phrases are compared after removing control and format
+  characters (a zero-width space), NFC normalization and trimming, case
+  kept. Otherwise the wrapper answers `428 Precondition Required` before the
+  handler runs, with a `confirmation` prompt: the expected phrase, the action's
+  label, the targets (at most 20), the count, and the request's route
+  parameters as context (path parameters first), which the dialog shows above
+  the phrase so a person sees the whole target, such as the schema of a table. The header is the caller's
+  text, not a proof a person typed it, but it binds the confirmation to what
+  runs: a request aimed at another target asks for another phrase. Only after
+  a match is the gateway's phrase audited as `confirmed`, a key no plugin can
+  write. The renderer never computes a critical phrase: it sends the call, and
+  on a 428 its dialog shows what the gateway says will run and asks for the
+  gateway's phrase. A bulk run asks for the count of held targets and resends
+  each with its own phrase; the binding of each target to its own phrase is
+  then the client's, while the gateway still checks every request. Every other route call (form submits, editor
+  saves, uploads) goes through the same request helpers, whose app-wide dialog
+  does the same, so a route that turns critical never strands a caller. The
+  AI tools derive the same phrase; the chat approval of a critical call carries
+  what the user typed, and the call runs only when it matches, never from
+  model output. A download is fetched by navigation and
+  cannot carry it: validation rejects a critical `routes.download`, and the
+  gateway mints no download ticket for a critical route. Make the critical
+  step an action that prepares the file instead.
+- **Streams confirm in-band.** A WebSocket route cannot be `Critical` (a
+  stream carries no per-operation header). A critical operation inside a
+  stream (a destructive console command, a typed confirm in a terminal) holds
+  the operation and asks over the stream itself, as `QueryStream` does with
+  `QueryPolicy` and its `requiresConfirmation` frame, and audits the answer.
 - **Criticality can depend on the request.** `Route.CriticalWhen` is a
   `Condition` over the route's `Input` values: the request is critical only when
   it matches (delete-all or delete-by-filter, not delete-by-ids; a real run, not
@@ -431,6 +474,10 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Collapsed groups.** A `Group` with `Collapsed` renders folded under its
+  name (a toggleable fieldset) for optional settings most connections leave
+  alone, such as timeouts and limits under "Advanced". Its fields stay in the
+  form and are submitted as usual; a validation error inside opens it.
 - **Hidden means absent for the handler.** The request's own values decide what
   `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
   value and then strips it: a handler only ever reads fields the form would
@@ -693,9 +740,28 @@ the editor chooses (for example the route and database) to filter history. The
 list is paged in the store (`limit`, `before` cursor), and a search decrypts one
 batch at a time until the page is full.
 
+*User preferences.* Small per-user settings that should follow the user across
+browsers live on the server: `/api/me/preferences` for the user's own values
+(later the choices now kept in `useUserStorage`), and
+`/api/connections/{id}/preferences` for values kept on one connection (a
+dashboard's layout), behind the connection's `connection.use` access. Both
+offer `GET ?prefix=` and `GET`/`PUT`/`DELETE /{key}` with a `{"value": <json>}`
+body. Nobody but the owner, admins included, reads or changes them. Values are
+stored in plain text, so they hold UI choices only, never secrets or
+credentials. The server
+enforces the key shape (a lowercase namespace and up to six dot-separated
+parts, at most 128 characters), at most 16 KiB of JSON per value, 500 of the
+user's own keys and 100 keys per connection, counted apart so values left on a
+connection the user can no longer reach never fill their own room. The cap
+check and the write are atomic per user. Values are stored canonically (sorted
+object keys, numbers in their shortest form), and writing the value already
+stored changes nothing, so only a real change or a removal leaves one
+`preference.update` or `preference.delete` audit row; the row names the key,
+never the value.
+
 *Deleting a connection* deletes everything users kept on it
 (`Store.DeleteConnectionData`): grants, placements, plugin storage, AI chats and
-their messages, query history and saved queries. Audit entries, recordings and
+their messages, query history, saved queries and preferences. Audit entries, recordings and
 revoked agent enrollments stay as the record of what happened. A store test seeds
 every model with a `connection_id` column and fails when a new one is neither
 deleted nor listed as kept with a reason.
@@ -747,7 +813,10 @@ A panel whose stream must also survive live-budget eviction passes `keepLive` to
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming
 allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
-parent enforces. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
+parent enforces. Keyboard and pointer input always reach the frame;
+`WasmCapabilities` adds `audio` (autoplay), `fullscreen`, `gamepad` and
+`pointerLock`. `plugin.StaticApp` is a whole plugin for such an app: it serves
+the declared asset files and nothing else, and holds no connection. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
 RFB; RDP is decoded by `grdp` into a synthetic RFB stream) and the browser
 lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.resize`
 lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
@@ -868,8 +937,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     would read as formulas.
   - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
     is truncated only if a row remains past the cap. A file known to be cut
-    when it starts (the source's total exceeds the cap) is named
-    `…-truncated-…`, and a truncated NDJSON file ends with a
+    before its headers go out (its first page fills the cap and the next page
+    still holds rows) is named `…-truncated-…`; a source's total, which can be
+    stale, never names it. A cut found later is carried by the outcome, and
+    a truncated NDJSON file ends with a
     `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
     and the notification history even after the user leaves the view.
   - Authorization runs again when the download starts, then every 50 pages or
@@ -989,6 +1060,18 @@ a kind select). The control's value is merged into the source params, so the
 plugin filters server-side and the page reloads. The user's choice is
 remembered per table.
 
+`TableConfig.Tree` shows the rows as a hierarchy (a process tree). The source's
+rows are the roots. A row's children are fetched lazily from the same source with
+the parent param (default `parent`) set to the row's `IDKey` value, and each
+family pages with its own cursor behind a "Load more…" row. A refresh refetches
+the expanded families. `HasChildrenKey` names a bool column that tells which rows
+can expand. `WhenParam` ties the tree to a control toggle ("Tree view"), so the
+flat list stays the default. While the search box or a column filter is active,
+the matches are listed flat. In-memory plugins serve all of this with
+`plugin.TreeRows` (`sdk/plugin/tree_rows.go`). The grid becomes an ARIA treegrid:
+on a row's first cell, Right expands, Left collapses or moves to the parent,
+Enter toggles and `*` expands the siblings.
+
 ### 7.4 WebSocket authentication
 
 WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
@@ -1024,10 +1107,33 @@ A stream that fails the check closes with 4403 ("Your access to this connection
 has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
 row however many checks reach that verdict. The plugin sessions its user may no
-longer use are closed too. Signing out ends the streams that browser session
+longer use are closed too, by whichever check ends the stream: a stream's
+socket is accepted before its plugin session is acquired, so a revoke's own
+session scan can miss a session still being opened, and the stream's first
+check closes it instead. For the same reason, a stream still opening when a
+save both changes how its connection is reached and takes its user's access
+away is checked before it would close with the retryable "settings changed"
+status, and closes with 4403 instead. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
+
+A connection resolves its reusable credentials through its owner, so unsharing
+a credential from a user ends the use of every connection that user owns and
+that signs in with it: its streams close with 4403 for every user of the
+connection (one denied audit row each), and its upstream sessions, which
+signed in with that credential, close. Each stream records the credentials its
+connection signed in with when it opened, and the access check (right after a
+stream registers, and in the periodic sweep) asks whether the connection's
+owner may still use each of them, cached per owner and credential. So a revoke
+that lands mid-dial, or on another instance, still ends the stream. A plugin
+session signed in with a reusable credential serves every route without
+signing in again, so the sweep checks those sessions too, with or without a
+stream open (it runs while any is open), and closes one whose connection's
+owner lost a credential; like a stream, it survives up to 5 failed lookups. The revoke
+itself is the fast path: it rechecks the streams that recorded the credential,
+failing closed, and the plugin sessions of the connections that reference it,
+or every session when those connections cannot be listed.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,
@@ -1122,7 +1228,16 @@ stream/health UI, so "disconnected" is never reasonless.
   line it shows, which the source must include) and `tail`; it drops the lines
   it already has. `plugin.ParseLogWindow` reads both. A source with no follow
   mode is served by `plugin.FollowLogs`, which polls from the newest time sent
-  and never repeats a line already written at that time.
+  and never repeats a line already written at that time. A change feed with its
+  own position (a sequence, a revision) sends it with `plugin.WriteLogCursor`; the
+  viewer keeps the newest, never shows it, and sends it back as `cursor` on a
+  resume (`LogWindow.Cursor`). `plugin.FollowLogsFrom` polls such a feed. The core
+  guard keeps a source from forging a cursor line as it does a notice.
+- **Partial metrics samples.** A metrics sampler that read only some of its
+  sources returns what it has with `plugin.PartialSample(cause)`; the frame is
+  sent with `metricsPartial: true` and the cause as `message`, and the panel
+  charts it with a note naming what is missing. A sample with no values stays
+  `metricsAvailable: false`.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
@@ -1234,7 +1349,16 @@ an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS
 signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
 `Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
 prefer. Every copy of the session cookie on a request is checked: junk copies are
-ignored, and two valid sessions for different users are refused. Every
+ignored, and two valid sessions for different users are refused. The session
+is a signed token, so signing out records its digest in the store
+(`revoked_sessions`) until the token would have expired: the sign-out holds
+after a restart and on every instance sharing the store, and a request whose
+revocation the store cannot confirm is refused. An open stream treats that as
+a failed lookup instead, which its periodic check tolerates a few times, so a
+short store outage does not end every terminal. A sign-out the store did not
+keep still clears the cookie and ends the session on this instance, but answers
+with an error, since another instance would still accept the cookie. Expired
+entries are pruned every ten minutes. Every
 state-changing request to `/api` (any method but GET, HEAD and OPTIONS) must come
 from the app's own origin: Go's `http.CrossOriginProtection` checks
 `Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no
@@ -1390,7 +1514,54 @@ Masking applies to HTTP and AI tool results, a write echoing the mask is
 refused, a redacting route may only feed read-only panels and never a stream, a
 detail field marked `Redacted` needs an unconditional `Redact` path, and
 `ObjectDetailField.Reveal` names an audited, privileged route that returns one
-value on request.
+value on request. A table `Column.Reveal` does the same for one cell: the grid
+shows the mask with a Reveal button, calls the route with `RevealParams`
+interpolated against the row, and drops revealed values whenever the rows
+reload.
+
+Some secrets sit inside a value that should stay readable. `Route.RedactCredentials`
+lists paths (the same syntax) whose strings keep their text but lose their
+embedded secrets (`plugin.MaskSecretValue`): a PEM private key block; the
+password of a URL's userinfo (`postgres://app:********@db/prod`); password, token, key, secret and
+signature values in a connection string, query string, env line or JSON, also
+under a prefix (`PGPASSWORD=`, `AWS_SECRET_ACCESS_KEY=`, `X-Amz-Signature=`);
+a secret command-line flag (`--password …`); and an authorization header's
+credentials (`Bearer …`). The user name stays visible. The same route restrictions apply, and a write echoing the masked
+text is refused.
+
+Result columns known only at run time (a query editor, a data grid) are masked
+by name with a `plugin.ColumnMask`: regular expressions over column names,
+`DefaultColumnMask` when the connection names none. `ParseColumnMask` rejects a
+pattern that does not compile, and a mask built from one masks every column, so
+a typo never turns masking off. A masked column cannot be sorted, filtered or
+searched, and a table whose primary key is masked stays read-only. Where the
+driver reports the table column a result column reads (PostgreSQL), the mask
+also applies by that source, so an alias (`select api_token as t`) is masked.
+
+This is display masking, not access control. It keeps secrets out of grids,
+filters, copies, exports and query results, but an ad-hoc query can still read
+a value through an expression (`upper(api_token)`), through an alias where the
+driver reports no source column (MySQL), or through an error message. Someone
+who may run SQL can read what the database lets them read: deny access with
+database grants.
+
+`plugin.IsSecretKey` is the one predicate for names that mark a secret,
+compared word by word whatever the case or separator (`dbPassword`,
+`DB_PASSWORD`, `redis.auth.pass`, `s3.accessKey`, `GITHUB_TOKEN`), while
+`public_key`, `key_id` and `primary_key` stay readable. `DefaultColumnMask` is
+that predicate (`@secret-keys` keeps it beside a connection's own patterns),
+`MaskSecretValue` masks keyed values by it, and a plugin masking by name
+(configuration values, env pairs) calls it rather than keeping a list.
+
+A secret a write creates (an API key, a token, recovery codes) is shown once:
+`Route.ShowOnce` lists its result paths. The renderer lifts those values out of
+the result before anything else sees it and shows them in one dialog with copy
+buttons and a warning that they cannot be retrieved again; closing it drops
+them. The response is sent with `Cache-Control: no-store`, the AI is never
+offered the route, and the core audits request parameters only, so the value
+stays out of the audit as long as the plugin keeps it out of its audit details.
+Only a non-GET, non-stream route may show a secret once, and its actions cannot
+be bulk.
 
 A trust challenge (`UntrustedError`) may only write to a config field the
 plugin marks `Pin: true` (top-level, non-secret text), and the accepted value

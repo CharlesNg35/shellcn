@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -87,7 +88,10 @@ func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 	if f == nil {
 		f = newFeed(h, key)
 		h.feeds[key] = f
-		go f.run()
+		plugin.Go("kubernetes watch feed", func() {
+			defer h.retire(f)
+			f.run()
+		})
 	}
 	ch, id := f.add()
 	h.mu.Unlock()
@@ -97,9 +101,24 @@ func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 		defer h.mu.Unlock()
 		if f.remove(id) == 0 {
 			f.stop()
-			delete(h.feeds, key)
+			if h.feeds[key] == f {
+				delete(h.feeds, key)
+			}
 		}
 	}
+}
+
+// retire ends a feed whose run returned, even by a recovered panic: its
+// subscribers are closed so they relist, and the next Subscribe starts a
+// fresh feed instead of joining a dead one.
+func (h *watchHub) retire(f *feed) {
+	h.mu.Lock()
+	if h.feeds[f.key] == f {
+		delete(h.feeds, f.key)
+	}
+	h.mu.Unlock()
+	f.stop()
+	f.closeAll()
 }
 
 const watchFeedBuffer = 128

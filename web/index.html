@@ -59,8 +59,9 @@
           </svg>
         </div>
         <div class="boot-spin" role="status" aria-label="Loading"></div>
+        <p id="boot-slow" role="status"></p>
         <div id="boot-error" role="alert">
-          <h1>ShellCN could not load</h1>
+          <h1>ShellCN could not finish loading</h1>
           <p>
             The app's files did not download. Check your connection, then retry.
           </p>
@@ -75,7 +76,9 @@
       (function (w) {
         var KEY = "shellcn:chunk-reload";
         var GUARD_MS = 60000;
+        var SLOW_MS = 8000;
         var WAIT_MS = 30000;
+        var RECENT_MS = 10000;
         var d = w.document;
         var failed = false;
         function splash() {
@@ -122,10 +125,32 @@
           },
           true,
         );
-        // A load that hangs without an error shows the same Retry.
-        w.setTimeout(function () {
+        // Files still arriving mean a slow link, not a hang: keep waiting
+        // rather than offer a Retry that would restart them.
+        function arriving() {
+          try {
+            var now = w.performance.now();
+            var list = w.performance.getEntriesByType("resource");
+            for (var i = 0; i < list.length; i++) {
+              if (now - list[i].responseEnd < RECENT_MS) return true;
+            }
+          } catch (e) {}
+          return false;
+        }
+        function watch() {
+          if (arriving()) {
+            w.setTimeout(watch, RECENT_MS);
+            return;
+          }
           fail(false);
-        }, WAIT_MS);
+        }
+        w.setTimeout(function () {
+          if (failed || !splash()) return;
+          splash().setAttribute("data-slow", "");
+          d.getElementById("boot-slow").textContent =
+            "Still loading… the connection is slow.";
+        }, SLOW_MS);
+        w.setTimeout(watch, WAIT_MS);
       })(window);
     </script>
     <script type="module" src="/src/main.ts"></script>
