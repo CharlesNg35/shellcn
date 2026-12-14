@@ -79,6 +79,17 @@ export function reportApiError(err: ApiError): void {
   errorHandler?.(err);
 }
 
+export interface RequestOptions {
+  // The caller shows the failure in place (an inline error with Retry), so the
+  // app-wide error toast would report it twice. A 401 still reaches the
+  // handler, which signs the user in again.
+  inlineErrors?: boolean;
+}
+
+function report(err: ApiError, opts: RequestOptions): void {
+  if (!opts.inlineErrors || err.status === 401) reportApiError(err);
+}
+
 export function apiErrorFromResponse(
   status: number,
   statusText: string,
@@ -117,6 +128,7 @@ async function responseError(res: Response): Promise<ApiError> {
 export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
+  opts: RequestOptions = {},
 ): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -134,7 +146,7 @@ export async function apiFetch(
   } catch (e) {
     if (init.signal?.aborted) throw init.signal.reason ?? e;
     const err = new ApiError(0, "Network error. Is the gateway reachable?");
-    reportApiError(err);
+    report(err, opts);
     throw err;
   }
 
@@ -143,7 +155,7 @@ export async function apiFetch(
     const err = await responseError(res);
     const url = input instanceof Request ? input.url : String(input);
     err.goneConnectionId = goneConnectionId(res, url);
-    reportApiError(err);
+    report(err, opts);
     if (err.goneConnectionId) {
       for (const fn of goneListeners) fn(err.goneConnectionId);
     }
@@ -177,22 +189,28 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  opts: RequestOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (MUTATING.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
 
-  const res = await apiFetch(API_BASE + path, {
-    method,
-    headers: Object.keys(headers).length ? headers : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const res = await apiFetch(
+    API_BASE + path,
+    {
+      method,
+      headers: Object.keys(headers).length ? headers : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    },
+    opts,
+  );
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
+  get: <T>(path: string, opts?: RequestOptions) =>
+    request<T>("GET", path, undefined, opts),
   getIfChanged,
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),

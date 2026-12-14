@@ -37,6 +37,10 @@ test("recordings: a failed listing offers a retry", async ({
   await page.goto("/recordings");
   const retry = page.getByRole("button", { name: /Retry/ });
   await expect(retry).toBeVisible();
+  // The page shows the failure in place; the app-wide toast does not repeat it.
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /unread/ })).toHaveCount(0);
   await liveShot(page, "recordings-list-error");
   fail = false;
   await retry.click();

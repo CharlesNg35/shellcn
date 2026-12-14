@@ -50,6 +50,43 @@ describe("api client", () => {
     expect(seen).toEqual([403]);
   });
 
+  it("leaves a failure the caller shows inline to the caller, except a sign-in ending", async () => {
+    const seen: number[] = [];
+    setApiErrorHandler((err) => seen.push(err.status));
+    for (const status of [500, 403]) {
+      installFetch(() => ({ status, body: { error: "boom" } }));
+      await expect(
+        api.get("/recordings", { inlineErrors: true }),
+      ).rejects.toMatchObject({ status });
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network");
+      }),
+    );
+    await expect(
+      apiFetch("/x", {}, { inlineErrors: true }),
+    ).rejects.toMatchObject({ status: 0 });
+    expect(seen).toEqual([]);
+
+    installFetch(() => ({
+      status: 401,
+      headers: { "X-ShellCN-Auth": "required" },
+      body: { error: "unauthorized" },
+    }));
+    await expect(
+      api.get("/recordings", { inlineErrors: true }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(seen).toEqual([401]);
+
+    installFetch(() => ({ status: 500, body: { error: "boom" } }));
+    await expect(api.get("/recordings")).rejects.toMatchObject({
+      status: 500,
+    });
+    expect(seen).toEqual([401, 500]);
+  });
+
   it("marks only platform-auth 401 responses as auth-required", async () => {
     installFetch(() => ({
       status: 401,

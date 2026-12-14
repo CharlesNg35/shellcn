@@ -1,4 +1,10 @@
-import { api, API_BASE, ApiError, getCsrfToken } from "./client";
+import {
+  api,
+  API_BASE,
+  ApiError,
+  getCsrfToken,
+  type RequestOptions,
+} from "./client";
 import type {
   RecordingFilters,
   RecordingFormat,
@@ -64,8 +70,11 @@ async function postJSON<T>(
 }
 
 export const recordingsApi = {
-  list: (f: RecordingFilters = {}, limit = RECORDINGS_PAGE_SIZE) =>
-    api.get<RecordingSummary[]>(`/recordings${query(f, limit)}`),
+  list: (
+    f: RecordingFilters = {},
+    limit = RECORDINGS_PAGE_SIZE,
+    opts?: RequestOptions,
+  ) => api.get<RecordingSummary[]>(`/recordings${query(f, limit)}`, opts),
   forConnection: (
     id: string,
     f: RecordingFilters = {},

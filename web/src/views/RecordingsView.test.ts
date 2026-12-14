@@ -70,7 +70,7 @@ describe("RecordingsView", () => {
     await flushPromises();
 
     // ?user= is ignored: recordings are private to their creator.
-    expect(list).toHaveBeenCalledWith({}, 201);
+    expect(list).toHaveBeenCalledWith({}, 201, { inlineErrors: true });
     const text = wrapper.text();
     expect(text).toContain("prod-ssh");
     expect(text).toContain("kiosk-vnc");
@@ -82,6 +82,18 @@ describe("RecordingsView", () => {
     expect(wrapper.findAll('[aria-label="Play recording"]')).toHaveLength(1);
   });
 
+  it("shows a failed load in place with Retry, which the app does not toast again", async () => {
+    list.mockRejectedValueOnce(new Error("Internal Server Error"));
+    const wrapper = mount(RecordingsView);
+    await flushPromises();
+    // The request is marked inline, so the app-wide error toast skips it.
+    expect(list).toHaveBeenCalledWith({}, 201, { inlineErrors: true });
+    expect(wrapper.text()).toContain(
+      "Recordings could not be loaded: Internal Server Error",
+    );
+    expect(wrapper.text()).toContain("Retry");
+  });
+
   it("scopes the list to the viewer for non-admins too", async () => {
     const auth = useAuthStore();
     auth.user = { id: "op", username: "op", roles: ["operator"] };
@@ -89,7 +101,7 @@ describe("RecordingsView", () => {
     const wrapper = mount(RecordingsView);
     await flushPromises();
 
-    expect(list).toHaveBeenCalledWith({}, 201);
+    expect(list).toHaveBeenCalledWith({}, 201, { inlineErrors: true });
     expect(wrapper.text()).toContain("My Recordings");
   });
 });
