@@ -38,6 +38,10 @@ export interface StatementResult {
   range?: TextRange;
   // Further result sets of the same statement, e.g. a procedure call.
   more?: StatementResult[];
+  // Result sets past the kept ones, read and discarded by the server.
+  omittedSets?: number;
+  // Where a result sits among the sets of one statement, once flattened.
+  set?: { index: number; count: number };
 }
 
 // What the stream's session allows, sent once when it opens.
@@ -82,12 +86,19 @@ export function answersRequest(
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
   if (frame.statements?.length) {
-    return frame.statements.flatMap(({ more, ...s }) =>
-      [
+    return frame.statements.flatMap(({ more, omittedSets, ...s }) => {
+      const sets = [
         s,
         ...(more ?? []).map((m) => ({ ...m, range: m.range ?? s.range })),
-      ].map((r) => ({ ...r, rows: r.rows ?? [] })),
-    );
+      ];
+      const grouped = sets.length > 1 || Boolean(omittedSets);
+      return sets.map((r, j) => ({
+        ...r,
+        rows: r.rows ?? [],
+        ...(grouped ? { set: { index: j + 1, count: sets.length } } : {}),
+        ...(omittedSets && j === sets.length - 1 ? { omittedSets } : {}),
+      }));
+    });
   }
   return [
     {

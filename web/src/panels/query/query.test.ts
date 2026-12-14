@@ -239,9 +239,30 @@ describe("statementResults", () => {
     };
     const results = statementResults(frame);
     expect(results.map((r) => r.columns[0])).toEqual(["a", "b", "c"]);
+    expect(results.map((r) => r.set)).toEqual([
+      { index: 1, count: 2 },
+      { index: 2, count: 2 },
+      undefined,
+    ]);
     expect(results[1].range).toEqual(range);
     expect(results.some((r) => "more" in r)).toBe(false);
     expect(resultIndex(frame.statements, 1)).toBe(2);
     expect(resultIndex(frame.statements, 0)).toBe(0);
+  });
+});
+
+describe("omitted result sets", () => {
+  it("are reported on the last set kept of their statement", () => {
+    const results = statementResults({
+      statements: [
+        {
+          columns: ["a"],
+          rows: [[1]],
+          omittedSets: 4,
+          more: [{ columns: ["b"], rows: [[2]] }],
+        },
+      ],
+    });
+    expect(results.map((r) => r.omittedSets)).toEqual([undefined, 4]);
   });
 });

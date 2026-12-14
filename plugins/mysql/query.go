@@ -189,8 +189,22 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		return sqldb.StatementResult{}, c.fail(err)
 	}
 	columns := out.Columns
+	keptRows := len(out.Rows)
 	for !limitStop && ctx.Err() == nil && rows.NextResultSet() {
-		next, stopped, err := c.readResultSet(ctx, rows, statement, limit, stop, false)
+		budget := limit - keptRows
+		if budget <= 0 || len(out.More) >= sqldb.MaxResultSets-1 {
+			seen, stopped, err := c.discardResultSet(rows, stop)
+			if err != nil {
+				_ = rows.Close()
+				return sqldb.StatementResult{}, c.fail(err)
+			}
+			limitStop = stopped
+			if seen {
+				out.OmittedSets++
+			}
+			continue
+		}
+		next, stopped, err := c.readResultSet(ctx, rows, statement, budget, stop, false)
 		if err != nil {
 			_ = rows.Close()
 			return sqldb.StatementResult{}, c.fail(err)
@@ -199,6 +213,7 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		// A procedure call ends with a status result that has no columns.
 		if len(next.Columns) > 0 {
 			next.RowCount = int64(len(next.Rows))
+			keptRows += len(next.Rows)
 			out.More = append(out.More, next)
 		}
 	}
@@ -266,6 +281,25 @@ func (c *queryConn) readResultSet(ctx context.Context, rows *sql.Rows, statement
 		out.Rows = append(out.Rows, values)
 	}
 	return out, false, nil
+}
+
+// discardResultSet skips a result set past the caps without keeping a row:
+// a read-only session stops the statement, a writable one reads on. It
+// reports whether the set had columns, unlike a call's closing status.
+func (c *queryConn) discardResultSet(rows *sql.Rows, stop func()) (seen, stopped bool, err error) {
+	columns, err := rows.Columns()
+	if err != nil || len(columns) == 0 {
+		for rows.Next() {
+		}
+		return false, false, err
+	}
+	if c.readOnly {
+		stop()
+		return true, true, nil
+	}
+	for rows.Next() {
+	}
+	return true, false, nil
 }
 
 // trackSuccess follows the transaction state after a statement. With

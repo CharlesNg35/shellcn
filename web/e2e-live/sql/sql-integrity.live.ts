@@ -524,7 +524,8 @@ test.describe("MySQL", () => {
     await runSql(page, "CALL live_two_sets()", true);
     const tabs = main.locator('[data-test="query-statement-tab"]');
     await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(1)).toContainText("2 rows");
+    await expect(tabs.nth(0)).toContainText("1 · set 1/2");
+    await expect(tabs.nth(1)).toContainText("1 · set 2/2 · 2 rows");
     await tabs.nth(0).click();
     await expectSingleValue(page, "alpha");
     await tabs.nth(1).click();

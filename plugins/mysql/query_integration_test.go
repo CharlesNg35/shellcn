@@ -2,9 +2,11 @@ package mysql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -317,6 +319,43 @@ INSERT INTO %[1]s VALUES
 		}
 		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
 			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+	})
+
+	t.Run("a procedure keeps a bounded number of result sets and rows", func(t *testing.T) {
+		many, wide := "it_many_"+suffix, "it_wide_"+suffix
+		t.Cleanup(func() {
+			_, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+many)
+			_, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+wide)
+		})
+		editor := openEditor(ctx, t, s, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+many+"() BEGIN DECLARE i INT DEFAULT 0; WHILE i < 30 DO SELECT i AS n; SET i = i + 1; END WHILE; END")
+		first := mustRun(t, editor, "CALL "+many+"()")["statements"].([]any)[0].(map[string]any)
+		if more := first["more"].([]any); len(more) != sqldb.MaxResultSets-1 || fmt.Sprint(first["omittedSets"]) != "10" {
+			t.Fatalf("kept %d sets, omitted %v; want %d and 10", len(more)+1, first["omittedSets"], sqldb.MaxResultSets)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+
+		big := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "row_limit": 1000, "query_timeout": "20s"})
+		editor = openEditor(ctx, t, big, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+wide+"() BEGIN DECLARE i INT DEFAULT 0; WHILE i < 100 DO WITH RECURSIVE s (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 1000) SELECT REPEAT('x', 200) AS pad, n FROM s; SET i = i + 1; END WHILE; END")
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		frame := mustRun(t, editor, "CALL "+wide+"()")
+		runtime.ReadMemStats(&after)
+		raw, _ := json.Marshal(frame)
+		head := frame["statements"].([]any)[0].(map[string]any)
+		if len(head["rows"].([]any)) != 1000 || head["more"] != nil || fmt.Sprint(head["omittedSets"]) != "99" {
+			t.Fatalf("rows %d, more %v, omitted %v", len(head["rows"].([]any)), head["more"] != nil, head["omittedSets"])
+		}
+		if len(raw) > 1<<20 {
+			t.Fatalf("the answer is %d bytes; the row limit holds across result sets", len(raw))
+		}
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > 64<<20 {
+			t.Fatalf("the call allocated %d MiB; discarded result sets must not be kept", grew>>20)
 		}
 	})
 

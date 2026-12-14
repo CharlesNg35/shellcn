@@ -1,4 +1,4 @@
-import { ROW_REF } from "@/types/projection";
+import { ROW_REF, rowRef } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
@@ -904,6 +904,67 @@ describe("TreeWorkspace", () => {
     ConfirmationEventBus.off("confirm", onConfirm);
     expect(ws.view("c1").views.map((v) => v.id)).not.toContain("detail:shop");
     expect(ws.activeView("c1")?.id).toBe("list:database");
+    wrapper.unmount();
+  });
+
+  it("closes the view an action ran from, even after the user switched tabs", async () => {
+    const handlers: Record<string, (action: unknown) => void> = {};
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "session",
+            title: "Sessions",
+            list: { routeId: "x.sessions.list" },
+            columns: [],
+            detail: { header: { title: "Session" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          Button: { template: "<button><slot /></button>" },
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: defineComponent({
+            props: { row: { type: Object, required: true } },
+            setup(props, { attrs }) {
+              const name = rowRef(props.row as Row)?.uid ?? "";
+              handlers[name] = attrs.onActionDone as (action: unknown) => void;
+              return () => h("div");
+            },
+          }),
+        },
+      },
+    });
+    const ws = useWorkspaceStore();
+    for (const name of ["a", "b"]) {
+      const ref = { kind: "session", name, uid: name };
+      ws.openView("c1", {
+        id: `detail:${name}`,
+        title: name,
+        kind: "detail",
+        ref,
+        row: { [ROW_REF]: ref },
+      });
+      await nextTick();
+      await flushPromises();
+    }
+    expect(ws.activeView("c1")?.id).toBe("detail:b");
+
+    handlers.a!({
+      id: "x.kill",
+      label: "Kill",
+      onSuccess: { navigate: "list" },
+    });
+    await flushPromises();
+    expect(ws.view("c1").views.map((v) => v.id)).not.toContain("detail:a");
+    expect(ws.view("c1").views.map((v) => v.id)).toContain("detail:b");
+    expect(ws.activeView("c1")?.id).toBe("detail:b");
     wrapper.unmount();
   });
 
