@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileEntry } from "@/types/projection";
-import { FILE_DRAG_TYPE, useFileDrag } from "./useFileDrag";
+import { FILE_DRAG_TYPE, dragsToDesktop, useFileDrag } from "./useFileDrag";
 
 function transfer() {
   const data = new Map<string, string>();
@@ -43,7 +43,12 @@ describe("useFileDrag", () => {
   function chromium(yes: boolean): void {
     vi.stubGlobal(
       "navigator",
-      yes ? { userAgentData: { brands: [] } } : { userAgent: "Firefox" },
+      yes
+        ? { userAgentData: { brands: [] }, userAgent: "" }
+        : {
+            userAgent:
+              "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+          },
     );
   }
 
@@ -101,5 +106,22 @@ describe("useFileDrag", () => {
     drag().d.start({ dataTransfer: dt } as unknown as DragEvent, file);
     expect(dt.data.has("DownloadURL")).toBe(false);
     expect(dt.data.has(FILE_DRAG_TYPE)).toBe(true);
+  });
+
+  it("detects Chrome on plain HTTP, where userAgentData is missing", () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    });
+    expect(dragsToDesktop()).toBe(true);
+    const dt = transfer();
+    drag().d.start({ dataTransfer: dt } as unknown as DragEvent, file);
+    expect(dt.data.has("DownloadURL")).toBe(true);
+
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+    });
+    expect(dragsToDesktop()).toBe(false);
   });
 });

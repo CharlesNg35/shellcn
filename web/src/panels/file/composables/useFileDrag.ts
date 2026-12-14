@@ -30,9 +30,15 @@ export function readFileDrag(event: DragEvent): FileDragPayload | null {
 
 // Only Chromium saves a DownloadURL drag as a file; Firefox and Safari drop
 // nothing, so there a row that cannot move is not offered as draggable at all.
-// navigator.userAgentData exists only in Chromium-based browsers.
+// navigator.userAgentData exists only in Chromium-based browsers, and there
+// only on secure contexts, so plain HTTP (a LAN address) falls back to the
+// user agent string.
 export function dragsToDesktop(): boolean {
-  return typeof navigator !== "undefined" && "userAgentData" in navigator;
+  return (
+    typeof navigator !== "undefined" &&
+    ("userAgentData" in navigator ||
+      /\bChrom(e|ium)\//.test(navigator.userAgent))
+  );
 }
 
 // Rows drag out to the desktop as a download (where the browser supports it)
