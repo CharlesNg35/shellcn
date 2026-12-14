@@ -54,6 +54,7 @@ func baseRoutes() []plugin.Route {
 
 		{ID: "kubernetes.resource.yaml", Method: plugin.MethodGet, Path: "/resources/{kind}/yaml", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.yaml", Handle: GetYAML},
 		{ID: "kubernetes.resource.yaml.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/yaml/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.yaml.watch", Stream: WatchObjectYAML},
+		{ID: "kubernetes.resource.describe", Method: plugin.MethodGet, Path: "/resources/{kind}/describe", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.describe", Handle: DescribeResource},
 		{ID: "kubernetes.resource.template", Method: plugin.MethodGet, Path: "/resources/{kind}/template", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.template", Handle: TemplateYAML},
 		{ID: "kubernetes.resource.apply", Method: plugin.MethodPost, Path: "/apply", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.resource.apply", Input: applySchema(), Handle: ApplyYAML},
 		{ID: "kubernetes.resource.events", Method: plugin.MethodGet, Path: "/resources/{kind}/events", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.events", Handle: ResourceEvents},

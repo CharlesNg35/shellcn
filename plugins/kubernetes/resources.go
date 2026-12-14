@@ -46,6 +46,7 @@ func resourceType(k kind) plugin.ResourceType {
 	tabs := []plugin.Panel{
 		overviewTab(k, getParams),
 		yamlTab(k),
+		describeTab(getParams),
 	}
 	tabs = append(tabs, k.detailTabs...)
 	tabs = append(tabs, eventsTab(k))
@@ -99,6 +100,7 @@ func customResourceType() plugin.ResourceType {
 			Tabs: []plugin.Panel{
 				crdOverviewTab(),
 				customResourceYAMLTab(),
+				describeTab(map[string]string{"kind": "${resource.scope}", "namespace": "${resource.namespace}", "name": "${resource.name}"}),
 				customResourceEventsTab(),
 			},
 		},
