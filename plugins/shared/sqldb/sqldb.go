@@ -557,11 +557,7 @@ type Dialect struct {
 	// JSONText is a JSON column's text as the grid compares it: lowercased,
 	// in code point order, as the cells sort in memory.
 	JSONText func(col string) string
-	// NullOrder places NULLs where the grid sorts them in memory, first
-	// ascending and last descending, for a database that does otherwise.
-	NullOrder func(desc bool) string
-	json      JSONColumns
-	nullable  map[string]bool
+	json     JSONColumns
 }
 
 // JSONColumns names a table's JSON document columns (json, jsonb). Only these
@@ -571,13 +567,6 @@ type JSONColumns map[string]bool
 // WithJSON is the dialect for a table whose JSON document columns are cols.
 func (d Dialect) WithJSON(cols JSONColumns) Dialect {
 	d.json = cols
-	return d
-}
-
-// WithNullable names the columns that may hold NULL, so a sort spells out
-// NULL placement only where it matters (and a NOT NULL index stays usable).
-func (d Dialect) WithNullable(cols map[string]bool) Dialect {
-	d.nullable = cols
 	return d
 }
 
@@ -801,9 +790,6 @@ func (d Dialect) OrderBy(keys []plugin.SortKey, tieBreak []string) (string, erro
 		term := d.quote(name)
 		if d.json[name] && d.JSONText != nil {
 			term = d.JSONText(term)
-		}
-		if d.NullOrder != nil && (d.nullable == nil || d.nullable[name]) {
-			dir += d.NullOrder(k.Desc)
 		}
 		terms = append(terms, term+dir)
 	}

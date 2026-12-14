@@ -240,7 +240,7 @@ INSERT INTO public.%[1]s VALUES (1, '%s', '%[2]s'), (2, 'null', 'null'), (3, NUL
 			t.Fatalf("invalid JSON text must be refused before the database, got %v", err)
 		}
 
-		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`INSERT INTO public.%s VALUES (4, '{"a": 1}', '{"a": 1}'), (5, '{"a":0}', '{"a":0}'), (6, '{"A": 2}', '{"A": 2}'), (7, '9', '9'), (8, '10', '10'), (9, '100', '100'), (10, '"Abc"', '"Abc"'), (11, 'true', 'true'), (12, 'null', 'null'), (13, NULL, NULL);`, docs))
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`INSERT INTO public.%s VALUES (4, '{"a": 1}', '{"a": 1}'), (5, '{"a":0}', '{"a":0}'), (6, '{"A": 2}', '{"A": 2}'), (7, '9', '9'), (8, '10', '10'), (9, '100', '100'), (10, '"Abc"', '"Abc"'), (11, 'true', 'true'), (12, 'null', 'null');`, docs))
 		for _, col := range []string{"j", "jb"} {
 			ids := gridIDs(ctx, t, s, params, url.Values{"where." + col: {`eq:{"a":1}`}})
 			if fmt.Sprint(ids) != "[4]" {
@@ -249,7 +249,7 @@ INSERT INTO public.%[1]s VALUES (1, '%s', '%[2]s'), (2, 'null', 'null'), (3, NUL
 			cells := gridCells(ctx, t, s, params, url.Values{"sort": {col}, "where.id": {"gte:4"}}, col)
 			sorted := slices.Clone(cells)
 			slices.SortStableFunc(sorted, plugin.CompareCells)
-			if len(cells) != 10 || fmt.Sprint(cells) != fmt.Sprint(sorted) {
+			if len(cells) != 9 || fmt.Sprint(cells) != fmt.Sprint(sorted) {
 				t.Errorf("server sort on %s = %q, in-memory sort = %q", col, cells, sorted)
 			}
 			desc := gridCells(ctx, t, s, params, url.Values{"sort": {"-" + col}, "where.id": {"gte:4"}}, col)

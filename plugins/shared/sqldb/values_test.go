@@ -137,28 +137,3 @@ func TestJSONColumnsFilterAsDocumentsAndSortAsText(t *testing.T) {
 		t.Fatalf("order = %q, want %q", order, want)
 	}
 }
-
-func TestSortPlacesNullsAsTheGridDoes(t *testing.T) {
-	d := pgDialect()
-	d.NullOrder = func(desc bool) string {
-		if desc {
-			return " NULLS LAST"
-		}
-		return " NULLS FIRST"
-	}
-	keys := []plugin.SortKey{{Field: "note"}, {Field: "id", Desc: true}, {Field: "name", Desc: true}}
-	order, err := d.OrderBy(keys, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := ` ORDER BY "note" ASC NULLS FIRST, "id" DESC NULLS LAST, "name" DESC NULLS LAST`; order != want {
-		t.Fatalf("unknown nullability: %q", order)
-	}
-	order, _ = d.WithNullable(map[string]bool{"note": true, "name": true}).OrderBy(keys, []string{"id"})
-	if want := ` ORDER BY "note" ASC NULLS FIRST, "id" DESC, "name" DESC NULLS LAST`; order != want {
-		t.Fatalf("a NOT NULL key keeps its plain order: %q", order)
-	}
-	if order, _ := pgDialect().OrderBy(keys[:1], nil); order != ` ORDER BY "note" ASC` {
-		t.Fatalf("a dialect without NullOrder: %q", order)
-	}
-}
