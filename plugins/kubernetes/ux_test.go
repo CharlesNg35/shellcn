@@ -152,11 +152,11 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 	for _, tab := range res.Detail.Tabs {
 		order = append(order, tab.Key)
 	}
-	want := []string{"overview", "yaml", "containers", "metrics", "logs", "terminal", "files", "events"}
+	want := []string{"overview", "yaml", "describe", "containers", "metrics", "logs", "terminal", "files", "events"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("pod detail tabs = %v, want %v", order, want)
 	}
-	metrics := res.Detail.Tabs[3]
+	metrics := res.Detail.Tabs[4]
 	if metrics.Type != plugin.PanelMetrics || metrics.Source == nil || metrics.Source.RouteID != "kubernetes.pod.metrics" {
 		t.Fatalf("pod metrics tab = %+v", metrics)
 	}
@@ -167,7 +167,7 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 	if !conditionRequiresStatus(metrics.VisibleWhen, "Running") {
 		t.Fatalf("pod metrics should only show for running pods, got %#v", metrics.VisibleWhen)
 	}
-	terminal := res.Detail.Tabs[5]
+	terminal := res.Detail.Tabs[6]
 	if !conditionRequiresStatus(terminal.VisibleWhen, "Running") {
 		t.Fatalf("pod shell should only show for running pods, got %#v", terminal.VisibleWhen)
 	}
@@ -177,7 +177,7 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 		termCfg.Controls[0].OptionsSource.RouteID != "kubernetes.pod.containers" {
 		t.Fatalf("pod shell should offer a container picker, got %#v", terminal.Config)
 	}
-	logs := res.Detail.Tabs[4]
+	logs := res.Detail.Tabs[5]
 	if logs.VisibleWhen != nil {
 		t.Fatalf("pod logs should stay available for terminated/crashing pods, got %#v", logs.VisibleWhen)
 	}
@@ -368,7 +368,7 @@ func TestCustomResourceDetailHasYAMLAndEvents(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"overview", "yaml", "events"}
+	want := []string{"overview", "yaml", "describe", "events"}
 	if strings.Join(keys, ",") != strings.Join(want, ",") {
 		t.Fatalf("custom resource detail tabs = %v, want %v", keys, want)
 	}
