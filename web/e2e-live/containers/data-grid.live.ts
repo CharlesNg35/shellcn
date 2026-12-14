@@ -1,4 +1,5 @@
 import { expect, expectRow, grid, openTreeItem, test } from "../smoke";
+import { liveShot } from "../screens";
 import { snapOverlay } from "../snap";
 
 test("data grid: docker containers have per-row lifecycle actions", async ({
@@ -56,4 +57,33 @@ test("data grid: docker containers have per-row lifecycle actions", async ({
     );
     expect(clipped).toBe(false);
   }
+});
+
+test("data grid: a lifecycle action toasts what happened to which container", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("docker");
+  await openTreeItem(page, "Containers");
+  await expectRow(page, "live-idle");
+  const row = grid(page).locator("tbody tr").filter({ hasText: "live-idle" });
+  const rowMenu = page.locator('[data-test="grid-row-menu"]');
+  const lifecycle = async (verb: string) => {
+    await row.locator('[data-test="row-menu-button"]').click();
+    await rowMenu.getByRole("menuitem", { name: "Lifecycle" }).click();
+    await rowMenu.getByRole("menuitem", { name: verb, exact: true }).click();
+  };
+
+  await lifecycle("Pause");
+  const paused = page.locator(".shell-toast", {
+    hasText: '"live-idle" paused',
+  });
+  await expect(paused).toBeVisible();
+  await liveShot(page, "docker-pause-toast");
+  await expect(row).toContainText(/paused/i);
+
+  await lifecycle("Unpause");
+  await expect(
+    page.locator(".shell-toast", { hasText: '"live-idle" unpaused' }),
+  ).toBeVisible();
 });

@@ -18,6 +18,7 @@ import {
   isCritical,
   recordIdentity,
   selectionTitle,
+  successSummary,
   targetLabel,
   uniqueTargets,
   type ActionTarget,
@@ -33,6 +34,7 @@ import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
 import { isOutcome, previewOutcome } from "./previewOutcome";
+import { showOnceResult, takeShowOnce } from "./showOnce";
 
 export type { ActionTarget };
 
@@ -342,7 +344,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       pending.value = null;
       toast.add({
         severity: "success",
-        summary: `${title}: all succeeded.`,
+        summary: successSummary(action, list, { input: form }),
         life: 4000,
       });
     } else {
@@ -419,13 +421,21 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         return;
       }
       const t = first.value;
-      const result = await runOne(action, t, form);
+      const raw = await runOne(action, t, form);
       pending.value = null;
-      if (action.preview || isOutcome(result)) reportPreview(action, result);
+      const { secrets, rest } = takeShowOnce(raw, action.showOnce ?? []);
+      const result = rest as Record<string, unknown>;
+      if (secrets.length)
+        showOnceResult.value = {
+          title: `${confirmHeader(action, [t])} succeeded`,
+          secrets,
+        };
+      else if (action.preview || isOutcome(result))
+        reportPreview(action, result);
       else
         toast.add({
           severity: "success",
-          summary: `${confirmHeader(action, [t])} succeeded.`,
+          summary: successSummary(action, [t], { input: form }),
           life: 4000,
         });
       opts.onDone?.(action, result);

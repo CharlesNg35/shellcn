@@ -40,7 +40,7 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		ConfirmMessage: "This MySQL statement can change data, schema, or privileges. Review it before running.",
 		Timeout:        s.opts.QueryTimeout,
 		RowLimit:       s.opts.RowLimit,
-		RedactPatterns: s.opts.RedactPatterns,
+		MaskedColumns:  s.opts.MaskedColumns,
 		Requests:       s.requests,
 		Locate:         locateError,
 		Explainer:      explainer{},
@@ -93,7 +93,7 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 	}
 	connector, err := mysqldriver.NewConnector(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid MySQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid MySQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)

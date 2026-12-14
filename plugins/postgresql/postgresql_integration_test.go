@@ -99,12 +99,12 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 		t.Fatalf("table rows: %v", err)
 	}
 	page := rows.(plugin.Page[plugin.TableRow])
-	if len(page.Items) != 1 || page.Items[0]["password"] != sqldb.RedactedValue {
+	if len(page.Items) != 1 || page.Items[0]["password"] != plugin.RedactedValue {
 		t.Fatalf("expected redacted table data, got %#v", page.Items)
 	}
 
 	result := runEditorQuery(ctx, t, s, "", `SELECT name, password FROM public.shellcn_people`)
-	if len(result["rows"].([]any)) != 1 || result["rows"].([]any)[0].([]any)[1] != sqldb.RedactedValue {
+	if len(result["rows"].([]any)) != 1 || result["rows"].([]any)[0].([]any)[1] != plugin.RedactedValue {
 		t.Fatalf("expected redacted query result, got %#v", result["rows"])
 	}
 

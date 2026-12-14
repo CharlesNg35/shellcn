@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -144,6 +145,20 @@ func startMarked(t *testing.T, marker string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// Start returns before the kernel publishes the new image's environment, so
+// the reaper could miss a marker that is not in /proc yet.
+func waitForCmdline(t *testing.T, cmd *exec.Cmd, args ...string) {
+	t.Helper()
+	want := strings.Join(args, "\x00") + "\x00"
+	path := "/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline"
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if b, _ := os.ReadFile(path); string(b) == want {
+			return
+		}
+	}
+	t.Fatalf("pid %d never ran %q", cmd.Process.Pid, args)
+}
+
 func exitedBy(cmd *exec.Cmd, within time.Duration) (syscall.Signal, bool) {
 	done := make(chan *os.ProcessState, 1)
 	go func() { st, _ := cmd.Process.Wait(); done <- st }()
@@ -186,7 +201,9 @@ func TestReapScriptHangsUpMarkedProcessesAndSparesHangupIgnorers(t *testing.T) {
 			shell := startMarked(t, marker, "sleep", "30")
 			nohup := startMarked(t, marker, "sh", "-c", `trap "" HUP; exec sleep 30`)
 			other := startMarked(t, "", "sleep", "30")
-			time.Sleep(100 * time.Millisecond)
+			for _, cmd := range []*exec.Cmd{shell, nohup, other} {
+				waitForCmdline(t, cmd, "sleep", "30")
+			}
 			if code := runScript(t, path, "hup", marker, true); code != 0 {
 				t.Fatalf("hup pass exit %d", code)
 			}

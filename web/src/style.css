@@ -104,6 +104,16 @@ th:focus-visible,
   outline-offset: -2px;
   border-radius: 0;
 }
+/* A focused tab panel's text runs to its edge; its tab panels container keeps
+   a band for the outline. */
+[role="tabpanel"]:focus-visible {
+  outline-offset: 4px;
+}
+
+/* A region that clips its overflow draws its focus outline inside. */
+[data-focus-inset]:focus-visible {
+  outline-offset: -2px;
+}
 input:focus-visible,
 textarea:focus-visible,
 [data-pc-name="select"]:focus-visible,
@@ -249,14 +259,14 @@ textarea:focus-visible,
 .shell-toaster {
   transition:
     height 400ms cubic-bezier(0.21, 1.02, 0.73, 1),
-    bottom 250ms ease;
+    bottom 250ms ease,
+    top 250ms ease;
 }
 
 .shell-toast {
   transition:
     transform 400ms cubic-bezier(0.21, 1.02, 0.73, 1),
     opacity 300ms ease;
-  transform-origin: bottom center;
   will-change: transform, opacity;
 }
 

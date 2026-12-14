@@ -29,7 +29,7 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
-import { useColumnBindings } from "./columns/useColumnBindings";
+import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
 import {
@@ -139,6 +139,8 @@ import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { targetOf } from "../shared/useActionRunner";
+import { recordIdentity } from "../shared/actionTarget";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
@@ -146,6 +148,7 @@ import { useAnnouncer } from "./selection/useAnnouncer";
 import GridBody from "./grid/GridBody.vue";
 import GridHead from "./grid/GridHead.vue";
 import { provideGrid } from "./grid/gridContext";
+import { useCellReveal } from "./cells/useCellReveal";
 import { useCellEditor } from "./grid/useCellEditor";
 
 const props = defineProps<PanelProps>();
@@ -333,11 +336,23 @@ const menuActions = computed(() => {
   return [
     ...rowActions.value,
     ...resolveActions(tableConfig.value?.menuActionIds ?? []),
+    ...resolveActions(tableConfig.value?.inlineActionIds ?? []),
   ].filter(
     (a) =>
       a.routeId !== builtInDelete && !seen.has(a.id) && Boolean(seen.add(a.id)),
   );
 });
+const inlineActions = computed(() =>
+  resolveActions(tableConfig.value?.inlineActionIds ?? []),
+);
+// The row whose inline button started the running action, so only that row
+// shows it busy.
+const inlineRow = shallowRef<Row | null>(null);
+function sameRecord(a: Row, b: Row): boolean {
+  if (a === b) return true;
+  const id = recordIdentity(a);
+  return id !== null && id === recordIdentity(b);
+}
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
 const note = computed(() => tableConfig.value?.note ?? "");
 
@@ -981,11 +996,17 @@ const bindings = useColumnBindings({
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActionWidths: computed(() =>
+    rows.value.length
+      ? inlineActions.value.map((a) => inlineActionPx(a.label, Boolean(a.icon)))
+      : [],
+  ),
 });
 const {
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   columnBindings,
 } = bindings;
@@ -1017,6 +1038,11 @@ const allSelected = computed(
 );
 function toggleAll(checked: boolean): void {
   selection.value = checked ? [...rows.value] : [];
+  announcer.announce(
+    checked
+      ? `${countOf(rows.value.length, "row")} selected`
+      : "No rows selected",
+  );
 }
 
 provideGrid({
@@ -1024,11 +1050,21 @@ provideGrid({
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   selectable,
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActions,
+  inlineBusy: (row) =>
+    inlineRow.value && sameRecord(inlineRow.value, row)
+      ? rowMenu.runner.busyAction.value
+      : null,
+  runInline: (action, row) => {
+    inlineRow.value = row;
+    rowMenu.runner.run(action, [targetOf(row)]);
+  },
   staged,
   rid,
   rowClass,
@@ -1049,6 +1085,12 @@ provideGrid({
   onRowMenuButton,
   toggleInSelection,
   editor: cellEditor,
+  reveal: useCellReveal({
+    connectionId: () => props.connectionId,
+    context: resolveContext,
+    rid,
+    rows,
+  }),
 });
 
 const tableStyle = computed(() => ({
@@ -1076,6 +1118,7 @@ const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const scroller = useTemplateRef<HTMLElement>("scroller");
 const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
+const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
 // Data columns whose middle lies past the right edge of the viewport.
@@ -1227,7 +1270,19 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
     (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>("th") ??
     (event.currentTarget as HTMLElement);
   headerTarget.value = { col, anchor };
+  headerMenuByKey = (event as MouseEvent).detail === 0;
   headerMenu.value?.toggle(event);
+}
+
+// A menu opened from the keyboard starts on its first item (the APG menu
+// button pattern); PrimeVue's popup menu focuses the list with none active.
+let headerMenuByKey = false;
+function onHeaderMenuFocus(e: Event): void {
+  if (!headerMenuByKey) return;
+  headerMenuByKey = false;
+  e.target?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
+  );
 }
 
 const headerItems = computed<MenuItem[]>(() => {
@@ -1367,10 +1422,23 @@ const totalRecords = computed(
     total.value ??
     first.value + rows.value.length + (hasMore.value ? pageSize.value : 0),
 );
+// Row checkboxes and header controls are out of the Tab order, so the grid
+// tells a screen reader which keys reach them.
+const gridKeysHelp = computed(() =>
+  [
+    "Arrow keys move",
+    "Enter or F2 opens a cell or a column header's controls",
+    selectable.value ? "Space selects a row" : "",
+    "Shift+F10 opens actions",
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
 // The table is an interactive grid: one roving cell focus, cells selectable.
 // An unknown total reports -1, as WAI-ARIA asks.
 const gridProps = computed(() => ({
   role: "grid",
+  "aria-description": gridKeysHelp.value,
   "aria-multiselectable": true,
   "aria-rowcount": total.value === undefined ? -1 : total.value + 1,
   "aria-colcount": bindings.colCount.value,
@@ -1411,9 +1479,13 @@ function toggleSelection(row: Row): void {
 
 function toggleInSelection(row: Row): void {
   const id = rid(row);
-  selection.value = selection.value.some((r) => rid(r) === id)
+  const was = selection.value.some((r) => rid(r) === id);
+  selection.value = was
     ? selection.value.filter((r) => rid(r) !== id)
     : [...selection.value, row];
+  announcer.announce(
+    `Row ${was ? "deselected" : "selected"}, ${countOf(selection.value.length, "row")} selected`,
+  );
 }
 
 function rowOfEvent(e: Event): Row | undefined {
@@ -1656,6 +1728,7 @@ const keyboard = useGridKeyboard({
       `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
     ),
   scrollToRow: (index) => gridBody.value?.scrollToIndex(index),
+  onLeaveTop: (col) => gridHead.value?.focusCell(col),
 });
 
 function refocusCell(): void {
@@ -2421,12 +2494,14 @@ onUnmounted(() => {
             :style="tableStyle"
           >
             <GridHead
+              ref="gridHead"
               :columns="visibleColumns"
               :sort="sort"
               :all-selected="allSelected"
               :some-selected="selection.length > 0"
               @sort="cycleSort"
               @toggle-all="toggleAll"
+              @enter-body="(col) => keyboard.focusCell({ row: 0, col })"
             >
               <template #header="{ col }">
                 <ColumnHeader
@@ -2525,6 +2600,7 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        data-bottom-dock
         :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(
@@ -2549,7 +2625,13 @@ onUnmounted(() => {
       @apply="applyFilter"
       @clear="clearFilter"
     />
-    <Menu ref="headerMenu" :model="headerItems" popup data-test="column-menu">
+    <Menu
+      ref="headerMenu"
+      :model="headerItems"
+      popup
+      data-test="column-menu"
+      @focus="onHeaderMenuFocus"
+    >
       <template #item="{ item, props: ip }">
         <a
           v-bind="ip.action"

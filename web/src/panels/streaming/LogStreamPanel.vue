@@ -12,6 +12,7 @@ import type { PanelProps } from "../core/types";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import { useStreamControls } from "../shared/useStreamControls";
 import { useLogBuffer } from "./useLogBuffer";
+import { takeCursor } from "./logview/logCursor";
 import { buildMatcher } from "./logview/logMatcher";
 import type { LogLevel } from "./logview/logLevel";
 import { useLogView } from "./logview/useLogView";
@@ -105,7 +106,14 @@ const intake = createFrameIntake();
 // Assigned once the stream status exists; frames can only arrive after that.
 let markProgress = (): void => {};
 
-function onFrame(frame: string): void {
+// The source's own resume position, for a change feed that has one; sent back
+// as `cursor` when the stream resumes.
+let resumeCursor: string | undefined;
+
+function onFrame(raw: string): void {
+  const { frame, cursor } = takeCursor(raw);
+  if (cursor) resumeCursor = cursor;
+  if (!frame) return;
   const { lines: admitted, progressed } = intake.admit(parse(frame));
   noteSources(admitted);
   push(admitted);
@@ -124,6 +132,7 @@ const { status, error, closeCode, failureStatus, reconnect } = useStream(
 // honors `since` and the view has a timestamped line to resume from; one
 // without a backlog (a live feed) only ever sends new lines.
 function canResume(): boolean {
+  if (resumeCursor) return true;
   if (!cfg.value?.since && !cfg.value?.tail) return true;
   if (!cfg.value?.since) return false;
   // With nothing logged yet there is nothing to repeat: keep waiting.
@@ -150,6 +159,8 @@ async function resume(): Promise<void> {
       ...(cfg.value?.tail ? { tail: String(RESUME_TAIL) } : {}),
     };
   }
+  if (resumeCursor)
+    liveSource.params = { ...liveSource.params, cursor: resumeCursor };
   await onReconnect();
 }
 
@@ -256,6 +267,8 @@ function restream(): void {
     else delete params.since;
   }
   if (cfg.value?.tail && tail.value) params.tail = tail.value;
+  delete params.cursor;
+  resumeCursor = undefined;
   liveSource.params = params;
   autoResume.reset();
   clearLines();

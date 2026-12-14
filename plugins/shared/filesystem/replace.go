@@ -144,7 +144,7 @@ func copyInPlace(ctx context.Context, c Client, tmp, dst string) error {
 	_ = src.Close()
 	if err != nil {
 		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept as %s in the same folder",
-			plugin.ErrUnavailable, path.Base(dst), err, path.Base(tmp))
+			plugin.ErrUnavailable, path.Base(dst), err, path.Base(tmp)) //nolint:errorlint // the content is kept, so this is unavailable whatever the rename failed with
 	}
 	_ = c.Remove(ctx, tmp, false)
 	return nil

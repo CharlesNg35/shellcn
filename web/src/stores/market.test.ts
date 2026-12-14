@@ -3,12 +3,19 @@ import { setActivePinia, createPinia } from "pinia";
 import type { MarketEntry, MarketList } from "../types/projection/market";
 
 const list = vi.fn<() => Promise<MarketList>>();
+const installApi = vi.fn<(name: string) => Promise<unknown>>();
+const notifyError = vi.fn();
 vi.mock("../api/admin", () => ({
-  adminMarketApi: { list: () => list() },
+  adminMarketApi: {
+    list: () => list(),
+    install: (name: string) => installApi(name),
+  },
 }));
 vi.mock("../composables/useNotify", () => ({
-  useNotify: () => ({ success: vi.fn(), error: vi.fn() }),
+  useNotify: () => ({ success: vi.fn(), error: notifyError }),
 }));
+
+import { ApiError } from "../api/client";
 
 import { useMarketStore } from "./market";
 
@@ -30,6 +37,34 @@ function entry(over: Partial<MarketEntry>): MarketEntry {
 beforeEach(() => {
   setActivePinia(createPinia());
   list.mockReset();
+  installApi.mockReset();
+  notifyError.mockReset();
+});
+
+describe("market store failures", () => {
+  const timedOut = () =>
+    new ApiError(504, "Plugin market timed out — try again");
+
+  it("keeps the server's reason when the catalog can't be read", async () => {
+    list.mockRejectedValue(timedOut());
+    const market = useMarketStore();
+    await market.load();
+    expect(market.loadError).toBe("Plugin market timed out — try again");
+
+    list.mockResolvedValue({ enabled: true, plugins: [] });
+    await market.load();
+    expect(market.loadError).toBeNull();
+  });
+
+  it("names the reason when an install fails", async () => {
+    installApi.mockRejectedValue(timedOut());
+    const market = useMarketStore();
+    await market.install(entry({ name: "vault", displayName: "Vault" }));
+    expect(notifyError).toHaveBeenCalledWith(
+      "Installation failed",
+      "Vault: Plugin market timed out — try again",
+    );
+  });
 });
 
 describe("market store", () => {

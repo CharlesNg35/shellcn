@@ -1,0 +1,1955 @@
+[
+  {
+    "plugin": "ssh",
+    "id": "ssh.snippet.create",
+    "label": "New snippet"
+  },
+  {
+    "plugin": "ssh",
+    "id": "ssh.snippet.run",
+    "label": "Run"
+  },
+  {
+    "plugin": "ssh",
+    "id": "ssh.snippet.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "snippet",
+      "other": "snippets"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "ssh",
+    "id": "ssh.tunnel.create",
+    "label": "New tunnel",
+    "noun": {
+      "one": "tunnel",
+      "other": "tunnels"
+    },
+    "target": "${input.name}"
+  },
+  {
+    "plugin": "ssh",
+    "id": "ssh.tunnel.open",
+    "label": "Open",
+    "target": "${record.name}",
+    "open": "url"
+  },
+  {
+    "plugin": "ssh",
+    "id": "ssh.tunnel.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "tunnel",
+      "other": "tunnels"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "s3",
+    "id": "s3.bucket.create",
+    "label": "Create bucket"
+  },
+  {
+    "plugin": "s3",
+    "id": "s3.bucket.versions",
+    "label": "Versions",
+    "open": "dialog",
+    "panel": "table"
+  },
+  {
+    "plugin": "s3",
+    "id": "s3.bucket.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "bucket",
+      "other": "buckets"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "s3",
+    "id": "s3.bucket.versioning.set",
+    "label": "Edit versioning"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.create",
+    "label": "New container"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.open",
+    "label": "Open port",
+    "open": "url"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.start",
+    "label": "Start",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.stop",
+    "label": "Stop",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.restart",
+    "label": "Restart",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.pause",
+    "label": "Pause"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.unpause",
+    "label": "Unpause"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.kill",
+    "label": "Kill",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.rename",
+    "label": "Rename"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.commit",
+    "label": "Commit image"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.redeploy",
+    "label": "Redeploy"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.container.remove",
+    "label": "Remove",
+    "verb": "Force remove",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.image.pull",
+    "label": "Pull image",
+    "open": "dock",
+    "panel": "task_progress"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.image.build",
+    "label": "Build image"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.image.tag",
+    "label": "Tag"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.image.push",
+    "label": "Push"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.image.remove",
+    "label": "Remove",
+    "verb": "Force remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.volume.create",
+    "label": "Create volume"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.volume.backup",
+    "label": "Backup",
+    "open": "url"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.volume.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "volume",
+      "other": "volumes"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.network.create",
+    "label": "Create network"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.network.connect",
+    "label": "Connect container"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.network.disconnect",
+    "label": "Disconnect container"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.network.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "network",
+      "other": "networks"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.compose.up",
+    "label": "Start project"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.compose.stop",
+    "label": "Stop project"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.compose.restart",
+    "label": "Restart project"
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.compose.down",
+    "label": "Remove project containers",
+    "verb": "Stop and force remove the containers of",
+    "noun": {
+      "one": "project",
+      "other": "projects"
+    },
+    "target": "${resource.name}",
+    "successText": "Containers of ${resource.name} removed",
+    "bulk": true
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.containers.prune",
+    "label": "Prune stopped",
+    "verb": "Remove",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    }
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.images.prune",
+    "label": "Prune dangling",
+    "verb": "Remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    }
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.images.prune.unused",
+    "label": "Prune unused",
+    "verb": "Remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    }
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.volumes.prune",
+    "label": "Prune unused",
+    "verb": "Delete",
+    "noun": {
+      "one": "volume",
+      "other": "volumes"
+    }
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.networks.prune",
+    "label": "Prune unused",
+    "verb": "Remove",
+    "noun": {
+      "one": "network",
+      "other": "networks"
+    }
+  },
+  {
+    "plugin": "docker",
+    "id": "docker.engine.shell",
+    "label": "Docker shell",
+    "open": "dock",
+    "panel": "terminal"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.open",
+    "label": "Open port",
+    "open": "url"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.scale",
+    "label": "Scale"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.update",
+    "label": "Update"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.rollback",
+    "label": "Rollback"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.node.drain",
+    "label": "Drain",
+    "noun": {
+      "one": "node",
+      "other": "nodes"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.node.pause",
+    "label": "Pause",
+    "noun": {
+      "one": "node",
+      "other": "nodes"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.node.activate",
+    "label": "Activate",
+    "noun": {
+      "one": "node",
+      "other": "nodes"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.service.restart",
+    "label": "Restart",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.node.update",
+    "label": "Update"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.stack.deploy",
+    "label": "Deploy stack"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.stack.remove",
+    "label": "Remove stack services",
+    "verb": "Remove every service in",
+    "noun": {
+      "one": "stack",
+      "other": "stacks"
+    },
+    "successText": "Services of ${resource.name} removed",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.secret.create",
+    "label": "Create secret"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.secret.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "secret",
+      "other": "secrets"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.config.create",
+    "label": "Create config"
+  },
+  {
+    "plugin": "swarm",
+    "id": "swarm.config.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "config",
+      "other": "configs"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.create",
+    "label": "New container"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.open",
+    "label": "Open port",
+    "open": "url"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.start",
+    "label": "Start",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.stop",
+    "label": "Stop",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.restart",
+    "label": "Restart",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.pause",
+    "label": "Pause"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.unpause",
+    "label": "Unpause"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.kill",
+    "label": "Kill",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.rename",
+    "label": "Rename"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.commit",
+    "label": "Commit image"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.redeploy",
+    "label": "Redeploy"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.container.remove",
+    "label": "Remove",
+    "verb": "Force remove",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.image.pull",
+    "label": "Pull image",
+    "open": "dock",
+    "panel": "task_progress"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.image.build",
+    "label": "Build image"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.image.tag",
+    "label": "Tag"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.image.push",
+    "label": "Push"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.image.remove",
+    "label": "Remove",
+    "verb": "Force remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.volume.create",
+    "label": "Create volume"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.volume.backup",
+    "label": "Backup",
+    "open": "url"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.volume.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "volume",
+      "other": "volumes"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.network.create",
+    "label": "Create network"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.network.connect",
+    "label": "Connect container"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.network.disconnect",
+    "label": "Disconnect container"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.network.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "network",
+      "other": "networks"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.compose.up",
+    "label": "Start project"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.compose.stop",
+    "label": "Stop project"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.compose.restart",
+    "label": "Restart project"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.compose.down",
+    "label": "Remove project containers",
+    "verb": "Stop and force remove the containers of",
+    "noun": {
+      "one": "project",
+      "other": "projects"
+    },
+    "target": "${resource.name}",
+    "successText": "Containers of ${resource.name} removed",
+    "bulk": true
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.containers.prune",
+    "label": "Prune stopped",
+    "verb": "Remove",
+    "noun": {
+      "one": "container",
+      "other": "containers"
+    }
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.images.prune",
+    "label": "Prune dangling",
+    "verb": "Remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    }
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.images.prune.unused",
+    "label": "Prune unused",
+    "verb": "Remove",
+    "noun": {
+      "one": "image",
+      "other": "images"
+    }
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.volumes.prune",
+    "label": "Prune unused",
+    "verb": "Delete",
+    "noun": {
+      "one": "volume",
+      "other": "volumes"
+    }
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.networks.prune",
+    "label": "Prune unused",
+    "verb": "Remove",
+    "noun": {
+      "one": "network",
+      "other": "networks"
+    }
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.pod.start",
+    "label": "Start"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.pod.stop",
+    "label": "Stop"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.pod.restart",
+    "label": "Restart"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.pod.remove",
+    "label": "Remove",
+    "noun": {
+      "one": "pod",
+      "other": "pods"
+    },
+    "target": "${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.start",
+    "label": "Start"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.shutdown",
+    "label": "Shutdown"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.reboot",
+    "label": "Reboot"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.stop",
+    "label": "Stop"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.migrate",
+    "label": "Migrate"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.snapshot.create",
+    "label": "Snapshot"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.backup",
+    "label": "Backup now",
+    "successText": "Backup of ${resource.name} started"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.clone",
+    "label": "Clone"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.destroy",
+    "label": "Destroy"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.suspend",
+    "label": "Suspend"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.resume",
+    "label": "Resume"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.resize",
+    "label": "Resize disk"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.snapshot.rollback",
+    "label": "Roll back",
+    "verb": "Roll back to",
+    "noun": {
+      "one": "snapshot",
+      "other": "snapshots"
+    },
+    "successText": "Rolled back to snapshot ${resource.name}"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.snapshot.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "snapshot",
+      "other": "snapshots"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.qemu.backup.restore",
+    "label": "Restore",
+    "target": "${option.vmid}"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.start",
+    "label": "Start"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.shutdown",
+    "label": "Shutdown"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.reboot",
+    "label": "Reboot"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.stop",
+    "label": "Stop"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.migrate",
+    "label": "Migrate"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.snapshot.create",
+    "label": "Snapshot"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.backup",
+    "label": "Backup now",
+    "successText": "Backup of ${resource.name} started"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.clone",
+    "label": "Clone"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.destroy",
+    "label": "Destroy"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.snapshot.rollback",
+    "label": "Roll back",
+    "verb": "Roll back to",
+    "noun": {
+      "one": "snapshot",
+      "other": "snapshots"
+    },
+    "successText": "Rolled back to snapshot ${resource.name}"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.snapshot.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "snapshot",
+      "other": "snapshots"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.lxc.backup.restore",
+    "label": "Restore",
+    "target": "${option.vmid}"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.node.power",
+    "label": "Power",
+    "verb": "Reboot or shut down",
+    "noun": {
+      "one": "node",
+      "other": "nodes"
+    },
+    "successText": "Power command sent to ${resource.name}"
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.task.stop",
+    "label": "Stop",
+    "noun": {
+      "one": "task",
+      "other": "tasks"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "proxmox",
+    "id": "act.backup.delete",
+    "label": "Delete backup",
+    "verb": "Delete",
+    "noun": {
+      "one": "backup archive",
+      "other": "backup archives"
+    },
+    "target": "${resource.uid}",
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.resource.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "resource",
+      "other": "resources"
+    },
+    "target": "${resource.namespace}/${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.customresource.delete",
+    "label": "Delete",
+    "noun": {
+      "one": "custom resource",
+      "other": "custom resources"
+    },
+    "target": "${resource.namespace}/${resource.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.resource.scale",
+    "label": "Scale replicas"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.resource.restart",
+    "label": "Restart rollout"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.node.cordon",
+    "label": "Cordon"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.node.uncordon",
+    "label": "Uncordon"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.node.drain",
+    "label": "Drain"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.rollout.undo",
+    "label": "Undo rollout"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.rollout.pause",
+    "label": "Pause rollout"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.rollout.resume",
+    "label": "Resume rollout"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.rollout.rollback",
+    "label": "Roll back to this revision",
+    "target": "${record.workload} to revision ${record.revision}",
+    "successText": "${record.workload} rolled back to revision ${record.revision}"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.cronjob.suspend",
+    "label": "Suspend",
+    "noun": {
+      "one": "CronJob",
+      "other": "CronJobs"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.cronjob.resume",
+    "label": "Resume",
+    "noun": {
+      "one": "CronJob",
+      "other": "CronJobs"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.cronjob.trigger",
+    "label": "Trigger now",
+    "successText": "Job started from ${resource.name}"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.service.open",
+    "label": "Open",
+    "open": "url"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.pod.open",
+    "label": "Open",
+    "open": "url"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.pod.debug",
+    "label": "Debug"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.cluster.shell",
+    "label": "Cluster Shell",
+    "open": "dock",
+    "panel": "terminal"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.cluster.apply",
+    "label": "Apply YAML",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.configmap.edit",
+    "label": "Edit value",
+    "target": "${record.key}",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.configmap.key.add",
+    "label": "Add key"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.configmap.key.remove",
+    "label": "Remove key",
+    "noun": {
+      "one": "key",
+      "other": "keys"
+    },
+    "target": "${record.key}",
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.secret.edit",
+    "label": "Reveal value",
+    "target": "${record.key} in ${record.name}",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.secret.key.add",
+    "label": "Add key"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.secret.key.remove",
+    "label": "Remove key",
+    "noun": {
+      "one": "key",
+      "other": "keys"
+    },
+    "target": "${record.key}",
+    "bulk": true
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.pod",
+    "label": "Create Pod",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.deployment",
+    "label": "Create Deployment",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.statefulset",
+    "label": "Create StatefulSet",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.daemonset",
+    "label": "Create DaemonSet",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.replicaset",
+    "label": "Create ReplicaSet",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.job",
+    "label": "Create Job",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.cronjob",
+    "label": "Create CronJob",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.replicationcontroller",
+    "label": "Create Replication Controller",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.service",
+    "label": "Create Service",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.endpoints",
+    "label": "Create Endpoints",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.endpointslice",
+    "label": "Create Endpoint Slice",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.ingressclass",
+    "label": "Create Ingress Class",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.ingress",
+    "label": "Create Ingress",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.networkpolicy",
+    "label": "Create Network Policy",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.persistentvolumeclaim",
+    "label": "Create Persistent Volume Claim",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.persistentvolume",
+    "label": "Create Persistent Volume",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.storageclass",
+    "label": "Create Storage Class",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.configmap",
+    "label": "Create Config Map",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.secret",
+    "label": "Create Secret",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.resourcequota",
+    "label": "Create Resource Quota",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.limitrange",
+    "label": "Create Limit Range",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.horizontalpodautoscaler",
+    "label": "Create Horizontal Pod Autoscaler",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.poddisruptionbudget",
+    "label": "Create Pod Disruption Budget",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.priorityclass",
+    "label": "Create Priority Class",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.runtimeclass",
+    "label": "Create Runtime Class",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.lease",
+    "label": "Create Lease",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.mutatingwebhookconfiguration",
+    "label": "Create Mutating Webhook Config",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.validatingwebhookconfiguration",
+    "label": "Create Validating Webhook Config",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.validatingadmissionpolicy",
+    "label": "Create Validating Admission Policy",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.validatingadmissionpolicybinding",
+    "label": "Create Validating Admission Policy Binding",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.serviceaccount",
+    "label": "Create Service Account",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.role",
+    "label": "Create Role",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.rolebinding",
+    "label": "Create Role Binding",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.clusterrole",
+    "label": "Create Cluster Role",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.clusterrolebinding",
+    "label": "Create Cluster Role Binding",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.namespace",
+    "label": "Create Namespace",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.node",
+    "label": "Create Node",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.event",
+    "label": "Create Event",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.customresourcedefinition",
+    "label": "Create Definition",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.create.customresource",
+    "label": "Create",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.terminate",
+    "label": "Terminate",
+    "noun": {
+      "one": "process",
+      "other": "processes"
+    },
+    "target": "${record.name} (PID ${record.pid})",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.kill",
+    "label": "Kill",
+    "noun": {
+      "one": "process",
+      "other": "processes"
+    },
+    "target": "${record.name} (PID ${record.pid})",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.send_signal",
+    "label": "Send signal",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.renice",
+    "label": "Change priority",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.raise_priority",
+    "label": "Raise above normal",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.start",
+    "label": "Start",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.stop",
+    "label": "Stop",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.restart",
+    "label": "Restart",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.reload",
+    "label": "Reload",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.enable",
+    "label": "Enable at boot",
+    "verb": "Enable at boot",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.disable",
+    "label": "Disable at boot",
+    "verb": "Disable at boot",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.logs",
+    "label": "Logs",
+    "target": "${record.unit}",
+    "open": "dock",
+    "panel": "log_stream"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.database.create",
+    "label": "Create database"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.database.drop",
+    "label": "Drop database",
+    "noun": {
+      "one": "database",
+      "other": "databases"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.schema.create",
+    "label": "Create schema"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.schema.drop",
+    "label": "Drop schema",
+    "noun": {
+      "one": "schema",
+      "other": "schemas"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.create",
+    "label": "Create table"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.create.in_database",
+    "label": "Create table"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.column.add",
+    "label": "Add column"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.column.drop",
+    "label": "Drop column",
+    "noun": {
+      "one": "column",
+      "other": "columns"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.column.rename",
+    "label": "Rename column"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.column.alter",
+    "label": "Change type"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.constraint.add",
+    "label": "Add constraint"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.constraint.drop",
+    "label": "Drop constraint",
+    "noun": {
+      "one": "constraint",
+      "other": "constraints"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.rename",
+    "label": "Rename table"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.index.create",
+    "label": "Create index"
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.index.drop",
+    "label": "Drop index",
+    "noun": {
+      "one": "index",
+      "other": "indexes"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.row.delete",
+    "label": "Delete row",
+    "noun": {
+      "one": "row",
+      "other": "rows"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.truncate",
+    "label": "Truncate",
+    "noun": {
+      "one": "table",
+      "other": "tables"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.table.drop",
+    "label": "Drop table",
+    "noun": {
+      "one": "table",
+      "other": "tables"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.view.drop",
+    "label": "Drop view",
+    "noun": {
+      "one": "view",
+      "other": "views"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.session.cancel",
+    "label": "Cancel query",
+    "verb": "Cancel the running query of",
+    "noun": {
+      "one": "session",
+      "other": "sessions"
+    },
+    "target": "${record.pid} (${record.user})",
+    "successText": "Query canceled",
+    "bulk": true
+  },
+  {
+    "plugin": "postgresql",
+    "id": "postgresql.session.terminate",
+    "label": "Terminate session",
+    "noun": {
+      "one": "session",
+      "other": "sessions"
+    },
+    "target": "${record.pid} (${record.user})",
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.database.create",
+    "label": "Create database"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.table.create",
+    "label": "Create table"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.column.add",
+    "label": "Add column"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.column.drop",
+    "label": "Drop column",
+    "noun": {
+      "one": "column",
+      "other": "columns"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.index.create",
+    "label": "Create index"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.index.drop",
+    "label": "Drop index",
+    "noun": {
+      "one": "index",
+      "other": "indexes"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.table.row.delete",
+    "label": "Delete row",
+    "noun": {
+      "one": "row",
+      "other": "rows"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.table.truncate",
+    "label": "Truncate",
+    "noun": {
+      "one": "table",
+      "other": "tables"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.table.drop",
+    "label": "Drop table",
+    "noun": {
+      "one": "table",
+      "other": "tables"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.table.rename",
+    "label": "Rename table"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.view.drop",
+    "label": "Drop view",
+    "noun": {
+      "one": "view",
+      "other": "views"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.database.drop",
+    "label": "Drop database",
+    "noun": {
+      "one": "database",
+      "other": "databases"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.constraint.add",
+    "label": "Add constraint"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.constraint.drop",
+    "label": "Drop constraint",
+    "noun": {
+      "one": "constraint",
+      "other": "constraints"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.column.alter",
+    "label": "Alter column"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.user.create",
+    "label": "Create user"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.user.grant",
+    "label": "Grant privileges",
+    "target": "${resource.name}@${resource.namespace}"
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.user.drop",
+    "label": "Drop user",
+    "noun": {
+      "one": "user",
+      "other": "users"
+    },
+    "target": "${resource.name}@${resource.namespace}",
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.thread.kill_query",
+    "label": "Kill query",
+    "verb": "Kill the running statement of",
+    "noun": {
+      "one": "connection",
+      "other": "connections"
+    },
+    "target": "${record.id} (${record.user}@${record.host})",
+    "successText": "Statement killed",
+    "bulk": true
+  },
+  {
+    "plugin": "mysql",
+    "id": "mysql.thread.kill_connection",
+    "label": "Kill connection",
+    "noun": {
+      "one": "connection",
+      "other": "connections"
+    },
+    "target": "${record.id} (${record.user}@${record.host})",
+    "bulk": true
+  },
+  {
+    "plugin": "redis",
+    "id": "redis.client.kill",
+    "label": "Kill connection",
+    "verb": "Close",
+    "noun": {
+      "one": "client connection",
+      "other": "client connections"
+    },
+    "target": "client ${record.id} (${record.addr})",
+    "bulk": true
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.database.create",
+    "label": "Create database"
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.database.drop",
+    "label": "Drop database",
+    "target": "${resource.name}"
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.collection.create",
+    "label": "Create collection"
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.index.create",
+    "label": "Create index"
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.index.drop",
+    "label": "Drop index",
+    "noun": {
+      "one": "index",
+      "other": "indexes"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.collection.drop",
+    "label": "Drop collection",
+    "noun": {
+      "one": "collection",
+      "other": "collections"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.document.create",
+    "label": "Create document",
+    "open": "dialog",
+    "panel": "code_editor"
+  },
+  {
+    "plugin": "mongodb",
+    "id": "mongodb.document.delete",
+    "label": "Delete document",
+    "noun": {
+      "one": "document",
+      "other": "documents"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.add",
+    "label": "Add child entry"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.rename",
+    "label": "Rename or move",
+    "successText": "Entry renamed or moved"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.objectclass.add",
+    "label": "Add object class"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.member.add",
+    "label": "Add member"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.member.remove",
+    "label": "Remove member",
+    "noun": {
+      "one": "member",
+      "other": "members"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.password",
+    "label": "Set password"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.ldif.export",
+    "label": "Export LDIF",
+    "open": "url"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.ldif.import",
+    "label": "Import LDIF"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.delete",
+    "label": "Delete entry",
+    "noun": {
+      "one": "entry",
+      "other": "entries"
+    },
+    "bulk": true
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.delete_subtree",
+    "label": "Delete subtree"
+  }
+]
