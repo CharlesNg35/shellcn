@@ -1039,6 +1039,31 @@ func TestIrreversibleActionsAskForTheTypedName(t *testing.T) {
 	}
 }
 
+func TestRestoreOverAGuestIsConfirmedWithItsVMID(t *testing.T) {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	for _, kind := range []string{"qemu", "lxc"} {
+		route := routes["proxmox."+kind+".restore"]
+		archive := "local:backup/vzdump-" + kind + "-100.vma.zst"
+		over, err := route.ConfirmationFor(plugin.ConfirmRequest{
+			Params: map[string]string{"node": "pve"},
+			Input:  map[string]any{"vmid": "100", "archive": archive, "force": true},
+		})
+		if err != nil || !over.Required || over.Expected != "100" {
+			t.Errorf("%s restore over 100 = %+v, %v; want the VMID 100 typed, not the node", kind, over, err)
+		}
+		fresh, err := route.ConfirmationFor(plugin.ConfirmRequest{
+			Params: map[string]string{"node": "pve"},
+			Input:  map[string]any{"vmid": "101", "archive": archive},
+		})
+		if err != nil || fresh.Required {
+			t.Errorf("%s restore to a free VMID = %+v, %v; want no confirmation", kind, fresh, err)
+		}
+	}
+}
+
 func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
 	srv := httptest.NewTLSServer(pvefake.New())
 	defer srv.Close()

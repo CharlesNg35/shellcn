@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Restoring a Proxmox backup over an existing guest asks for the guest's VMID instead of the node name.
+time: 2026-12-14T01:00:00.000000000Z
