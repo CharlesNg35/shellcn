@@ -890,6 +890,61 @@ describe("FileBrowserPanel", () => {
     });
   });
 
+  it("the access confirm replaces the permissions dialog, and cancelling it goes back with the mode kept", async () => {
+    vi.unstubAllGlobals();
+    installFetch((_url, init) => {
+      if (init?.method && init.method !== "GET") return { body: { ok: true } };
+      return { body: { items: rootEntries, nextCursor: "" } };
+    });
+    const w = mount(FileBrowserPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: bulkConfig(),
+      },
+    });
+    await flushPromises();
+    await w
+      .findAll('input[type="checkbox"]')
+      .find((c) => c.attributes("aria-label") === "Select README.md")!
+      .trigger("change");
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((b) => b.text().includes("Permissions"))!
+      .trigger("click");
+    await flushPromises();
+    const modeInput = () =>
+      document.body.querySelector<HTMLInputElement>(
+        'input[aria-label="Octal permission mode"]',
+      );
+    const dialogs = () =>
+      [...document.body.querySelectorAll('[role="dialog"]')].map(
+        (d) => d.getAttribute("aria-labelledby") && d.textContent,
+      );
+    // A closing dialog stays in the DOM until its leave transition ends.
+    const settled = async () => {
+      await flushPromises();
+      await new Promise((r) => setTimeout(r, 50));
+      await flushPromises();
+    };
+    modeInput()!.value = "0700";
+    modeInput()!.dispatchEvent(new Event("input"));
+    await flushPromises();
+
+    bodyButton("Apply")!.click();
+    await flushPromises();
+    await settled();
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0]).toContain("Change access");
+
+    bodyButton("Cancel")!.click();
+    await settled();
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0]).not.toContain("Change access");
+    expect(modeInput()!.value).toBe("0700");
+  });
+
   it("opens a move dialog with the current folder as destination", async () => {
     vi.unstubAllGlobals();
     installFetch((_url, init) => {

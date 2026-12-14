@@ -13,6 +13,8 @@ const props = withDefaults(
     initialMode?: string;
     hasFolders?: boolean;
     busy?: boolean;
+    // Reopened after its confirm was cancelled: keep what was entered.
+    resume?: boolean;
   }>(),
   { initialMode: "0644", hasFolders: false, busy: false },
 );
@@ -31,7 +33,7 @@ const presets = [
 
 const mode = ref(props.initialMode);
 watch(visible, (open) => {
-  if (open) mode.value = props.initialMode;
+  if (open && !props.resume) mode.value = props.initialMode;
 });
 const valid = computed(() => /^[0-7]{3,4}$/.test(mode.value.trim()));
 const invalid = computed(() => Boolean(mode.value.trim()) && !valid.value);

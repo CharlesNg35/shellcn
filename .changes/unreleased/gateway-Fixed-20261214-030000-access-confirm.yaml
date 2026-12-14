@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Changing permissions or ownership from Properties or Permissions no longer stacks the confirmation on top of the open dialog; the confirmation takes its place, and cancelling it returns to the dialog with the edits kept
+time: 2026-12-14T03:00:00.000000+00:00

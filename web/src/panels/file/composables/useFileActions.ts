@@ -49,12 +49,33 @@ export function useFileActions(options: FileActionsOptions) {
   const deleteFailures = ref<BulkDeleteFailure[]>([]);
   const deleteAttempted = ref(0);
   const accessChange = ref<AccessChange | null>(null);
+  // The access confirm takes the place of the dialog that asked for it, and
+  // cancelling it goes back to that dialog with what was entered.
+  let accessFrom: Ref<boolean> | null = null;
+  const resuming = ref(false);
   const accessOpen = computed({
     get: () => accessChange.value !== null,
     set: (open: boolean) => {
-      if (!open) accessChange.value = null;
+      if (open) return;
+      accessChange.value = null;
+      returnFromAccess();
     },
   });
+
+  function askAccess(change: AccessChange, from: Ref<boolean>): void {
+    accessChange.value = change;
+    accessFrom = from;
+    from.value = false;
+  }
+
+  function returnFromAccess(): void {
+    const from = accessFrom;
+    accessFrom = null;
+    if (!from) return;
+    resuming.value = true;
+    from.value = true;
+    void nextTick(() => (resuming.value = false));
+  }
   const accessPhrase = computed(() => {
     const names = accessChange.value?.names ?? [];
     return names.length === 1 ? (names[0] ?? "") : String(names.length);
@@ -118,7 +139,8 @@ export function useFileActions(options: FileActionsOptions) {
       renameOpen.value ||
       deleteOpen.value ||
       bulkDeleteOpen.value ||
-      propertiesOpen.value,
+      propertiesOpen.value ||
+      accessOpen.value,
     async (open) => {
       if (open || !refocusList) return;
       refocusList = false;
@@ -175,21 +197,23 @@ export function useFileActions(options: FileActionsOptions) {
   function applyProperties(change: PropertiesChange): void {
     const entry = selected.value;
     if (!entry || !(change.mode || change.owner || change.group)) return;
-    accessChange.value = {
-      ...change,
-      paths: [entry.path],
-      names: [entry.name],
-    };
+    askAccess(
+      { ...change, paths: [entry.path], names: [entry.name] },
+      propertiesOpen,
+    );
   }
 
   function bulkChmod(mode: string): void {
     const list = selection.entries.value;
     if (!list.length) return;
-    accessChange.value = {
-      mode,
-      paths: list.map((e) => e.path),
-      names: list.map((e) => e.name),
-    };
+    askAccess(
+      {
+        mode,
+        paths: list.map((e) => e.path),
+        names: list.map((e) => e.name),
+      },
+      chmodOpen,
+    );
   }
 
   async function confirmAccess(): Promise<void> {
@@ -204,9 +228,8 @@ export function useFileActions(options: FileActionsOptions) {
         change.group ?? "",
       );
     if (!ok) return;
+    accessFrom = null;
     accessChange.value = null;
-    propertiesOpen.value = false;
-    chmodOpen.value = false;
   }
 
   function beginFileOperation(
@@ -269,6 +292,7 @@ export function useFileActions(options: FileActionsOptions) {
     bulkChmod,
     applyProperties,
     accessChange,
+    resuming,
     accessOpen,
     accessPhrase,
     confirmAccess,

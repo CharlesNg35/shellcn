@@ -17,6 +17,8 @@ const props = defineProps<{
   busy?: boolean;
   // Route URL answering the backend's protocol facts for this entry.
   detailsUrl?: string;
+  // Reopened after its confirm was cancelled: keep what was entered.
+  resume?: boolean;
 }>();
 const visible = defineModel<boolean>("visible", { default: false });
 const emit = defineEmits<{ apply: [change: PropertiesChange] }>();
@@ -40,7 +42,9 @@ function reset(): void {
   owner.value = props.entry.owner ?? "";
   group.value = props.entry.group ?? "";
 }
-watch(visible, (open) => open && reset(), { immediate: true });
+watch(visible, (open) => open && !props.resume && reset(), {
+  immediate: true,
+});
 
 const mode = computed(() => digits.value.join(""));
 
