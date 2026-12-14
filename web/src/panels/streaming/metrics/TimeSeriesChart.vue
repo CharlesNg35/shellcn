@@ -8,6 +8,7 @@ import {
   formatMetricText,
   hasThreshold,
   thresholdColor,
+  thresholdLabelColor,
   unitKind,
 } from "./units";
 import { formatChartTime } from "./chartTime";
@@ -164,7 +165,8 @@ function drawThresholds(u: uPlot): void {
       },
     );
     taken.push(box);
-    ctx.fillStyle = thresholdColor[m.level]!;
+    ctx.fillStyle =
+      thresholdLabelColor[isDark.value ? "dark" : "light"][m.level]!;
     ctx.fillText(text, box.x, box.y);
   }
   ctx.restore();
@@ -310,9 +312,29 @@ function toggle(key: string): void {
   hidden.value = next;
 }
 
-const summary = computed(() =>
-  legendItems.value.map((i) => `${i.label}: ${i.value}`).join("; "),
-);
+// The level a line's latest value has reached, for readers who cannot see
+// the threshold marks.
+function levelOf(line: ChartLine): "warning" | "critical" | null {
+  const value = latest(plotted.value.y[line.key]);
+  if (value === null) return null;
+  if (hasThreshold(line.criticalAt) && value >= line.criticalAt)
+    return "critical";
+  if (hasThreshold(line.warnAt) && value >= line.warnAt) return "warning";
+  return null;
+}
+
+const accessibleName = computed(() => {
+  const parts = props.lines.map((line, i) => {
+    const item = legendItems.value[i];
+    const level = levelOf(line);
+    const named =
+      props.lines.length === 1 && line.label === props.title
+        ? item.value
+        : `${item.label}: ${item.value}`;
+    return level ? `${named}, past the ${level} threshold` : named;
+  });
+  return `${props.title}. ${parts.join("; ")}`;
+});
 </script>
 
 <template>
@@ -344,7 +366,7 @@ const summary = computed(() =>
         ref="host"
         class="h-full w-full"
         role="img"
-        :aria-label="`${title}. ${summary}`"
+        :aria-label="accessibleName"
       />
       <div
         v-if="!hasPoints"

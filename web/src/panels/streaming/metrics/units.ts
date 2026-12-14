@@ -129,3 +129,13 @@ export const lightThresholdColor: Record<ThresholdLevel, string | null> = {
   critical: "#dc2626",
 };
 export const lightHealthyColor = "#059669";
+
+// Threshold label text is small, so it needs 4.5:1 rather than the 3:1 a
+// line or arc needs; on a light surface that takes darker shades still.
+export const thresholdLabelColor: Record<
+  "light" | "dark",
+  Record<ThresholdLevel, string | null>
+> = {
+  light: { ok: null, warn: "#b45309", critical: "#dc2626" },
+  dark: thresholdColor,
+};

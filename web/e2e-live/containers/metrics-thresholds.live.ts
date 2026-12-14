@@ -38,7 +38,7 @@ test("memory reads against the container limit, with thresholds labelled by mean
         await expect(value).toContainText(/of 64\.0 MiB \((8[5-9]|9\d)%\)/);
         await expect(memory.locator("[role=img]")).toHaveAttribute(
           "aria-label",
-          /of 64\.0 MiB/,
+          /^Memory\. [^;]*of 64\.0 MiB \(\d+%\), past the (warning|critical) threshold$/,
         );
       } else {
         await expect(value).not.toContainText(" of ");
