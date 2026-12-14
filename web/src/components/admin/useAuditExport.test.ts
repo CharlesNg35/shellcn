@@ -41,10 +41,20 @@ describe("useAuditExport", () => {
       "/api/audit/me/export?format=csv&result=allowed",
     );
     expect(saved).toEqual([{ name: "audit-alice-2026-12-14T10-00-00.csv" }]);
+    expect(toast.add).toHaveBeenCalledTimes(1);
     expect(toast.add).toHaveBeenCalledWith(
       expect.objectContaining({ severity: "success" }),
     );
     expect(exporter.running.value).toBe(false);
+  });
+
+  it("runs one export at a time, so a double click saves and toasts once", async () => {
+    const fetch = installFetch(() => ({ body: "time\n" }));
+    const exporter = useAuditExport(() => "/audit/me/export");
+    await Promise.all([exporter.run("csv", {}), exporter.run("csv", {})]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(saved).toHaveLength(1);
+    expect(toast.add).toHaveBeenCalledTimes(1);
   });
 
   it("says why an export was refused, once", async () => {

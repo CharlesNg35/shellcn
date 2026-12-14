@@ -46,11 +46,23 @@ test("a user exports their own activity, every matching row, without internal er
     "time,event,risk,result,connectionId,remoteAddr,params",
   );
   expect(csv.text).toContain("auth.login");
-  await expect(own.page.getByText("Audit exported")).toBeVisible();
-  // The toast fades, so each theme's capture runs an export of its own.
+  // One export, one toast and one notification.
+  await expect(own.page.getByText("Audit exported")).toHaveCount(1);
+  await own.page.waitForTimeout(1000);
+  await expect(own.page.getByText("Audit exported")).toHaveCount(1);
+  await expect(
+    own.page.getByRole("button", { name: "Notifications, 1 unread" }),
+  ).toBeVisible();
+  // The toast fades, so each theme's capture starts from a fresh export
+  // once the previous toast is gone.
   await liveShot(own.page, "audit-export-done", async () => {
+    await expect(own.page.getByText("Audit exported")).toHaveCount(0, {
+      timeout: 10_000,
+    });
     await exportAs(own.page, "Export as JSON");
-    await expect(own.page.getByText("Audit exported").last()).toBeVisible();
+    await expect(own.page.getByText("Audit exported")).toHaveCount(1);
+    // Past the toast's enter transition.
+    await own.page.waitForTimeout(500);
   });
   await own.context.close();
 
