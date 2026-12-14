@@ -87,6 +87,18 @@ function fallbackName(target: ActionTarget): string {
   );
 }
 
+// identifiesTarget reports whether value is the target's own identity (its
+// uid, name or key), so the target's name may describe that value.
+export function identifiesTarget(target: ActionTarget, value: string): boolean {
+  const ref = target.resource ?? rowRef(target.record);
+  const ids = [
+    ref?.uid,
+    ref?.name,
+    target.record ? recordIdentity(target.record) : null,
+  ];
+  return ids.some((id) => id != null && id !== "" && String(id) === value);
+}
+
 export function targetLabel(
   action: Action,
   target: ActionTarget,

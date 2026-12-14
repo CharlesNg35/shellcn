@@ -35,7 +35,7 @@ function gateway(url: string, init?: RequestInit) {
           ? undefined
           : [
               { name: "pool", value: "fast" },
-              { name: "name", value: name },
+              { name: "name", value: name, target: "param" },
             ],
       },
     },
@@ -225,7 +225,7 @@ describe("a critical action confirms with the gateway's phrase", () => {
             targets: ["104"],
             context: [
               { name: "node", value: "pve" },
-              { name: "vmid", value: "104" },
+              { name: "vmid", value: "104", target: "param" },
             ],
           },
         },
@@ -263,6 +263,109 @@ describe("a critical action confirms with the gateway's phrase", () => {
     dialogButton("Destroy")!.click();
     await flushPromises();
     expect(sent).toEqual([null, "104"]);
+    w.unmount();
+  });
+
+  function holdWith(
+    expected: string,
+    context: { name: string; value: string; target?: string }[],
+  ) {
+    installFetch((_url, init) => {
+      const typed = new Headers(init?.headers).get(CONFIRM_HEADER);
+      sent.push(typed);
+      if (typed === expected) return { body: { ok: true } };
+      return {
+        status: 428,
+        body: {
+          error: "confirmation required",
+          confirmation: {
+            expected,
+            action: "Restore",
+            targets: [expected],
+            context,
+          },
+        },
+      };
+    });
+  }
+
+  async function heldContext(action: Action, props: Record<string, unknown>) {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [action], ...props },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const text = document.body
+      .querySelector('[role="dialog"] p[id$="-context"]')
+      ?.textContent?.replace(/\s+/g, " ")
+      .trim();
+    return { w, text };
+  }
+
+  const restore: Action = {
+    id: "restore",
+    label: "Restore",
+    routeId: "g.restore",
+    method: "POST",
+    params: { node: "pve", archive: "vzdump-qemu-104.vma.zst" },
+    risk: RiskLevel.Destructive,
+    requiresConfirm: true,
+    critical: true,
+  };
+  const archive = {
+    resource: {
+      kind: "backup",
+      name: "vzdump-qemu-104.vma.zst",
+      uid: "local:backup/vzdump-qemu-104.vma.zst",
+    },
+  };
+
+  it("never names a target parameter after a row it is not", async () => {
+    holdWith("pve", [
+      { name: "node", value: "pve", target: "param" },
+      { name: "vmid", value: "104" },
+    ]);
+    const { w, text } = await heldContext(restore, archive);
+    expect(text).toBe("Affects node pve · vmid 104");
+    w.unmount();
+  });
+
+  it("never names a field target, nor an entry that only shares its value", async () => {
+    holdWith("104", [
+      { name: "node", value: "104" },
+      { name: "vmid", value: "104", target: "field" },
+    ]);
+    const { w, text } = await heldContext(restore, {
+      resource: { kind: "qemu", name: "web-prod", uid: "104" },
+    });
+    expect(text).toBe("Affects node 104 · vmid 104");
+    w.unmount();
+  });
+
+  it("isolates context values and the phrase from the text around them", async () => {
+    holdWith("a\u202eb", [
+      { name: "name", value: "a\u202eb", target: "param" },
+    ]);
+    const { w } = await heldContext(restore, archive);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const isolated = [...dialog.querySelectorAll("bdi")].map(
+      (b) => b.textContent,
+    );
+    expect(isolated).toEqual(["a\u202eb", "a\u202eb"]);
+    w.unmount();
+  });
+
+  it("says an action cannot be undone once, when its message already does", async () => {
+    holdWith("104", [{ name: "vmid", value: "104", target: "param" }]);
+    const { w } = await heldContext(
+      { ...restore, confirmText: "Destroy VM 104. This cannot be undone." },
+      { resource: { kind: "qemu", name: "web-prod", uid: "104" } },
+    );
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent!.split("This cannot be undone.").length - 1).toBe(
+      1,
+    );
     w.unmount();
   });
 });

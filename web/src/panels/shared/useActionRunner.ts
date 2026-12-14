@@ -16,6 +16,7 @@ import {
   confirmConsequence,
   confirmMessage,
   confirmPhrase,
+  identifiesTarget,
   isCritical,
   recordIdentity,
   selectionTitle,
@@ -96,16 +97,24 @@ function heldPrompt(e: unknown): ConfirmPrompt | null {
 }
 
 // namedContext adds the name a person knows a target by to the value the
-// gateway asks for, when they differ (a VM's id 104 reads "104 (web-prod)");
-// the phrase stays the gateway's.
+// gateway asks for (a VM's id 104 reads "104 (web-prod)"). Only the entry the
+// gateway marks as its target parameter is named, and only when that value is
+// the acted-on row's own identity: a form field, or a parameter that is not
+// the row (the node a backup is restored on), keeps its bare value. The
+// phrase stays the gateway's.
 function namedContext(
   prompt: ConfirmPrompt,
   name: string,
+  target: ActionTarget,
 ): NonNullable<ConfirmPrompt["context"]> {
   const context = prompt.context ?? [];
   if (!name || name === prompt.expected) return context;
   return context.map((c) =>
-    c.value === prompt.expected ? { ...c, value: `${c.value} (${name})` } : c,
+    c.target === "param" &&
+    c.value === prompt.expected &&
+    identifiesTarget(target, c.value)
+      ? { ...c, value: `${c.value} (${name})` }
+      : c,
   );
 }
 
@@ -210,7 +219,11 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       held: true,
       context:
         one && !count
-          ? namedContext(one, targetLabel(action, list[0] ?? {}, ctx))
+          ? namedContext(
+              one,
+              targetLabel(action, list[0] ?? {}, ctx),
+              list[0] ?? {},
+            )
           : [],
       targets: count ? names : [],
       dangerous: true,

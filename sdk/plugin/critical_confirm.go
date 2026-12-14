@@ -83,11 +83,22 @@ type Confirmation struct {
 	Context []ConfirmContext
 }
 
-// ConfirmContext is one route parameter a confirmation shows.
+// ConfirmContext is one value a confirmation shows. Target marks the entry
+// the phrase comes from, so a client names that entry and no other.
 type ConfirmContext struct {
-	Name  string
-	Value string
+	Name   string
+	Value  string
+	Target ContextTarget
 }
+
+// ContextTarget says whether a context entry is the confirmation target, and
+// whether it is a route parameter or an input field.
+type ContextTarget string
+
+const (
+	ContextTargetParam ContextTarget = "param"
+	ContextTargetField ContextTarget = "field"
+)
 
 // ConfirmRequest is a critical request's values the confirmation is derived
 // from: its route parameters, its input and its connection's name.
@@ -149,16 +160,23 @@ func (r Route) checkTargetKeys(body map[string]any, field string) error {
 
 func (r Route) confirmContext(params map[string]string, input map[string]any) []ConfirmContext {
 	var out []ConfirmContext
-	add := func(name, value string) {
+	t := r.confirmTarget()
+	add := func(name, value string, kind ContextTarget) {
 		if CanonicalPhrase(value) != "" && !slices.ContainsFunc(out, func(c ConfirmContext) bool { return c.Name == name }) {
-			out = append(out, ConfirmContext{Name: name, Value: value})
+			out = append(out, ConfirmContext{Name: name, Value: value, Target: kind})
 		}
 	}
-	for _, name := range PathParams(r.Path) {
-		add(name, params[name])
+	paramTarget := func(name string) ContextTarget {
+		if name == t.Param {
+			return ContextTargetParam
+		}
+		return ""
 	}
-	if t := r.confirmTarget(); t.Param != "" {
-		add(t.Param, params[t.Param])
+	for _, name := range PathParams(r.Path) {
+		add(name, params[name], paramTarget(name))
+	}
+	if t.Param != "" {
+		add(t.Param, params[t.Param], ContextTargetParam)
 	}
 	if r.Input == nil {
 		return out
@@ -169,7 +187,11 @@ func (r Route) confirmContext(params map[string]string, input map[string]any) []
 				continue
 			}
 			if text, ok := scalarText(input[f.Key]); ok {
-				add(f.Key, text)
+				kind := ContextTarget("")
+				if f.Key == t.Field {
+					kind = ContextTargetField
+				}
+				add(f.Key, text, kind)
 			}
 		}
 	}

@@ -15,8 +15,9 @@ export interface ConfirmPrompt {
   targets?: string[];
   count?: number;
   // context is every route parameter of the held request, so the dialog can
-  // show the whole target (schema and table, namespace and name).
-  context?: { name: string; value: string }[];
+  // show the whole target (schema and table, namespace and name). target
+  // marks the entry the phrase comes from.
+  context?: { name: string; value: string; target?: "param" | "field" }[];
 }
 
 export class ApiError extends Error {

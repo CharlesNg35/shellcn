@@ -122,16 +122,21 @@ const listedTargets = computed(() =>
 const moreTargets = computed(() =>
   Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
 );
-const warning = computed(() =>
-  [
-    props.view?.consequence,
-    props.view?.critical
-      ? "This cannot be undone."
-      : "This runs with elevated privileges on the target.",
-  ]
-    .filter(Boolean)
-    .join(" "),
-);
+const IRREVERSIBLE = "This cannot be undone.";
+// The box says an action is irreversible once: not again when the message or
+// the consequence already ends with it.
+const warning = computed(() => {
+  const consequence = props.view?.consequence ?? "";
+  const said = [message.value, consequence].some((text) =>
+    text.trimEnd().endsWith(IRREVERSIBLE),
+  );
+  const closing = props.view?.critical
+    ? said
+      ? ""
+      : IRREVERSIBLE
+    : "This runs with elevated privileges on the target.";
+  return [consequence, closing].filter(Boolean).join(" ");
+});
 const confirmLabel = computed(() => {
   const action = props.action;
   if (action?.preview && action.noun && previewReady.value)
@@ -274,7 +279,7 @@ defineExpose({
       />
 
       <div v-if="phrase && !blocked" class="flex min-w-0 flex-col gap-1.5">
-        <Message severity="error">{{ warning }}</Message>
+        <Message v-if="warning" severity="error">{{ warning }}</Message>
         <p
           v-if="view?.context?.length"
           :id="`${typedId}-context`"
@@ -284,12 +289,17 @@ defineExpose({
           <span v-for="(c, i) in view.context" :key="c.name">
             {{ i ? " · " : " "
             }}<span class="text-muted-color">{{ c.name }}</span> {{ " "
-            }}<strong class="font-mono">{{ c.value }}</strong>
+            }}<strong class="font-mono"
+              ><bdi>{{ c.value }}</bdi></strong
+            >
           </span>
         </p>
         <label :for="typedId" :class="fieldLabel">
-          Type <strong class="font-mono select-all">{{ phrase }}</strong> to
-          confirm
+          Type
+          <strong class="font-mono select-all"
+            ><bdi>{{ phrase }}</bdi></strong
+          >
+          to confirm
         </label>
         <InputText
           :id="typedId"
