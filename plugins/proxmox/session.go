@@ -38,9 +38,10 @@ type Session struct {
 	username string
 	password string
 
-	// nextIDRefused records that this user may not read /cluster/nextid, so
-	// later suggestions skip the call and the re-login it would cost.
-	nextIDRefused atomic.Bool
+	// nextIDRefusedAt is when /cluster/nextid last refused this user (unix
+	// nanoseconds), so suggestions skip the call and the re-login it would
+	// cost for a while, then ask again in case the permission was granted.
+	nextIDRefusedAt atomic.Int64
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {

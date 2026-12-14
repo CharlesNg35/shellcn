@@ -177,6 +177,9 @@ interface PendingSearch {
 }
 const autoComplete = ref<PendingSearch | null>(null);
 let dismissedQuery: string | null = null;
+// PrimeVue schedules a search for blank text too but never completes it, so
+// a blank query has nothing pending for Escape to cancel.
+let blankQuery = true;
 function onSuggestionsClosed(): void {
   dismissedQuery = String(props.modelValue ?? "");
 }
@@ -188,7 +191,7 @@ function onSuggestionsEscape(event: KeyboardEvent): void {
   if (ac?.searchTimeout) {
     clearTimeout(ac.searchTimeout);
     ac.searchTimeout = null;
-    claimEscape(event);
+    if (!blankQuery) claimEscape(event);
   }
 }
 function onTyped(value: unknown): void {
@@ -196,6 +199,7 @@ function onTyped(value: unknown): void {
   // right after it, unless the text is now empty.
   if (autoComplete.value) autoComplete.value.searchTimeout = null;
   dismissedQuery = null;
+  blankQuery = String(value ?? "").trim() === "";
   update(value);
 }
 function onComplete(event: AutoCompleteCompleteEvent): void {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	pmox "github.com/luthermonson/go-proxmox"
 
@@ -158,10 +159,13 @@ func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 func ptr[T any](v T) *T { return &v }
 
+// nextIDRetry is how long a refused /cluster/nextid is not asked again.
+const nextIDRetry = 5 * time.Minute
+
 // nextVMID is the cluster's next free VMID, or "" when the token may not ask:
 // it only adds a suggestion.
 func (s *Session) nextVMID(ctx context.Context) string {
-	if s.nextIDRefused.Load() {
+	if at := s.nextIDRefusedAt.Load(); at != 0 && time.Since(time.Unix(0, at)) < nextIDRetry {
 		return ""
 	}
 	var out any
@@ -169,7 +173,7 @@ func (s *Session) nextVMID(ctx context.Context) string {
 		// do already retried with a fresh ticket, so a refusal now is the
 		// user's permissions, not an expired login.
 		if errors.Is(err, pmox.ErrNotAuthorized) {
-			s.nextIDRefused.Store(true)
+			s.nextIDRefusedAt.Store(time.Now().UnixNano())
 		}
 		return ""
 	}
