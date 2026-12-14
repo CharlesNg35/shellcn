@@ -16,7 +16,10 @@ import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useConnectionDialogsStore } from "../stores/connectionDialogs";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useLiveSessionLifecycle } from "../composables/useLiveSessionLifecycle";
-import { useToastClearance } from "../composables/useToastClearance";
+import {
+  useToastClearance,
+  useToastHeadroom,
+} from "../composables/useToastClearance";
 import { useDockedBand } from "../composables/useDockedBand";
 import { useRecentConnections } from "../composables/useRecentConnections";
 import { useKeymap } from "../composables/useKeymap";
@@ -131,6 +134,7 @@ const { paletteOpen, shortcutsOpen } = usePaletteState();
 // row is measured from the open panel's docked controls, which grow with zoom.
 const content = useTemplateRef<HTMLElement>("content");
 useToastClearance(content, { band: useDockedBand(content, 48) });
+useToastHeadroom(useTemplateRef<HTMLElement>("mobileHeader"));
 
 useKeymap({
   palette: () => (paletteOpen.value = !paletteOpen.value),
@@ -165,6 +169,7 @@ async function onConnectionSaved(payload: {
   >
     <header
       v-if="mobile"
+      ref="mobileHeader"
       class="flex shrink-0 items-center gap-2 border-b border-surface-200 bg-surface-50 px-2 py-1.5 dark:border-surface-800 dark:bg-surface-900"
     >
       <Button
