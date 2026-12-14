@@ -32,4 +32,20 @@ test("an overflowing tab list fades at the edge it continues past", async ({
   ).toBeVisible();
   await expect.poll(async () => (await fades()).start).toBe("4rem");
   await snapCurrent(page, "tab-overflow-scrolled");
+
+  // A tab reached by keyboard past the edge is never faded.
+  const tabs = tablist.getByRole("tab");
+  await tabs.first().focus();
+  await page.keyboard.press("End");
+  const last = tabs.last();
+  await expect(last).toBeFocused();
+  await expect
+    .poll(() => content.evaluate((el) => getComputedStyle(el).maskImage))
+    .toBe("none");
+  await snapCurrent(page, "tab-overflow-focused-end");
+  await page.keyboard.press("Home");
+  await expect(tabs.first()).toBeFocused();
+  expect(await content.evaluate((el) => getComputedStyle(el).maskImage)).toBe(
+    "none",
+  );
 });
