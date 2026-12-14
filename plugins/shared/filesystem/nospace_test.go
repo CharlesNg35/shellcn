@@ -28,7 +28,12 @@ func TestAFullDiskOrQuotaReadsAsActionable(t *testing.T) {
 			t.Fatalf("%v → %v", err, got)
 		}
 	}
-	for _, err := range []error{errors.New("connection reset"), plugin.ErrNotFound} {
+	for _, err := range []error{
+		errors.New("connection reset"),
+		plugin.ErrNotFound,
+		&fs.PathError{Op: "open", Path: "/x/no space left on device", Err: fs.ErrPermission},
+		errors.New("open /x/disk quota exceeded/a.txt: permission denied"),
+	} {
 		if errors.Is(mapClientError(nil, err), plugin.ErrTooLarge) {
 			t.Fatalf("%v read as a full disk", err)
 		}

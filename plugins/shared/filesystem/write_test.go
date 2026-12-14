@@ -246,3 +246,15 @@ func TestCaseOnlyRenameWorksOnCaseInsensitiveShares(t *testing.T) {
 		t.Fatalf("files = %v", fileNames(f.files))
 	}
 }
+
+func TestAFreshUploadThatFailsPartWayLeavesNoPartialFile(t *testing.T) {
+	m := newMemFS()
+	m.dirs["/in"] = true
+	m.failWrite = func(p string) bool { return p == "/in/a.txt" }
+	if err := uploadFile(t, m, "/in", "a.txt", "0123456789", false); err == nil {
+		t.Fatal("the failed upload must be reported")
+	}
+	if data, ok := m.files["/in/a.txt"]; ok {
+		t.Fatalf("a partial a.txt was left behind: %q", data)
+	}
+}

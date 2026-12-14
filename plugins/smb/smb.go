@@ -3,6 +3,7 @@ package smb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -91,7 +92,7 @@ func configSchema() plugin.Schema {
 			{Key: "share", Label: "Share", Type: plugin.FieldText, Required: true, Placeholder: "shared"},
 			{Key: "root_path", Label: "Root path", Type: plugin.FieldText, Default: "/", Placeholder: "/"},
 			{Key: "domain", Label: "Domain", Type: plugin.FieldText, Placeholder: "WORKGROUP"},
-			{Key: "links_visible", Label: "The server shows links as links", Type: plugin.FieldToggle, Default: false, Help: "Turn on only when the share does not follow symbolic links (a Windows server, or Samba with follow symlinks = no); folders can then be deleted with everything in them. Left off, only empty folders are deleted, because a followed link looks like an ordinary folder and deleting through it would delete what it points to."},
+			{Key: "links_visible", Label: "The server shows links as links", Type: plugin.FieldToggle, Default: false, Help: "When on, anyone who can delete files on this connection can delete a folder together with everything in it. Turn it on only if the share does not follow symbolic links (a Windows server, or Samba with follow symlinks = no): on a server that follows them, a link to a folder looks like an ordinary folder, and deleting it deletes what it points to. Off, only empty folders can be deleted."},
 		}},
 		{Name: "Authentication", Fields: authFields()},
 	}}
@@ -328,4 +329,23 @@ func smbPath(p string) string {
 		return "."
 	}
 	return p
+}
+
+// NT status codes for a full disk and an exceeded quota.
+const (
+	statusDiskFull      = 0xC000007F
+	statusQuotaExceeded = 0xC0000044
+)
+
+// MapError names a full disk or quota by its NT status, before the shared
+// mapping reads any text.
+func (c *Client) MapError(err error) error {
+	var status *smb2.ResponseError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case statusDiskFull, statusQuotaExceeded:
+			return filesystem.NoSpace()
+		}
+	}
+	return nil
 }

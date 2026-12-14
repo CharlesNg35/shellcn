@@ -3,6 +3,7 @@ package filesystem
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"syscall"
 
@@ -17,12 +18,14 @@ func NoSpace() error {
 
 // noSpaceTexts are how servers and tools word a full disk or quota when they
 // give no typed error: Unix errno text, Windows/SMB status text and HTTP 507.
+// They end the message, after any path, so only a suffix counts: a file named
+// "no space left on device" never makes another error read as a full disk.
 var noSpaceTexts = []string{
 	"no space left on device",
 	"disk quota exceeded",
 	"disk was full",
 	"not enough space on the disk",
-	"insufficient quota",
+	"insufficient quota exists to complete the operation",
 	"insufficient storage",
 }
 
@@ -30,9 +33,14 @@ func isNoSpace(err error) bool {
 	if errors.Is(err, syscall.ENOSPC) {
 		return true
 	}
-	msg := strings.ToLower(err.Error())
+	msg := err.Error()
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		msg = pathErr.Err.Error()
+	}
+	msg = strings.TrimRight(strings.ToLower(strings.TrimSpace(msg)), ".")
 	for _, text := range noSpaceTexts {
-		if strings.Contains(msg, text) {
+		if strings.HasSuffix(msg, text) {
 			return true
 		}
 	}

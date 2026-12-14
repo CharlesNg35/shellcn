@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -182,11 +183,22 @@ func replaceEntry(ctx context.Context, c Client, from, to string) error {
 	return nil
 }
 
+// writeTo writes p; a fresh file whose write fails part-way (a full disk, a
+// dropped connection) is removed, so no truncated copy is left looking whole.
+// A fresh write refused because the name is taken leaves that file alone.
 func writeTo(ctx context.Context, c Client, p string, r io.Reader, fresh bool) error {
+	var err error
 	if w, ok := c.(ExclusiveWriter); ok && fresh {
-		return w.WriteNew(ctx, p, r)
+		err = w.WriteNew(ctx, p, r)
+	} else {
+		err = c.Write(ctx, p, r)
 	}
-	return c.Write(ctx, p, r)
+	if err != nil && fresh && !errors.Is(err, os.ErrExist) && !errors.Is(mapClientError(c, err), plugin.ErrConflict) {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = c.Remove(cleanup, p, false)
+	}
+	return err
 }
 
 const (
