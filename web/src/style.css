@@ -116,6 +116,13 @@ th:focus-visible,
   outline-offset: 4px;
 }
 
+/* A link inside a sentence keeps its ring within the spaces around it, off
+   the neighbouring words. */
+p a:focus-visible {
+  outline-offset: 0;
+  border-radius: 2px;
+}
+
 /* A region that clips its overflow draws its focus outline inside. */
 [data-focus-inset]:focus-visible {
   outline-offset: -2px;

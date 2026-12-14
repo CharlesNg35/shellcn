@@ -39,5 +39,13 @@ test("folding a settings group hides its fields at once, so Tab skips them", asy
     );
     for (const field of await fields.all()) await expect(field).toBeHidden();
   }
-  await snapCurrent(page, "schema-form-folded");
+  // The theme flips by class so the dialog and its focus stay put.
+  for (const dark of [false, true]) {
+    await page.evaluate(
+      (d) => document.documentElement.classList.toggle("dark", d),
+      dark,
+    );
+    await snapCurrent(page, "schema-form-folded");
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
 });
