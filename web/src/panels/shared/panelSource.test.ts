@@ -8,7 +8,7 @@ import { fetchPanelDoc, panelSourceKey } from "./panelSource";
 const resource = { kind: "pod", name: "web", uid: "u1" };
 
 describe("panelSource", () => {
-  it("loads the source against the panel's resource and record", async () => {
+  it("loads the source against the panel's resource and record, its failure shown in place", async () => {
     const source = {
       routeId: "pods.get",
       params: { name: "{{resource.name}}" },
@@ -19,10 +19,12 @@ describe("panelSource", () => {
         source,
       ),
     ).resolves.toEqual({ ok: true });
-    expect(fetchDoc).toHaveBeenCalledWith("c1", source, {
-      resource,
-      record: { id: 7 },
-    });
+    expect(fetchDoc).toHaveBeenCalledWith(
+      "c1",
+      source,
+      { resource, record: { id: 7 } },
+      { inlineErrors: true },
+    );
   });
 
   it("keys on connection, resource, route, params and record", () => {

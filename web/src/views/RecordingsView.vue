@@ -46,7 +46,9 @@ async function load(): Promise<void> {
   error.value = null;
   try {
     // One row past the window tells a full page apart from a wider listing.
-    const page = await recordingsApi.list(filters.value, windowSize.value + 1);
+    const page = await recordingsApi.list(filters.value, windowSize.value + 1, {
+      inlineErrors: true,
+    });
     if (request !== requestId) return;
     truncated.value = page.length > windowSize.value;
     items.value = truncated.value ? page.slice(0, windowSize.value) : page;

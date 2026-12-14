@@ -6,6 +6,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { setApiErrorHandler } from "@/api/client";
 import { seedConnection } from "@/test/seedConnection";
 import { useConnectionsStore } from "@/stores/connections";
 import TablePanel from "./TablePanel.vue";
@@ -152,6 +153,28 @@ describe("TablePanel", () => {
     dock.closeDialog("c1");
     await flushPromises();
     expect(calls).toBe(before + 1);
+  });
+
+  it("shows a failed listing in place with Retry, which the app does not toast again", async () => {
+    vi.unstubAllGlobals();
+    installFetch(() => ({ status: 500, body: { error: "upstream down" } }));
+    const seen: number[] = [];
+    setApiErrorHandler((err) => seen.push(err.status));
+    try {
+      const w = mount(TablePanel, {
+        props: {
+          connectionId: "c1",
+          source: { routeId: "docker.container.list" },
+          config: { columns },
+        },
+      });
+      await flushPromises();
+      expect(w.text()).toContain("upstream down");
+      expect(w.text()).toContain("Retry");
+      expect(seen).toEqual([]);
+    } finally {
+      setApiErrorHandler(null);
+    }
   });
 
   it("shows no note line when none is declared", async () => {

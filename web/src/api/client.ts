@@ -79,6 +79,19 @@ export function reportApiError(err: ApiError): void {
   errorHandler?.(err);
 }
 
+export interface RequestOptions {
+  // Lets the request finish while the page unloads.
+  keepalive?: boolean;
+  // The caller shows the failure in place (an inline error with Retry), so the
+  // app-wide error toast would report it twice. A 401 still reaches the
+  // handler, which signs the user in again.
+  inlineErrors?: boolean;
+}
+
+function report(err: ApiError, opts: RequestOptions): void {
+  if (!opts.inlineErrors || err.status === 401) reportApiError(err);
+}
+
 export function apiErrorFromResponse(
   status: number,
   statusText: string,
@@ -117,6 +130,7 @@ async function responseError(res: Response): Promise<ApiError> {
 export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
+  opts: RequestOptions = {},
 ): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -130,11 +144,17 @@ export async function apiFetch(
 
   let res: Response;
   try {
-    res = await fetch(input, { ...init, method, headers, body });
+    res = await fetch(input, {
+      ...init,
+      method,
+      headers,
+      body,
+      keepalive: init.keepalive ?? opts.keepalive,
+    });
   } catch (e) {
     if (init.signal?.aborted) throw init.signal.reason ?? e;
     const err = new ApiError(0, "Network error. Is the gateway reachable?");
-    reportApiError(err);
+    report(err, opts);
     throw err;
   }
 
@@ -143,7 +163,7 @@ export async function apiFetch(
     const err = await responseError(res);
     const url = input instanceof Request ? input.url : String(input);
     err.goneConnectionId = goneConnectionId(res, url);
-    reportApiError(err);
+    report(err, opts);
     if (err.goneConnectionId) {
       for (const fn of goneListeners) fn(err.goneConnectionId);
     }
@@ -160,22 +180,22 @@ export type Revalidated<T> =
 async function getIfChanged<T>(
   path: string,
   etag: string,
+  options: RequestOptions = {},
 ): Promise<Revalidated<T>> {
-  const res = await apiFetch(API_BASE + path, {
-    headers: etag ? { "If-None-Match": etag } : undefined,
-    cache: "no-store",
-  });
+  const res = await apiFetch(
+    API_BASE + path,
+    {
+      headers: etag ? { "If-None-Match": etag } : undefined,
+      cache: "no-store",
+    },
+    options,
+  );
   if (res.status === 304) return { changed: false };
   return {
     changed: true,
     body: (await res.json()) as T,
     etag: res.headers.get("ETag") ?? "",
   };
-}
-
-export interface RequestOptions {
-  // Lets the request finish while the page unloads.
-  keepalive?: boolean;
 }
 
 async function request<T>(
@@ -188,22 +208,29 @@ async function request<T>(
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (MUTATING.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
 
-  const res = await apiFetch(API_BASE + path, {
-    method,
-    headers: Object.keys(headers).length ? headers : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    keepalive: options.keepalive,
-  });
+  const res = await apiFetch(
+    API_BASE + path,
+    {
+      method,
+      headers: Object.keys(headers).length ? headers : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    },
+    options,
+  );
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
+  get: <T>(path: string, options?: RequestOptions) =>
+    request<T>("GET", path, undefined, options),
   getIfChanged,
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>("POST", path, body, options),
   put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>("PUT", path, body, options),
-  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
-  del: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
+  patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>("PATCH", path, body, options),
+  del: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    request<T>("DELETE", path, body, options),
 };
