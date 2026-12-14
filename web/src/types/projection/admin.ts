@@ -15,6 +15,7 @@ export interface AdminUser {
   disabled: boolean;
   protected: boolean;
   twoFactorEnabled?: boolean;
+  loginLocked?: boolean;
 }
 
 export interface AuditEntry {

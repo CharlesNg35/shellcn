@@ -1,5 +1,11 @@
 import type { Page } from "@playwright/test";
 import { uniqueName } from "../fixtures";
+import {
+  measureFrames,
+  smoothness,
+  SMOOTH_MAX_BUSY_SHARE,
+  SMOOTH_WORST_FRAME_MS,
+} from "../observability";
 import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
 import { FakeProvider } from "./ai-fake-provider";
@@ -227,4 +233,90 @@ test("ai chat: the assistant opens on the composer, an action prompt takes focus
   } finally {
     await removeProvider(page, providerId);
   }
+});
+
+// About 50,000 characters of markdown: headings, lists and code, as a long
+// generated answer would carry.
+function longMarkdown(): string {
+  const parts: string[] = [];
+  for (let i = 1; parts.join("").length < 50_000; i++) {
+    parts.push(
+      `## Section ${i}\n\nThe service on node-${i} restarted after its health check failed twice; the logs show a slow disk.\n\n- check \`journalctl -u app-${i}\`\n- compare latency with node-${i + 1}\n\n\`\`\`sh\nsystemctl status app-${i}\n\`\`\`\n\n`,
+    );
+  }
+  return `${parts.join("")}Stream end marker.`;
+}
+
+interface StreamFrames {
+  idleFps: number;
+  fps: number;
+  worstFrameMs: number;
+  busyShare: number;
+}
+
+// Streams a long answer in 8-character deltas at about 850 a second (some 20
+// times a real model) and measures frames in the drawer, idle and mid-stream.
+async function streamLongAnswer(
+  page: Page,
+  connectLive: (protocol: "ssh") => Promise<unknown>,
+): Promise<StreamFrames> {
+  const providerId = await useFakeProvider(page, baseUrl);
+  try {
+    await connectLive("ssh");
+    await page.getByRole("button", { name: "Open AI assistant" }).click();
+    const drawer = page.getByRole("dialog").filter({
+      has: page.getByRole("textbox", { name: "Message" }),
+    });
+    const composer = drawer.getByRole("textbox", { name: "Message" });
+    await expect(composer).toBeVisible();
+    const idle = await measureFrames(page, 2000);
+
+    provider.script({
+      kind: "stream",
+      text: longMarkdown(),
+      deltaChars: 8,
+      perSecond: 850,
+    });
+    await composer.fill(`Summarise the incident ${Date.now().toString(36)}`);
+    await composer.press("Enter");
+    await expect(drawer.getByText("Section 1", { exact: true })).toBeVisible();
+
+    const windowMs = 4000;
+    const streaming = smoothness(await measureFrames(page, windowMs), windowMs);
+    // The answer is still arriving after the window, so it measured the stream.
+    await expect(drawer.getByText("Stream end marker.")).toHaveCount(0);
+    const frames = { idleFps: idle.fps, ...streaming };
+    console.log("ai chat streaming frames", JSON.stringify(frames));
+    test.info().annotations.push({
+      type: "frames",
+      description: JSON.stringify(frames),
+    });
+
+    await expect(drawer.getByText("Stream end marker.")).toBeVisible({
+      timeout: 30_000,
+    });
+    await liveShot(page, "ai-chat-long-stream");
+    return frames;
+  } finally {
+    await removeProvider(page, providerId);
+  }
+}
+
+test("ai chat: a long answer streamed far faster than a real model keeps the drawer responsive", async ({
+  page,
+  connectLive,
+}) => {
+  const frames = await streamLongAnswer(page, connectLive);
+  expect(frames.worstFrameMs).toBeLessThan(SMOOTH_WORST_FRAME_MS);
+  expect(frames.busyShare).toBeLessThan(SMOOTH_MAX_BUSY_SHARE);
+});
+
+test("ai chat: a long answer streamed far faster than a real model holds the frame rate", async ({
+  page,
+  connectLive,
+}) => {
+  const frames = await streamLongAnswer(page, connectLive);
+  // Raw fps depends on the machine, so the stream is held to the idle rate
+  // measured on the same page.
+  expect(frames.fps).toBeGreaterThanOrEqual(frames.idleFps * 0.6);
 });

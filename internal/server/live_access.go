@@ -60,6 +60,7 @@ type liveStream struct {
 	authSession    string
 	sessionVersion int
 	close          func()
+	restart        func()
 	ended          sync.Once
 	lookupFailures atomic.Int32
 }
@@ -213,9 +214,11 @@ func (l *liveStreams) all() []*liveStream {
 
 // trackLiveStream registers an open stream and checks it once at once, since
 // access may have changed between authorisation and the stream going live.
-// closeStream must close the stream.
-func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream func()) func() {
-	ls := &liveStream{res: res, close: closeStream, credentials: s.credentialRefs(res.conn)}
+// closeStream must close the stream as access ended, restartStream as a
+// settings restart the client retries. settings is the connection's settings
+// generation read before its session was resolved.
+func (s *Server) trackLiveStream(ctx context.Context, res resolved, settings uint64, closeStream, restartStream func()) func() {
+	ls := &liveStream{res: res, close: closeStream, restart: restartStream, credentials: s.credentialRefs(res.conn)}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
@@ -223,6 +226,16 @@ func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream 
 	untrack, idle := s.live.add(ls)
 	if idle != nil {
 		go s.sweepLiveStreams(idle)
+	}
+	// A reset bumps the generation before it scans the registry, so a stream
+	// registered after that scan sees the bump here. The save's access check
+	// missed it too, so a user the save took access from is told so.
+	if s.settingsGeneration(res.conn.ID) != settings {
+		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
+			s.finish(ctx, ls, denied)
+		} else {
+			ls.ended.Do(ls.restart)
+		}
 	}
 	go s.recheckStreams(context.WithoutCancel(ctx), []*liveStream{ls}, periodicCheck)
 	return untrack
@@ -620,6 +633,16 @@ func (s *Server) accessVerdictAtOpen(ctx context.Context, res resolved) error {
 // sessions next, and its streams must end with the access verdict first.
 func (s *Server) recheckConnection(ctx context.Context, connectionID string) {
 	s.recheckLiveAccess(ctx, func(_, c string) bool { return c == connectionID })
+}
+
+// restartConnectionStreams ends a connection's open streams after a change to
+// how it is reached: they run on clients built from the old settings, which
+// may no longer be allowed (a context switching turned off). A stream already
+// ended with an access verdict keeps it.
+func (s *Server) restartConnectionStreams(connectionID string) {
+	for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.res.conn.ID == connectionID }) {
+		ls.ended.Do(ls.restart)
+	}
 }
 
 // endSignedOutStreams ends the streams a browser session opened once that

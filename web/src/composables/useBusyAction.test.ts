@@ -50,4 +50,12 @@ describe("useBusyAction", () => {
     await expect(run()).rejects.toThrow("gone");
     expect(busy.value).toBe(false);
   });
+
+  it("clears the flag when the action throws before returning a promise", async () => {
+    const { busy, run } = useBusyAction((): Promise<void> => {
+      throw new Error("sync");
+    });
+    await expect(run()).rejects.toThrow("sync");
+    expect(busy.value).toBe(false);
+  });
 });

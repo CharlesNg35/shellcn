@@ -62,7 +62,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Resources:     resources(),
 		Actions:       actions(),
 		HeaderActions: headerActionIDs(),
-		Scope:         []plugin.ScopeFilter{namespaceScope()},
+		Scope:         []plugin.ScopeFilter{contextScope(), namespaceScope()},
 		Streams:       streams(),
 		Recording:     podRecording(),
 	}

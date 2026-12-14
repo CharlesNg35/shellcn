@@ -41,6 +41,7 @@ function context(reveal: CellReveal = noReveal): GridContext {
     cellClass: () => "",
     display: (row, col) => String(row[col.key]),
     fitText: (row, col) => String(row[col.key]),
+    matchFor: () => null,
     iconCell: () => null,
     linkRef: () => null,
     openLink: () => {},

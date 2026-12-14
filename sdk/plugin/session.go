@@ -98,6 +98,13 @@ type Plugin interface {
 	Connect(ctx context.Context, cfg ConnectConfig) (Session, error)
 }
 
+// SelfValidating is an optional Plugin capability: checks a manifest cannot
+// express, such as StaticApp's assets being present. The gateway refuses to
+// register a plugin whose Validate fails.
+type SelfValidating interface {
+	Validate() error
+}
+
 // RouteGate is an optional Session capability: the routes this connection
 // refuses outright, keyed by route ID, with the reason shown to the user (a
 // read-only connection refuses its writes). The core rejects them before the

@@ -992,9 +992,24 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.rollout.rollback",
-    "label": "Roll back to this revision",
+    "label": "Roll back",
     "target": "${record.workload} to revision ${record.revision}",
     "successText": "${record.workload} rolled back to revision ${record.revision}"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.helm.rollback",
+    "label": "Roll back",
+    "target": "${record.release} to revision ${record.revision}",
+    "successText": "${record.release} rolled back to revision ${record.revision}"
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.helm.values.reveal",
+    "label": "Reveal values",
+    "target": "${record.name}",
+    "open": "dialog",
+    "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",

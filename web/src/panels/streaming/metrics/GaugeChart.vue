@@ -9,6 +9,8 @@ import {
   formatMetric,
   hasThreshold,
   healthyColor,
+  lightHealthyColor,
+  lightThresholdColor,
   thresholdColor,
   thresholdLabel,
   thresholdLevel,
@@ -40,7 +42,6 @@ const props = withDefaults(
   },
 );
 
-const { isDark } = useTheme();
 const level = computed(() =>
   thresholdLevel(
     props.value,
@@ -49,11 +50,14 @@ const level = computed(() =>
     props.lowerIsWorse,
   ),
 );
+const { isDark } = useTheme();
 const color = computed(
   () =>
-    thresholdColor[level.value] ??
+    (isDark.value ? thresholdColor : lightThresholdColor)[level.value] ??
     (hasThreshold(props.warnAt) || hasThreshold(props.criticalAt)
-      ? healthyColor
+      ? isDark.value
+        ? healthyColor
+        : lightHealthyColor
       : seriesColor(props.colorIndex)),
 );
 
@@ -88,7 +92,6 @@ const display = computed(() => {
         :stroke-width="10"
         :show-value="false"
         :value-color="color"
-        :range-color="isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'"
         :aria-label="`${label}: ${display.value}${display.unit}`"
       />
       <div class="absolute inset-0 flex flex-col items-center justify-center">

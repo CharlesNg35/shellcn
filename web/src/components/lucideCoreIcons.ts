@@ -94,6 +94,7 @@ export {
   Locate,
   LocateFixed,
   Lock,
+  LockOpen,
   LogOut,
   Mail,
   Maximize,

@@ -37,8 +37,8 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	if res.route.IsStream() {
-		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s is a stream, not a download", plugin.ErrInvalidInput, req.RouteID))
+	if !downloadable(res.route) {
+		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s is not a download", plugin.ErrInvalidInput, req.RouteID))
 		return
 	}
 	if res.route.Critical || res.route.CriticalWhen != nil {
@@ -49,6 +49,16 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Params: req.Params, Body: req.Body,
 	})
 	writeJSON(w, http.StatusCreated, ticketResponse{Ticket: token, ExpiresAt: expires})
+}
+
+// downloadable reports whether a ticket may replay rt as a browser download.
+// A ticket runs its route on a plain GET, so only reads qualify: GET routes and
+// safe ones (an archive built by a POST). A write must never ride a ticket.
+func downloadable(rt plugin.Route) bool {
+	if rt.IsStream() {
+		return false
+	}
+	return rt.Method == plugin.MethodGet || rt.Risk == plugin.RiskSafe
 }
 
 // handleDownload redeems a download ticket and runs the captured route through
@@ -80,7 +90,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	if res.route.IsStream() {
+	if !downloadable(res.route) {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}

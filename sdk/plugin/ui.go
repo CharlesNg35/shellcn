@@ -1321,6 +1321,10 @@ type ScopeFilter struct {
 	LabelField    string         `json:"labelField,omitempty"`
 	AllLabel      string         `json:"allLabel,omitempty"`
 	DefaultValue  string         `json:"defaultValue,omitempty"`
+	// HideWithoutChoice hides the filter while its loaded options offer
+	// nothing beyond AllLabel's entry, and drops a remembered value they no
+	// longer list.
+	HideWithoutChoice bool `json:"hideWithoutChoice,omitempty"`
 }
 
 type FilterOption struct {

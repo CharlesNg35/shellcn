@@ -211,7 +211,7 @@ func rolloutHistoryTab(kindName string) plugin.Panel {
 
 func rollbackAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.rollout.rollback", Label: "Roll back to this revision", Icon: plugin.Lucide("undo-2"),
+		ID: "kubernetes.rollout.rollback", Label: "Roll back", Icon: plugin.Lucide("undo-2"),
 		RouteID: "kubernetes.rollout.rollback",
 		Params: map[string]string{
 			"kind": "${record.workloadKind}", "namespace": "${record.namespace}",

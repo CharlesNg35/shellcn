@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Side drawers no longer blur the page behind them, so the AI assistant keeps its frame rate while a long answer streams.
+time: 2026-12-14T00:48:02.042103936Z

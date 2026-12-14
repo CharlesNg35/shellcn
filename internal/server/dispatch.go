@@ -852,15 +852,21 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var accessEnded atomic.Bool
-	defer s.trackLiveStream(streamCtx, res, func() {
+	// The close frame goes out before the handler stops, or cancelling the
+	// stream's context would drop the socket without it.
+	closeWith := func(code websocket.StatusCode, reason string) func() {
+		return func() {
+			go func() {
+				_ = c.Close(code, reason)
+				cancel()
+			}()
+		}
+	}
+	endAccess := closeWith(accessEndedStatus, accessEndedReason)
+	defer s.trackLiveStream(streamCtx, res, settings, func() {
 		accessEnded.Store(true)
-		// The close frame goes out before the handler stops, or cancelling the
-		// stream's context would drop the socket without it.
-		go func() {
-			_ = c.Close(accessEndedStatus, accessEndedReason)
-			cancel()
-		}()
-	})()
+		endAccess()
+	}, closeWith(websocket.StatusServiceRestart, settingsChangedReason))()
 	terminal := s.streamKind(res) == plugin.StreamTerminal
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
@@ -1054,7 +1060,7 @@ func (s *Server) prepareRecording(ctx context.Context, r *http.Request, res reso
 	stream, _ := manifest.StreamByRoute(res.route.ID)
 	return s.deps.Recording.Prepare(ctx, recording.StreamInfo{
 		User: res.user, Connection: res.conn, Manifest: manifest, Route: res.route,
-		StreamID: stream.ID, Params: res.params, RemoteAddr: r.RemoteAddr,
+		StreamID: stream.ID, Params: res.params, RemoteAddr: clientIP(r),
 	})
 }
 

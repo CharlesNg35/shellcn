@@ -504,6 +504,18 @@ describe("ConnectionWorkspace", () => {
         .findAll("button")
         .some((b) => b.attributes("aria-label") === "Cluster Shell"),
     ).toBe(true);
+    expect(
+      wrapper
+        .get('[role="toolbar"][aria-label="Connection actions"]')
+        .find('[aria-label="Cluster Shell"]')
+        .exists(),
+    ).toBe(true);
+    const session = wrapper.get('[role="toolbar"][aria-label="Connection"]');
+    const stops = session
+      .findAll(":scope > button")
+      .map((b) => b.attributes("tabindex"));
+    expect(stops).toContain("0");
+    expect(stops.filter((t) => t === "0")).toHaveLength(1);
   });
 
   it("resolves top-level panel variants against connection config", async () => {

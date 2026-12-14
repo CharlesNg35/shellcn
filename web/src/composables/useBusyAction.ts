@@ -6,7 +6,10 @@ import type { Ref } from "vue";
 export function useBusyAction<A extends unknown[]>(
   action: (...args: A) => Promise<unknown>,
 ): { busy: Readonly<Ref<boolean>>; run: (...args: A) => Promise<void> } {
-  const { isLoading, executeImmediate } = useAsyncState(action, undefined, {
+  // useAsyncState calls the action outside its try, so a synchronous throw
+  // would leave the flag set; the async wrapper turns it into a rejection.
+  const guarded = async (...args: A) => action(...args);
+  const { isLoading, executeImmediate } = useAsyncState(guarded, undefined, {
     immediate: false,
     throwError: true,
     onError: () => {},
