@@ -1888,6 +1888,31 @@ func TestWSAcceptsBinarySubprotocol(t *testing.T) {
 	}
 }
 
+func TestWSBinaryTerminalConsumesCreditAcks(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-op", "tester.ws", nil)
+	c, err := h.dialWSWithSubprotocol(t, "op", "/api/connections/c-op/x/tester.ws?ticket="+tok, "binary")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := c.Write(ctx, websocket.MessageBinary, []byte("\x00{\"type\":\"ack\",\"bytes\":0}")); err != nil {
+		t.Fatalf("write ack: %v", err)
+	}
+	if err := c.Write(ctx, websocket.MessageBinary, []byte("ping")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	typ, data, err := c.Read(ctx)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if typ != websocket.MessageBinary || string(data) != "ping" {
+		t.Errorf("got %v %q, want the binary echo of ping with the ack consumed", typ, data)
+	}
+}
+
 func TestWSStreamRecordedWhenPolicyForced(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

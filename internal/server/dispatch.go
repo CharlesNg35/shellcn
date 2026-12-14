@@ -873,7 +873,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		// NetConn lifts the read limit; without one a single frame can be as
 		// large as the client likes and reach a plugin's recursive parser.
 		c.SetReadLimit(s.streamMessageLimit())
-		if terminal && typ == websocket.MessageText {
+		if terminal {
 			return newCreditConn(streamCtx, nc, terminalCreditWindow)
 		}
 		return nc
