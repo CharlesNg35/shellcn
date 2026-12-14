@@ -1,13 +1,13 @@
 package proxmox
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -129,7 +129,7 @@ func (c *desktopChannel) Close() error {
 
 // termChannel adapts Proxmox's termproxy framing to a plain terminal byte stream.
 // Server output arrives as raw bytes; client input is framed as `0:<len>:<data>`
-// and resizes as `1:<rows>:<cols>:`, each in its own binary websocket message.
+// and resizes as `1:<cols>:<rows>:`, each in its own binary websocket message.
 type termChannel struct {
 	c      *websocket.Conn
 	ctx    context.Context
@@ -149,9 +149,13 @@ func (t *termChannel) authenticate(user, ticket string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(msg)) != "OK" {
+	// termproxy writes "OK" to a byte stream, so the shell's first output can
+	// arrive in the same frame.
+	rest, ok := bytes.CutPrefix(msg, []byte("OK"))
+	if !ok {
 		return fmt.Errorf("authentication rejected")
 	}
+	t.rbuf = rest
 	return nil
 }
 
@@ -186,8 +190,8 @@ func (t *termChannel) Resize(cols, rows int) error {
 // inputFrame wraps terminal input in Proxmox's `0:<len>:<data>` framing.
 func inputFrame(p []byte) []byte { return append(fmt.Appendf(nil, "0:%d:", len(p)), p...) }
 
-// resizeFrame builds Proxmox's `1:<rows>:<cols>:` terminal-resize control frame.
-func resizeFrame(cols, rows int) []byte { return fmt.Appendf(nil, "1:%d:%d:", rows, cols) }
+// resizeFrame builds Proxmox's `1:<cols>:<rows>:` terminal-resize control frame.
+func resizeFrame(cols, rows int) []byte { return fmt.Appendf(nil, "1:%d:%d:", cols, rows) }
 
 func (t *termChannel) write(b []byte) error {
 	t.wmu.Lock()

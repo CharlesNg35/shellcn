@@ -39,12 +39,15 @@ func termHost(r *http.Request) (string, error) {
 	return g.name, nil
 }
 
+// TermPort is the port termproxy reports; the vncwebsocket requires it back.
+const TermPort = 5900
+
 func (s *Server) termProxy(w http.ResponseWriter, r *http.Request) {
 	if _, err := termHost(r); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	Write(w, map[string]any{"port": "5900", "ticket": TermTicket, "user": "root@pam", "upid": UPID})
+	Write(w, map[string]any{"port": TermPort, "ticket": TermTicket, "user": "root@pam", "upid": UPID})
 }
 
 func (s *Server) termSocket(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +56,12 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if r.URL.Query().Get("vncticket") != TermTicket {
+	q := r.URL.Query()
+	if q.Get("port") != strconv.Itoa(TermPort) {
+		http.Error(w, "parameter verification failed: port", http.StatusBadRequest)
+		return
+	}
+	if q.Get("vncticket") != TermTicket {
 		http.Error(w, "invalid vncticket", http.StatusUnauthorized)
 		return
 	}
@@ -63,13 +71,13 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = c.CloseNow() }()
 	ctx := r.Context()
-	_, auth, err := c.Read(ctx)
-	if err != nil || strings.TrimSpace(string(auth)) != "root@pam:"+TermTicket {
+	sh := &shell{host: host, rows: 24, cols: 80}
+	if !sh.authenticate(ctx, c) {
 		_ = c.Close(websocket.StatusPolicyViolation, "authentication failed")
 		return
 	}
-	sh := &shell{host: host, rows: 24, cols: 80}
-	if c.Write(ctx, websocket.MessageBinary, []byte("OK")) != nil || sh.send(ctx, c, sh.prompt()) != nil {
+	// termproxy writes "OK" to a byte stream, so the first prompt can share its frame.
+	if sh.send(ctx, c, append([]byte("OK"), sh.prompt()...)) != nil {
 		return
 	}
 	for {
@@ -77,8 +85,12 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		out, exit := sh.frame(msg)
+		out, exit, ok := sh.feed(msg)
 		if len(out) > 0 && sh.send(ctx, c, out) != nil {
+			return
+		}
+		if !ok {
+			_ = c.Close(websocket.StatusProtocolError, "malformed frame")
 			return
 		}
 		if exit {
@@ -90,10 +102,14 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request) {
 
 // shell is a tiny line-editing shell: enough commands for a terminal test to
 // see typed input echoed, a command's output, and the size the client set.
+// Client frames are read from a byte stream the way termproxy reads them, so
+// a frame may span messages and a message may hold several frames.
 type shell struct {
 	host       string
 	line       []byte
 	rows, cols int
+	pending    []byte
+	remaining  int
 }
 
 func (sh *shell) prompt() []byte { return []byte("root@" + sh.host + ":~# ") }
@@ -102,28 +118,99 @@ func (sh *shell) send(ctx context.Context, c *websocket.Conn, b []byte) error {
 	return c.Write(ctx, websocket.MessageBinary, b)
 }
 
-// frame applies one client frame: `0:<len>:<data>` input, `1:<rows>:<cols>:`
-// resize, or `2` keepalive. It returns the output and whether the shell exited.
-func (sh *shell) frame(msg []byte) ([]byte, bool) {
-	kind, rest, _ := bytes.Cut(msg, []byte(":"))
-	switch string(kind) {
-	case "0":
-		_, data, ok := bytes.Cut(rest, []byte(":"))
-		if !ok {
-			return nil, false
+// authenticate reads the `<user>:<ticket>\n` line; like termproxy, it waits
+// for the newline, and any bytes after it are the first frames.
+func (sh *shell) authenticate(ctx context.Context, c *websocket.Conn) bool {
+	var buf []byte
+	for len(buf) < 4096 {
+		_, msg, err := c.Read(ctx)
+		if err != nil {
+			return false
 		}
-		return sh.input(data)
-	case "1":
-		parts := strings.Split(string(rest), ":")
-		if len(parts) >= 2 {
-			rows, errR := strconv.Atoi(parts[0])
-			cols, errC := strconv.Atoi(parts[1])
-			if errR == nil && errC == nil && rows > 0 && cols > 0 {
-				sh.rows, sh.cols = rows, cols
-			}
+		buf = append(buf, msg...)
+		if line, rest, ok := bytes.Cut(buf, []byte("\n")); ok {
+			sh.pending = rest
+			return string(line) == "root@pam:"+TermTicket
 		}
 	}
-	return nil, false
+	return false
+}
+
+// feed applies the client's bytes: `0:<len>:<data>` input of exactly len
+// bytes, `1:<cols>:<rows>:` resize, or `2` keepalive. It returns the output,
+// whether the shell exited, and false on a frame termproxy would not accept.
+func (sh *shell) feed(msg []byte) ([]byte, bool, bool) {
+	sh.pending = append(sh.pending, msg...)
+	var out []byte
+	for {
+		if sh.remaining > 0 {
+			n := min(sh.remaining, len(sh.pending))
+			if n == 0 {
+				return out, false, true
+			}
+			o, exit := sh.input(sh.pending[:n])
+			out = append(out, o...)
+			sh.pending, sh.remaining = sh.pending[n:], sh.remaining-n
+			if exit {
+				return out, true, true
+			}
+			continue
+		}
+		if len(sh.pending) == 0 {
+			return out, false, true
+		}
+		switch sh.pending[0] {
+		case '2':
+			sh.pending = sh.pending[1:]
+		case '0':
+			nums, rest, complete, ok := numbers(sh.pending, 1)
+			if !ok {
+				return out, false, false
+			}
+			if !complete {
+				return out, false, true
+			}
+			sh.remaining, sh.pending = nums[0], rest
+		case '1':
+			nums, rest, complete, ok := numbers(sh.pending, 2)
+			if !ok {
+				return out, false, false
+			}
+			if !complete {
+				return out, false, true
+			}
+			if nums[0] > 0 && nums[1] > 0 {
+				sh.cols, sh.rows = nums[0], nums[1]
+			}
+			sh.pending = rest
+		default:
+			return out, false, false
+		}
+	}
+}
+
+// numbers parses `<type>:<n1>:...:<nk>:` from the head of b. complete is false
+// while the frame header has not fully arrived.
+func numbers(b []byte, k int) (nums []int, rest []byte, complete, ok bool) {
+	if len(b) < 2 {
+		return nil, nil, false, true
+	}
+	if b[1] != ':' {
+		return nil, nil, false, false
+	}
+	rest = b[2:]
+	for range k {
+		field, after, found := bytes.Cut(rest, []byte(":"))
+		if !found {
+			return nil, nil, false, len(rest) < 12
+		}
+		n, err := strconv.Atoi(string(field))
+		if err != nil || n < 0 {
+			return nil, nil, false, false
+		}
+		nums, rest = append(nums, n), after
+	}
+	return nums, rest, true, true
 }
 
 func (sh *shell) input(data []byte) ([]byte, bool) {

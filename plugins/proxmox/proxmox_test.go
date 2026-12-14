@@ -199,8 +199,8 @@ func TestTermFraming(t *testing.T) {
 	if got := string(inputFrame([]byte("ls\n"))); got != "0:3:ls\n" {
 		t.Fatalf("inputFrame = %q", got)
 	}
-	if got := string(resizeFrame(80, 24)); got != "1:24:80:" {
-		t.Fatalf("resizeFrame = %q (want rows:cols)", got)
+	if got := string(resizeFrame(80, 24)); got != "1:80:24:" {
+		t.Fatalf("resizeFrame = %q (want cols:rows)", got)
 	}
 }
 

@@ -239,10 +239,22 @@ test.describe("proxmox (fake PVE API)", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("the node Shell tab runs commands over termproxy", async ({
+  test("the node Shell tab runs commands over termproxy, sized as the terminal", async ({
     page,
     connectLive,
   }) => {
+    let size = "";
+    page.on("websocket", (ws) =>
+      ws.on("framesent", ({ payload }) => {
+        if (typeof payload !== "string" || !payload.startsWith("\0")) return;
+        try {
+          const c = JSON.parse(payload.slice(1));
+          if (c.type === "resize") size = `${c.rows} ${c.cols}`;
+        } catch {
+          /* not a control frame */
+        }
+      }),
+    );
     await connectLive("proxmox");
     await openTreeItem(page, "Nodes");
     await expect(row(page, "pve")).toBeVisible({ timeout: 20_000 });
@@ -252,6 +264,11 @@ test.describe("proxmox (fake PVE API)", () => {
 
     await typeInTerminal(page, "pveversion");
     await expectShellPrints(page, "pve-manager/8.1.0/fake");
+
+    // stty prints rows then columns; it matches only if termproxy got them in its order.
+    await expect.poll(() => size).not.toBe("");
+    await typeInTerminal(page, "stty size");
+    await expectShellPrints(page, size);
     await snap(page, "node-shell");
   });
 });
