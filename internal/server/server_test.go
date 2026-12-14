@@ -139,6 +139,20 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.key.create", Method: plugin.MethodPost, Path: "/keys", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.key.create",
+			ShowOnce: []string{"secret"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"id": "k1", "secret": "tok_live_1"}, nil
+			},
+		},
+		{
+			ID: "tester.dsn", Method: plugin.MethodGet, Path: "/dsn", Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.dsn",
+			RedactCredentials: []string{"dsn"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"dsn": "postgres://app:s3cr3t@db/prod"}, nil
+			},
+		},
+		{
 			ID: "tester.unauth", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.unauth",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, plugin.ErrUnauthorized },
 		},
@@ -190,6 +204,15 @@ func (testPlugin) Routes() []plugin.Route {
 				}
 				return map[string]bool{"ok": true}, nil
 			},
+		},
+		{
+			ID: "tester.drop", Method: plugin.MethodPost, Path: "/drop/{name}", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.drop",
+			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
+		},
+		{
+			ID: "tester.prune", Method: plugin.MethodPost, Path: "/prune", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.prune",
+			ConfirmTarget: plugin.ConfirmField("ids"),
+			Handle:        func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},
 		{
 			ID: "tester.gated", Method: plugin.MethodPost, Path: "/gated", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.gated",
@@ -293,13 +316,39 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.panic", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.panic",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error {
+				var conns map[string]net.Conn
+				return conns["gone"].Close()
+			},
+		},
+		{
 			ID: "tester.desk", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskPrivileged, AuditEvent: "tester.desk",
 			Stream: func(_ *plugin.RequestContext, _ plugin.ClientStream) error { return nil },
 		},
 	}
 }
 
-func (testPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin.Session, error) {
+// heldDials holds a connection's plugin connect, once its credentials are
+// resolved, until the test releases it, so a test can change access while a
+// dial is in flight.
+var heldDials sync.Map
+
+type heldDial struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (testPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	if v, ok := heldDials.LoadAndDelete(cfg.ConnectionID); ok {
+		held := v.(heldDial)
+		close(held.entered)
+		select {
+		case <-held.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return fakeSess{}, nil
 }
 
@@ -548,6 +597,10 @@ type harness struct {
 	proxy          *httptest.Server
 }
 
+// harnessSessionKey is shared by every harness, as one deployment's instances
+// share their signing key, so a test can stand up a "restarted" server.
+var harnessSessionKey = []byte("harness-session-key-0123456789abcdef")
+
 func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	t.Helper()
 	st := store.NewMemory()
@@ -580,7 +633,8 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	recEngine := recording.NewEngine(recording.Options{Store: st.Recordings, Blobs: recBlobs})
 	recEngine.Register(plugin.FormatAsciicastV2, recording.NewAsciicastRecorder)
 	recordings := service.NewRecordingService(st.Recordings, recBlobs)
-	authMgr := auth.NewSessionManager(time.Hour)
+	authMgr := auth.NewSessionManagerWithKey(time.Hour, harnessSessionKey)
+	authMgr.UseRevocationStore(st.RevokedSessions)
 	ticketKey := []byte("0123456789abcdef0123456789abcdef")
 	enrollments := service.NewEnrollmentService(st.Enrollments, st.Connections, reg)
 	users := service.NewUserService(st.Users)

@@ -4,6 +4,7 @@ import {
   apiErrorFromResponse,
   apiFetch,
   ApiError,
+  type ConfirmPrompt,
   getCsrfToken,
   reportApiError,
 } from "./client";
@@ -273,12 +274,80 @@ export interface UploadProgress {
 export interface UploadFilesOptions {
   onProgress?: (progress: UploadProgress) => void;
   signal?: AbortSignal;
+  heldByCaller?: boolean;
 }
 
 export class UploadCancelledError extends Error {
   constructor() {
     super("Upload cancelled.");
     this.name = "UploadCancelledError";
+  }
+}
+
+// CONFIRM_HEADER carries what the person typed to confirm a critical request;
+// the gateway answers 428 without it.
+export const CONFIRM_HEADER = "X-ShellCN-Confirm";
+
+export interface ActionRequestOptions {
+  signal?: AbortSignal;
+  // confirmation is the phrase typed in the confirm dialog.
+  confirmation?: string;
+  // heldByCaller leaves a 428 to the caller, which confirms in its own dialog
+  // (the action runner); otherwise the app-wide confirmation handler asks.
+  heldByCaller?: boolean;
+}
+
+function confirmationHeaders(confirmation?: string): Record<string, string> {
+  return confirmation
+    ? { [CONFIRM_HEADER]: encodeURIComponent(confirmation) }
+    : {};
+}
+
+// HeldRequest is a critical request the gateway held for its typed
+// confirmation (428), with the gateway's prompt: the phrase and what runs.
+export interface HeldRequest {
+  connectionId: string;
+  routeId: string;
+  prompt: ConfirmPrompt;
+}
+
+// A ConfirmationHandler asks the person for the phrase, or null when they
+// cancel.
+export type ConfirmationHandler = (held: HeldRequest) => Promise<string | null>;
+
+let confirmationHandler: ConfirmationHandler | null = null;
+
+export function setConfirmationHandler(fn: ConfirmationHandler | null): void {
+  confirmationHandler = fn;
+}
+
+// withConfirmation is the one place every route mutation answers a 428: it
+// asks for the phrase and resends with it, so a route that becomes critical
+// never strands a caller.
+async function withConfirmation<T>(
+  connectionId: string,
+  routeId: string,
+  opts: ActionRequestOptions,
+  send: (confirmation?: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await send(opts.confirmation);
+  } catch (e) {
+    if (
+      opts.heldByCaller ||
+      !confirmationHandler ||
+      !(e instanceof ApiError) ||
+      e.status !== 428 ||
+      !e.confirmation
+    )
+      throw e;
+    const phrase = await confirmationHandler({
+      connectionId,
+      routeId,
+      prompt: e.confirmation,
+    });
+    if (phrase === null) throw e;
+    return send(phrase);
   }
 }
 
@@ -290,6 +359,7 @@ export async function runAction(
   params: Record<string, string> = {},
   method = "POST",
   signal?: AbortSignal,
+  opts: Omit<ActionRequestOptions, "signal"> = {},
 ): Promise<ActionResult> {
   const resolved = withScope(connectionId, resolveParams(params, ctx));
   const url = withQuery(
@@ -298,12 +368,17 @@ export async function runAction(
   );
   return track(
     connectionId,
-    apiFetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-      signal,
-    }).then((res) => res.json() as Promise<ActionResult>),
+    withConfirmation(connectionId, routeId, opts, (confirmation) =>
+      apiFetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...confirmationHeaders(confirmation),
+        },
+        body: JSON.stringify(body ?? {}),
+        signal,
+      }).then((res) => res.json() as Promise<ActionResult>),
+    ),
   );
 }
 
@@ -314,6 +389,7 @@ export async function callRoute<T = unknown>(
   body?: unknown,
   params: Record<string, string> = {},
   method = "POST",
+  opts: ActionRequestOptions = {},
 ): Promise<T> {
   const resolved = withScope(connectionId, resolveParams(params, ctx));
   const url = withQuery(
@@ -321,12 +397,26 @@ export async function callRoute<T = unknown>(
     queryParams(resolved),
   );
   const upper = method.toUpperCase();
-  const init: RequestInit = { method: upper };
-  if (upper !== "GET" && upper !== "HEAD") {
-    init.headers = { "Content-Type": "application/json" };
-    init.body = JSON.stringify(body ?? {});
-  }
-  const res = await track(connectionId, apiFetch(url, init));
+  const mutates = upper !== "GET" && upper !== "HEAD";
+  const res = await track(
+    connectionId,
+    withConfirmation(connectionId, routeId, opts, (confirmation) =>
+      apiFetch(
+        url,
+        mutates
+          ? {
+              method: upper,
+              headers: {
+                "Content-Type": "application/json",
+                ...confirmationHeaders(confirmation),
+              },
+              body: JSON.stringify(body ?? {}),
+              signal: opts.signal,
+            }
+          : { method: upper, signal: opts.signal },
+      ),
+    ),
+  );
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   if (!text) return undefined as T;
@@ -372,18 +462,36 @@ export async function runFormAction(
   body: Record<string, unknown> = {},
   params: Record<string, string> = {},
   method = "POST",
+  opts: ActionRequestOptions = {},
 ): Promise<ActionResult> {
   if (!bodyHasFile(body)) {
-    return runAction(connectionId, routeId, ctx, body, params, method);
+    return runAction(
+      connectionId,
+      routeId,
+      ctx,
+      body,
+      params,
+      method,
+      opts.signal,
+      opts,
+    );
   }
   const form = new FormData();
   for (const [key, value] of Object.entries(body)) {
     appendFormValue(form, key, value);
   }
-  const res = await apiFetch(routeURL(connectionId, routeId, ctx, params), {
-    method,
-    body: form,
-  });
+  const res = await withConfirmation(
+    connectionId,
+    routeId,
+    opts,
+    (confirmation) =>
+      apiFetch(routeURL(connectionId, routeId, ctx, params), {
+        method,
+        headers: confirmationHeaders(confirmation),
+        body: form,
+        signal: opts.signal,
+      }),
+  );
   return (await res.json()) as ActionResult;
 }
 
@@ -399,18 +507,34 @@ export async function uploadFiles(
   const body = new FormData();
   for (const file of files) body.append(fieldName, file, file.name);
   const url = routeURL(connectionId, routeId, ctx, params);
-  if (options.onProgress) {
+  const onProgress = options.onProgress;
+  if (onProgress) {
     return track(
       connectionId,
-      uploadForm(url, body, options.onProgress, options.signal),
+      withConfirmation(connectionId, routeId, options, (confirmation) =>
+        uploadForm(
+          url,
+          body,
+          onProgress,
+          options.signal,
+          confirmationHeaders(confirmation),
+        ),
+      ),
     );
   }
   try {
-    const res = await apiFetch(url, {
-      method: "POST",
-      body,
-      signal: options.signal,
-    });
+    const res = await withConfirmation(
+      connectionId,
+      routeId,
+      options,
+      (confirmation) =>
+        apiFetch(url, {
+          method: "POST",
+          headers: confirmationHeaders(confirmation),
+          body,
+          signal: options.signal,
+        }),
+    );
     return (await res.json()) as ActionResult;
   } catch (e) {
     if (options.signal?.aborted) throw new UploadCancelledError();
@@ -444,6 +568,7 @@ function uploadForm(
   body: FormData,
   onProgress: (progress: UploadProgress) => void,
   signal?: AbortSignal,
+  headers: Record<string, string> = {},
 ): Promise<ActionResult> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -458,6 +583,8 @@ function uploadForm(
     xhr.open("POST", url, true);
     const csrf = getCsrfToken();
     if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
+    for (const [name, value] of Object.entries(headers))
+      xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
       lastTotal = event.lengthComputable ? event.total : 0;
       onProgress(

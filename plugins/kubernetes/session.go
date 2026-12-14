@@ -27,6 +27,7 @@ import (
 // per-connection client; the plugin struct stays stateless. Heavy machinery
 // (informers) is opened lazily and guarded by mu.
 type Session struct {
+	plugin.NoChannels
 	rest      *rest.Config
 	clientset kubeclient.Interface
 	dyn       dynamic.Interface
@@ -179,12 +180,6 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return fmt.Errorf("%w: kubernetes: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
-}
-
-// OpenChannel is implemented in step 3 (pod logs/exec/port-forward); core
-// resources stream via informer-backed watch routes, not channels.
-func (s *Session) OpenChannel(_ context.Context, _ plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 // Close stops lazily-started machinery (watches, the upgrade bridge) and the

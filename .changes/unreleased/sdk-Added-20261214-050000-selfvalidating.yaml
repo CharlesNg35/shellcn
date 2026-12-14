@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Plugins can validate themselves at registration.** A plugin with a `Validate() error` method (`plugin.SelfValidating`) is checked when the gateway registers it, and `plugintest.ValidatePlugin` checks it too: a `StaticApp` with an Entry or Boot script missing from Assets, or an asset missing from Files, is refused at startup instead of failing in the browser. `Running.Cancel` now calls its match function without holding its lock, so the match may call back into the `Running`.'
+time: 2026-12-14T05:00:00.000000000Z

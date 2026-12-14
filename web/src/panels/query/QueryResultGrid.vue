@@ -3,6 +3,7 @@ import { computed, markRaw, ref, toRaw, useTemplateRef } from "vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useVirtualRows } from "@/composables/useVirtualRows";
 import ColumnResizeHandle from "../table/columns/ColumnResizeHandle.vue";
+import { useHeaderKeyboard } from "../table/grid/useHeaderKeyboard";
 import { cellTitle, type StatementResult } from "./queryResults";
 import { cellKind, displayCell, isRightAligned } from "./resultCells";
 import {
@@ -55,11 +56,13 @@ function rowAt(i: number): readonly unknown[] {
   return displayRows.value[order.value[i]!]!;
 }
 
-function onHeaderKey(e: KeyboardEvent, j: number): void {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  e.preventDefault();
-  cycleSort(j, e.ctrlKey || e.metaKey);
-}
+const headRow = useTemplateRef<HTMLElement>("headRow");
+const headKeys = useHeaderKeyboard(headRow, {
+  activate: (th, e) => {
+    cycleSort(Number(th.dataset.colIndex), e.ctrlKey || e.metaKey);
+    return true;
+  },
+});
 
 const HEADER_CELL =
   "group/qh relative cursor-pointer border-r border-b border-surface-200 bg-surface-50 px-3 py-1.5 text-left align-bottom text-xs font-medium whitespace-nowrap text-muted-color shadow-[inset_0_-1px_0_var(--p-surface-200)] outline-none select-none hover:text-surface-700 focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] dark:border-surface-800 dark:bg-surface-900 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:hover:text-surface-200";
@@ -105,16 +108,21 @@ const FILLER_CELL = "border-b border-surface-100 dark:border-surface-800/60";
           <col />
         </colgroup>
         <thead class="sticky top-0 z-10">
-          <tr aria-rowindex="1">
+          <tr
+            ref="headRow"
+            aria-rowindex="1"
+            @keydown="headKeys.onKeydown"
+            @focusin="headKeys.onFocusin"
+          >
             <th
               v-for="(c, j) in columns"
               :key="`${c.name}-${j}`"
               scope="col"
-              tabindex="0"
+              :data-col-index="j"
+              data-head-cell
               :aria-sort="sortOf(j)"
               :class="[HEADER_CELL, isRightAligned(c.kind) && 'text-right']"
               @click="cycleSort(j, $event.ctrlKey || $event.metaKey)"
-              @keydown="onHeaderKey($event, j)"
             >
               <span
                 class="flex min-w-0 items-end gap-1"

@@ -58,7 +58,8 @@ var reservedAuditKeys = map[string]bool{
 	"result": true, "error": true, "source": true, "turn": true,
 	"turnid": true, "session": true, "sessionid": true, "ip": true,
 	"time": true, "timestamp": true, "remoteaddr": true, "id": true,
-	"params": true,
+	"params":    true,
+	"confirmed": true,
 }
 
 // IsReservedAuditKey reports whether an audit detail key would stand for one

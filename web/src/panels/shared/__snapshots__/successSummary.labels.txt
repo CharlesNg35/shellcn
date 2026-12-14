@@ -1,0 +1,266 @@
+ssh ssh.snippet.create [New snippet]: Snippet created
+ssh ssh.snippet.run [Run]: Run succeeded
+ssh ssh.snippet.delete [Delete]: Snippet deleted | 2 snippets deleted
+ssh ssh.tunnel.create [New tunnel]: Tunnel "new-1" created
+ssh ssh.tunnel.open [Open]: opens a url
+ssh ssh.tunnel.delete [Delete]: Tunnel "web-1" deleted | 2 tunnels deleted
+s3 s3.bucket.create [Create bucket]: Bucket created
+s3 s3.bucket.versions [Versions]: opens a dialog
+s3 s3.bucket.delete [Delete]: Bucket deleted | 2 buckets deleted
+s3 s3.bucket.versioning.set [Edit versioning]: Versioning edited
+docker docker.container.create [New container]: Container created
+docker docker.container.open [Open port]: opens a url
+docker docker.container.start [Start]: Container started | 2 containers started
+docker docker.container.stop [Stop]: Container stopped | 2 containers stopped
+docker docker.container.restart [Restart]: Container restarted | 2 containers restarted
+docker docker.container.pause [Pause]: "web-1" paused
+docker docker.container.unpause [Unpause]: "web-1" unpaused
+docker docker.container.kill [Kill]: Container killed | 2 containers killed
+docker docker.container.rename [Rename]: "web-1" renamed
+docker docker.container.commit [Commit image]: Image committed
+docker docker.container.redeploy [Redeploy]: "web-1" redeployed
+docker docker.container.remove [Remove]: Container "web-1" force-removed | 2 containers force-removed
+docker docker.image.pull [Pull image]: opens a dock
+docker docker.image.build [Build image]: Image built
+docker docker.image.tag [Tag]: "web-1" tagged
+docker docker.image.push [Push]: "web-1" pushed
+docker docker.image.remove [Remove]: Image "web-1" force-removed | 2 images force-removed
+docker docker.volume.create [Create volume]: Volume created
+docker docker.volume.backup [Backup]: opens a url
+docker docker.volume.remove [Remove]: Volume "web-1" removed | 2 volumes removed
+docker docker.network.create [Create network]: Network created
+docker docker.network.connect [Connect container]: Container connected
+docker docker.network.disconnect [Disconnect container]: Container disconnected
+docker docker.network.remove [Remove]: Network "web-1" removed | 2 networks removed
+docker docker.compose.up [Start project]: Project started
+docker docker.compose.stop [Stop project]: Project stopped
+docker docker.compose.restart [Restart project]: Project restarted
+docker docker.compose.down [Remove project containers]: Containers of web-1 removed | Stop and force remove the containers of 2 projects succeeded
+docker docker.containers.prune [Prune stopped]: Container removed
+docker docker.images.prune [Prune dangling]: Image removed
+docker docker.images.prune.unused [Prune unused]: Image removed
+docker docker.volumes.prune [Prune unused]: Volume deleted
+docker docker.networks.prune [Prune unused]: Network removed
+docker docker.engine.shell [Docker shell]: opens a dock
+swarm swarm.service.open [Open port]: opens a url
+swarm swarm.service.scale [Scale]: "web-1" scaled
+swarm swarm.service.update [Update]: "web-1" updated
+swarm swarm.service.rollback [Rollback]: "web-1" rolled back
+swarm swarm.service.remove [Remove]: Service "web-1" removed | 2 services removed
+swarm swarm.node.drain [Drain]: Node "web-1" drained | 2 nodes drained
+swarm swarm.node.pause [Pause]: Node "web-1" paused | 2 nodes paused
+swarm swarm.node.activate [Activate]: Node "web-1" activated | 2 nodes activated
+swarm swarm.service.restart [Restart]: Service "web-1" restarted | 2 services restarted
+swarm swarm.node.update [Update]: "web-1" updated
+swarm swarm.stack.deploy [Deploy stack]: Stack deployed
+swarm swarm.stack.remove [Remove stack services]: Services of web-1 removed | Remove every service in 2 stacks succeeded
+swarm swarm.secret.create [Create secret]: Secret created
+swarm swarm.secret.remove [Remove]: Secret "web-1" removed | 2 secrets removed
+swarm swarm.config.create [Create config]: Config created
+swarm swarm.config.remove [Remove]: Config "web-1" removed | 2 configs removed
+podman podman.container.create [New container]: Container created
+podman podman.container.open [Open port]: opens a url
+podman podman.container.start [Start]: Container started | 2 containers started
+podman podman.container.stop [Stop]: Container stopped | 2 containers stopped
+podman podman.container.restart [Restart]: Container restarted | 2 containers restarted
+podman podman.container.pause [Pause]: "web-1" paused
+podman podman.container.unpause [Unpause]: "web-1" unpaused
+podman podman.container.kill [Kill]: Container killed | 2 containers killed
+podman podman.container.rename [Rename]: "web-1" renamed
+podman podman.container.commit [Commit image]: Image committed
+podman podman.container.redeploy [Redeploy]: "web-1" redeployed
+podman podman.container.remove [Remove]: Container "web-1" force-removed | 2 containers force-removed
+podman podman.image.pull [Pull image]: opens a dock
+podman podman.image.build [Build image]: Image built
+podman podman.image.tag [Tag]: "web-1" tagged
+podman podman.image.push [Push]: "web-1" pushed
+podman podman.image.remove [Remove]: Image "web-1" force-removed | 2 images force-removed
+podman podman.volume.create [Create volume]: Volume created
+podman podman.volume.backup [Backup]: opens a url
+podman podman.volume.remove [Remove]: Volume "web-1" removed | 2 volumes removed
+podman podman.network.create [Create network]: Network created
+podman podman.network.connect [Connect container]: Container connected
+podman podman.network.disconnect [Disconnect container]: Container disconnected
+podman podman.network.remove [Remove]: Network "web-1" removed | 2 networks removed
+podman podman.compose.up [Start project]: Project started
+podman podman.compose.stop [Stop project]: Project stopped
+podman podman.compose.restart [Restart project]: Project restarted
+podman podman.compose.down [Remove project containers]: Containers of web-1 removed | Stop and force remove the containers of 2 projects succeeded
+podman podman.containers.prune [Prune stopped]: Container removed
+podman podman.images.prune [Prune dangling]: Image removed
+podman podman.images.prune.unused [Prune unused]: Image removed
+podman podman.volumes.prune [Prune unused]: Volume deleted
+podman podman.networks.prune [Prune unused]: Network removed
+podman podman.pod.start [Start]: "web-1" started
+podman podman.pod.stop [Stop]: "web-1" stopped
+podman podman.pod.restart [Restart]: "web-1" restarted
+podman podman.pod.remove [Remove]: Pod "web-1" removed | 2 pods removed
+proxmox act.qemu.start [Start]: "web-1" started
+proxmox act.qemu.shutdown [Shutdown]: "web-1" shut down
+proxmox act.qemu.reboot [Reboot]: "web-1" rebooted
+proxmox act.qemu.stop [Stop]: "web-1" stopped
+proxmox act.qemu.migrate [Migrate]: "web-1" migrated
+proxmox act.qemu.snapshot.create [Snapshot]: "web-1" snapshotted
+proxmox act.qemu.backup [Backup now]: Backup of web-1 started
+proxmox act.qemu.clone [Clone]: "web-1" cloned
+proxmox act.qemu.destroy [Destroy]: "web-1" destroyed
+proxmox act.qemu.suspend [Suspend]: "web-1" suspended
+proxmox act.qemu.resume [Resume]: "web-1" resumed
+proxmox act.qemu.resize [Resize disk]: Disk resized
+proxmox act.qemu.snapshot.rollback [Roll back]: Rolled back to snapshot web-1
+proxmox act.qemu.snapshot.delete [Delete]: Snapshot deleted | 2 snapshots deleted
+proxmox act.qemu.backup.restore [Restore]: "web-1" restored
+proxmox act.lxc.start [Start]: "web-1" started
+proxmox act.lxc.shutdown [Shutdown]: "web-1" shut down
+proxmox act.lxc.reboot [Reboot]: "web-1" rebooted
+proxmox act.lxc.stop [Stop]: "web-1" stopped
+proxmox act.lxc.migrate [Migrate]: "web-1" migrated
+proxmox act.lxc.snapshot.create [Snapshot]: "web-1" snapshotted
+proxmox act.lxc.backup [Backup now]: Backup of web-1 started
+proxmox act.lxc.clone [Clone]: "web-1" cloned
+proxmox act.lxc.destroy [Destroy]: "web-1" destroyed
+proxmox act.lxc.snapshot.rollback [Roll back]: Rolled back to snapshot web-1
+proxmox act.lxc.snapshot.delete [Delete]: Snapshot deleted | 2 snapshots deleted
+proxmox act.lxc.backup.restore [Restore]: "web-1" restored
+proxmox act.node.power [Power]: Power command sent to web-1
+proxmox act.task.stop [Stop]: Task stopped | 2 tasks stopped
+proxmox act.backup.delete [Delete backup]: Backup archive "u1" deleted | 2 backup archives deleted
+kubernetes kubernetes.resource.delete [Delete]: Resource deleted | 2 resources deleted
+kubernetes kubernetes.customresource.delete [Delete]: Custom resource deleted | 2 custom resources deleted
+kubernetes kubernetes.resource.scale [Scale replicas]: Replicas scaled
+kubernetes kubernetes.resource.restart [Restart rollout]: Rollout restarted
+kubernetes kubernetes.node.cordon [Cordon]: "web-1" cordoned
+kubernetes kubernetes.node.uncordon [Uncordon]: "web-1" uncordoned
+kubernetes kubernetes.node.drain [Drain]: "web-1" drained
+kubernetes kubernetes.rollout.undo [Undo rollout]: Rollout undone
+kubernetes kubernetes.rollout.pause [Pause rollout]: Rollout paused
+kubernetes kubernetes.rollout.resume [Resume rollout]: Rollout resumed
+kubernetes kubernetes.rollout.rollback [Roll back]: "web-1" rolled back
+kubernetes kubernetes.helm.rollback [Roll back]: "web-1" rolled back
+kubernetes kubernetes.helm.values.reveal [Reveal values]: opens a dialog
+kubernetes kubernetes.cronjob.suspend [Suspend]: CronJob suspended | 2 CronJobs suspended
+kubernetes kubernetes.cronjob.resume [Resume]: CronJob resumed | 2 CronJobs resumed
+kubernetes kubernetes.cronjob.trigger [Trigger now]: Job started from web-1
+kubernetes kubernetes.service.open [Open]: opens a url
+kubernetes kubernetes.pod.open [Open]: opens a url
+kubernetes kubernetes.pod.debug [Debug]: Debug succeeded
+kubernetes kubernetes.cluster.shell [Cluster Shell]: opens a dock
+kubernetes kubernetes.cluster.apply [Apply YAML]: opens a dialog
+kubernetes kubernetes.configmap.edit [Edit value]: opens a dialog
+kubernetes kubernetes.configmap.key.add [Add key]: Key added
+kubernetes kubernetes.configmap.key.remove [Remove key]: Key removed | 2 keys removed
+kubernetes kubernetes.secret.edit [Reveal value]: opens a dialog
+kubernetes kubernetes.secret.key.add [Add key]: Key added
+kubernetes kubernetes.secret.key.remove [Remove key]: Key removed | 2 keys removed
+kubernetes kubernetes.create.pod [Create Pod]: opens a dialog
+kubernetes kubernetes.create.deployment [Create Deployment]: opens a dialog
+kubernetes kubernetes.create.statefulset [Create StatefulSet]: opens a dialog
+kubernetes kubernetes.create.daemonset [Create DaemonSet]: opens a dialog
+kubernetes kubernetes.create.replicaset [Create ReplicaSet]: opens a dialog
+kubernetes kubernetes.create.job [Create Job]: opens a dialog
+kubernetes kubernetes.create.cronjob [Create CronJob]: opens a dialog
+kubernetes kubernetes.create.replicationcontroller [Create Replication Controller]: opens a dialog
+kubernetes kubernetes.create.service [Create Service]: opens a dialog
+kubernetes kubernetes.create.endpoints [Create Endpoints]: opens a dialog
+kubernetes kubernetes.create.endpointslice [Create Endpoint Slice]: opens a dialog
+kubernetes kubernetes.create.ingressclass [Create Ingress Class]: opens a dialog
+kubernetes kubernetes.create.ingress [Create Ingress]: opens a dialog
+kubernetes kubernetes.create.networkpolicy [Create Network Policy]: opens a dialog
+kubernetes kubernetes.create.persistentvolumeclaim [Create Persistent Volume Claim]: opens a dialog
+kubernetes kubernetes.create.persistentvolume [Create Persistent Volume]: opens a dialog
+kubernetes kubernetes.create.storageclass [Create Storage Class]: opens a dialog
+kubernetes kubernetes.create.configmap [Create Config Map]: opens a dialog
+kubernetes kubernetes.create.secret [Create Secret]: opens a dialog
+kubernetes kubernetes.create.resourcequota [Create Resource Quota]: opens a dialog
+kubernetes kubernetes.create.limitrange [Create Limit Range]: opens a dialog
+kubernetes kubernetes.create.horizontalpodautoscaler [Create Horizontal Pod Autoscaler]: opens a dialog
+kubernetes kubernetes.create.poddisruptionbudget [Create Pod Disruption Budget]: opens a dialog
+kubernetes kubernetes.create.priorityclass [Create Priority Class]: opens a dialog
+kubernetes kubernetes.create.runtimeclass [Create Runtime Class]: opens a dialog
+kubernetes kubernetes.create.lease [Create Lease]: opens a dialog
+kubernetes kubernetes.create.mutatingwebhookconfiguration [Create Mutating Webhook Config]: opens a dialog
+kubernetes kubernetes.create.validatingwebhookconfiguration [Create Validating Webhook Config]: opens a dialog
+kubernetes kubernetes.create.validatingadmissionpolicy [Create Validating Admission Policy]: opens a dialog
+kubernetes kubernetes.create.validatingadmissionpolicybinding [Create Validating Admission Policy Binding]: opens a dialog
+kubernetes kubernetes.create.serviceaccount [Create Service Account]: opens a dialog
+kubernetes kubernetes.create.role [Create Role]: opens a dialog
+kubernetes kubernetes.create.rolebinding [Create Role Binding]: opens a dialog
+kubernetes kubernetes.create.clusterrole [Create Cluster Role]: opens a dialog
+kubernetes kubernetes.create.clusterrolebinding [Create Cluster Role Binding]: opens a dialog
+kubernetes kubernetes.create.namespace [Create Namespace]: opens a dialog
+kubernetes kubernetes.create.node [Create Node]: opens a dialog
+kubernetes kubernetes.create.event [Create Event]: opens a dialog
+kubernetes kubernetes.create.customresourcedefinition [Create Definition]: opens a dialog
+kubernetes kubernetes.create.customresource [Create]: opens a dialog
+server_monitor server_monitor.process.terminate [Terminate]: Process terminated | 2 processes terminated
+server_monitor server_monitor.process.kill [Kill]: Process killed | 2 processes killed
+server_monitor server_monitor.process.send_signal [Send signal]: Send signal succeeded
+server_monitor server_monitor.process.renice [Change priority]: Priority changed
+server_monitor server_monitor.process.raise_priority [Raise above normal]: Raise above normal succeeded
+server_monitor server_monitor.service.start [Start]: Service started | 2 services started
+server_monitor server_monitor.service.stop [Stop]: Service stopped | 2 services stopped
+server_monitor server_monitor.service.restart [Restart]: Service restarted | 2 services restarted
+server_monitor server_monitor.service.reload [Reload]: Reload succeeded
+server_monitor server_monitor.service.enable [Enable at boot]: Enable at boot succeeded
+server_monitor server_monitor.service.disable [Disable at boot]: Disable at boot succeeded
+server_monitor server_monitor.service.logs [Logs]: opens a dock
+postgresql postgresql.database.create [Create database]: Database created
+postgresql postgresql.database.drop [Drop database]: Database dropped | 2 databases dropped
+postgresql postgresql.schema.create [Create schema]: Schema created
+postgresql postgresql.schema.drop [Drop schema]: Schema dropped | 2 schemas dropped
+postgresql postgresql.table.create [Create table]: Table created
+postgresql postgresql.table.create.in_database [Create table]: Table created
+postgresql postgresql.column.add [Add column]: Column added
+postgresql postgresql.column.drop [Drop column]: Column dropped | 2 columns dropped
+postgresql postgresql.column.rename [Rename column]: Column renamed
+postgresql postgresql.column.alter [Change type]: Type changed
+postgresql postgresql.constraint.add [Add constraint]: Constraint added
+postgresql postgresql.constraint.drop [Drop constraint]: Constraint dropped | 2 constraints dropped
+postgresql postgresql.table.rename [Rename table]: Table renamed
+postgresql postgresql.index.create [Create index]: Index created
+postgresql postgresql.index.drop [Drop index]: Index dropped | 2 indexes dropped
+postgresql postgresql.table.row.delete [Delete row]: Row deleted | 2 rows deleted
+postgresql postgresql.table.truncate [Truncate]: Table truncated | 2 tables truncated
+postgresql postgresql.table.drop [Drop table]: Table dropped | 2 tables dropped
+postgresql postgresql.view.drop [Drop view]: View dropped | 2 views dropped
+postgresql postgresql.session.cancel [Cancel query]: Query canceled | Cancel the running query of 2 sessions succeeded
+postgresql postgresql.session.terminate [Terminate session]: Session terminated | 2 sessions terminated
+mysql mysql.database.create [Create database]: Database created
+mysql mysql.table.create [Create table]: Table created
+mysql mysql.column.add [Add column]: Column added
+mysql mysql.column.drop [Drop column]: Column dropped | 2 columns dropped
+mysql mysql.index.create [Create index]: Index created
+mysql mysql.index.drop [Drop index]: Index dropped | 2 indexes dropped
+mysql mysql.table.row.delete [Delete row]: Row deleted | 2 rows deleted
+mysql mysql.table.truncate [Truncate]: Table truncated | 2 tables truncated
+mysql mysql.table.drop [Drop table]: Table dropped | 2 tables dropped
+mysql mysql.table.rename [Rename table]: Table renamed
+mysql mysql.view.drop [Drop view]: View dropped | 2 views dropped
+mysql mysql.database.drop [Drop database]: Database dropped | 2 databases dropped
+mysql mysql.constraint.add [Add constraint]: Constraint added
+mysql mysql.constraint.drop [Drop constraint]: Constraint dropped | 2 constraints dropped
+mysql mysql.column.alter [Alter column]: Column altered
+mysql mysql.user.create [Create user]: User created
+mysql mysql.user.grant [Grant privileges]: Privileges granted
+mysql mysql.user.drop [Drop user]: User dropped | 2 users dropped
+mysql mysql.thread.kill_query [Kill query]: Statement killed | Kill the running statement of 2 connections succeeded
+mysql mysql.thread.kill_connection [Kill connection]: Connection killed | 2 connections killed
+redis redis.client.kill [Kill connection]: Client connection closed | 2 client connections closed
+mongodb mongodb.database.create [Create database]: Database created
+mongodb mongodb.database.drop [Drop database]: Database "web-1" dropped
+mongodb mongodb.collection.create [Create collection]: Collection created
+mongodb mongodb.index.create [Create index]: Index created
+mongodb mongodb.index.drop [Drop index]: Index dropped | 2 indexes dropped
+mongodb mongodb.collection.drop [Drop collection]: Collection dropped | 2 collections dropped
+mongodb mongodb.document.create [Create document]: opens a dialog
+mongodb mongodb.document.delete [Delete document]: Document deleted | 2 documents deleted
+ldap ldap.entry.add [Add child entry]: Child entry added
+ldap ldap.entry.rename [Rename or move]: Entry renamed or moved
+ldap ldap.entry.objectclass.add [Add object class]: Object class added
+ldap ldap.entry.member.add [Add member]: Member added
+ldap ldap.entry.member.remove [Remove member]: Member "web-1" removed | 2 members removed
+ldap ldap.entry.password [Set password]: Password set
+ldap ldap.ldif.export [Export LDIF]: opens a url
+ldap ldap.ldif.import [Import LDIF]: Import LDIF succeeded
+ldap ldap.entry.delete [Delete entry]: Entry deleted | 2 entries deleted
+ldap ldap.entry.delete_subtree [Delete subtree]: Subtree deleted

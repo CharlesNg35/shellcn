@@ -16,7 +16,7 @@ func searchReq(term string) plugin.PageRequest {
 }
 
 func TestRowsWhereSearchSkipsRedactedColumns(t *testing.T) {
-	where, args, next, err := rowsWhere(searchReq("50%_off"), gridCols, sqldb.DefaultRedactColumnPatterns())
+	where, args, next, err := rowsWhere(searchReq("50%_off"), gridCols, plugin.DefaultColumnMask())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestRowsWhereSearchSkipsRedactedColumns(t *testing.T) {
 }
 
 func TestRowsWhereSearchOnAllRedactedTableMatchesNothing(t *testing.T) {
-	where, args, _, err := rowsWhere(searchReq("zq"), []string{"password", "api_token"}, sqldb.DefaultRedactColumnPatterns())
+	where, args, _, err := rowsWhere(searchReq("zq"), []string{"password", "api_token"}, plugin.DefaultColumnMask())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRowsWhereRefusesAliasRedactedAndUnknownFields(t *testing.T) {
 		{Where: []plugin.ColumnFilter{{Field: "api_token", Op: plugin.FilterStarts, Value: "zq"}}},
 		{Sort: []plugin.SortKey{{Field: "api_token"}}},
 	} {
-		if _, _, _, err := rowsWhere(req, gridCols, sqldb.DefaultRedactColumnPatterns()); !errors.Is(err, plugin.ErrInvalidInput) {
+		if _, _, _, err := rowsWhere(req, gridCols, plugin.DefaultColumnMask()); !errors.Is(err, plugin.ErrInvalidInput) {
 			t.Fatalf("%+v: err = %v", req, err)
 		}
 	}

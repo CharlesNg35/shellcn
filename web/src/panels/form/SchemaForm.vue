@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useId, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  reactive,
+  ref,
+  useId,
+  watch,
+} from "vue";
 import Button from "primevue/button";
 import type {
   CredentialRefState,
   Field,
+  Group,
   Row,
   ResourceIdentity,
   Schema,
@@ -81,12 +90,58 @@ const conditionValues = computed(() => ({
   ...values,
   ...(props.context ?? {}),
 }));
-const visibleGroups = computed(() =>
+// A group is identified by its place and its declared fields, so two groups
+// of the same name keep their own state.
+type ShownGroup = Group & { id: string };
+const visibleGroups = computed<ShownGroup[]>(() =>
   groups.value
-    .map((group) => ({ ...group, fields: visibleFields(group.fields ?? []) }))
+    .map((group, index) => ({
+      ...group,
+      id: `${index}:${group.name}:${(group.fields ?? []).map((f) => f.key).join(",")}`,
+      fields: visibleFields(group.fields ?? []),
+    }))
     .filter((group) => group.fields.length > 0),
 );
 const errorCount = computed(() => Object.keys(errors.value).length);
+// Groups the user opened; a collapsed group with an invalid field opens too,
+// so the error is never hidden.
+const openedGroups = ref<Record<string, boolean>>({});
+// Loaded only for a form that folds a group, keeping it off first paint.
+const Fieldset = defineAsyncComponent(() => import("primevue/fieldset"));
+watch(
+  () => props.schema,
+  () => (openedGroups.value = {}),
+);
+function groupAttrs(group: ShownGroup): Record<string, unknown> {
+  if (!group.collapsed) return { class: "flex min-w-0 flex-col gap-4" };
+  return {
+    legend: group.name,
+    toggleable: true,
+    collapsed: groupCollapsed(group),
+    "onUpdate:collapsed": (value: boolean) => setGroupCollapsed(group, value),
+  };
+}
+function groupCollapsed(group: ShownGroup): boolean {
+  return !!group.collapsed && !openedGroups.value[group.id];
+}
+function setGroupCollapsed(group: ShownGroup, collapsed: boolean): void {
+  openedGroups.value = { ...openedGroups.value, [group.id]: !collapsed };
+}
+function holdsPath(group: Group, path: string): boolean {
+  return group.fields.some(
+    (f) =>
+      path === f.key ||
+      path.startsWith(`${f.key}.`) ||
+      path.startsWith(`${f.key}[`),
+  );
+}
+watch(errors, (next) => {
+  const paths = Object.keys(next);
+  for (const group of visibleGroups.value) {
+    if (groupCollapsed(group) && paths.some((p) => holdsPath(group, p)))
+      setGroupCollapsed(group, false);
+  }
+});
 const probeContext = computed<ProbeContext | undefined>(() => {
   if (!props.protocol) return undefined;
   const plain: Record<string, unknown> = {};
@@ -124,7 +179,28 @@ function seed(): void {
   }
   Object.assign(values, next);
   snapshot.value = JSON.stringify(values);
+  openCustomizedGroups();
   emit("update:modelValue", { ...values });
+}
+
+// A folded group whose saved values differ from its defaults opens, so an
+// edit never hides settings that were changed.
+function openCustomizedGroups(): void {
+  const opened = { ...openedGroups.value };
+  for (const group of visibleGroups.value) {
+    if (group.collapsed && group.fields.some(customized))
+      opened[group.id] = true;
+  }
+  openedGroups.value = opened;
+}
+
+function customized(field: Field): boolean {
+  const incoming = props.modelValue?.[field.key];
+  if (incoming === undefined || field.secret) return false;
+  if (!isVisible(field.visibleWhen, conditionValues.value)) return false;
+  const fallback = fieldDefault(field);
+  if (isEmpty(incoming) && isEmpty(fallback)) return false;
+  return JSON.stringify(incoming) !== JSON.stringify(fallback);
 }
 
 function modelMatchesValues(model?: Record<string, unknown>): boolean {
@@ -298,13 +374,22 @@ defineExpose({
           : `Fix the ${errorCount} highlighted fields to continue.`
       }}
     </p>
-    <fieldset
+    <component
+      :is="group.collapsed ? Fieldset : 'fieldset'"
       v-for="group in visibleGroups"
-      :key="group.name"
-      class="flex min-w-0 flex-col gap-4"
+      :key="group.id"
+      v-bind="groupAttrs(group)"
     >
+      <!-- A lone group's name repeats the dialog title; it stays for screen
+        readers. Counting every group, not only the visible ones, keeps a heading
+        from appearing above the fields when a condition reveals another group. -->
       <legend
-        class="mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
+        v-if="!group.collapsed"
+        :class="
+          groups.length === 1
+            ? 'sr-only'
+            : 'mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400'
+        "
       >
         {{ group.name }}
       </legend>
@@ -322,7 +407,7 @@ defineExpose({
         :probe="field.probe ? probeContext : undefined"
         @update:model-value="set(field, $event)"
       />
-    </fieldset>
+    </component>
 
     <div v-if="submitLabel" class="flex justify-end">
       <Button

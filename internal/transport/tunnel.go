@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 )
@@ -215,12 +216,12 @@ func TunnelConn(ctx context.Context, c *websocket.Conn, limit int64) net.Conn {
 func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID string, reg *Registry, forward bool, limit int64, onRegistered func() error) (bool, error) {
 	tunnelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
+	plugin.Go("tunnel keepalive", func() {
 		if err := KeepAliveWebSocket(tunnelCtx, c); err != nil {
 			cancel()
 			_ = c.CloseNow()
 		}
-	}()
+	})
 
 	nc := &readErrConn{Conn: TunnelConn(tunnelCtx, c, limit)}
 

@@ -26,6 +26,7 @@ func allModels() []any {
 		&models.Recording{}, &models.ProtocolSetting{}, &models.AIProviderConfig{},
 		&models.AIConversation{}, &models.AIMessage{}, &models.LiveStateLease{},
 		&models.QueryHistoryEntry{}, &models.SavedQuery{}, &models.CatalogVersion{},
+		&models.RevokedSession{},
 	}
 }
 
@@ -71,6 +72,10 @@ func Open(cfg Config) (*Store, error) {
 		if err := configureSQLitePool(db, sqlitePath(cfg)); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := registerKeyLengthCheck(db); err != nil {
+		return nil, fmt.Errorf("register key length check: %w", err)
 	}
 
 	migrate := db
@@ -143,6 +148,7 @@ func newGormStore(db *gorm.DB) *Store {
 		AIConversations:      &gormAIConversationStore{db: db},
 		AIMessages:           &gormAIMessageStore{db: db},
 		LiveStateLeases:      &gormLiveStateLeaseStore{db: db},
+		RevokedSessions:      &gormRevokedSessionStore{db: db},
 		QueryHistory:         &gormQueryHistoryStore{db: db},
 		SavedQueries:         &gormSavedQueryStore{db: db},
 		CatalogVersions:      &gormCatalogVersionStore{db: db},

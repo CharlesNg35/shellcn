@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
+import { computed, ref, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
-import SelectButton from "primevue/selectbutton";
 import { useLocalStorage } from "@vueuse/core";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
@@ -106,10 +106,20 @@ const exportItems = computed(() => [
       current.value?.result && emit("export", current.value.result, "json"),
   },
 ]);
+
+const root = useTemplateRef<HTMLElement>("root");
+defineExpose({ focus: () => root.value?.focus() });
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+  <div
+    ref="root"
+    role="region"
+    :aria-label="label"
+    tabindex="-1"
+    data-focus-inset
+    class="flex min-h-0 flex-1 flex-col overflow-hidden"
+  >
     <Tabs
       v-if="entries.length > 1"
       :value="current?.key ?? ''"
@@ -160,27 +170,15 @@ const exportItems = computed(() => [
           · {{ elapsedLabel(current.result.elapsedMs) }}</span
         >
       </span>
-      <SelectButton
+      <IconSelectButton
         v-if="current.result.rows.length"
         v-model="view"
         :options="viewOptions"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         size="small"
         class="ml-auto"
         aria-label="Result view"
         data-test="query-result-view"
-      >
-        <template #option="{ option }">
-          <AppIcon
-            :icon="{ type: 'lucide', value: option.icon }"
-            :size="14"
-            :title="option.label"
-          />
-          <span class="sr-only">{{ option.label }}</span>
-        </template>
-      </SelectButton>
+      />
       <Button
         v-if="current.result.rows.length"
         type="button"

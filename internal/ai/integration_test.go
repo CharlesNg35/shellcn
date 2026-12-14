@@ -102,7 +102,7 @@ type recordingInvoker struct {
 	asUser string
 }
 
-func (r *recordingInvoker) InvokeRoute(_ context.Context, user models.User, _, routeID string, _ map[string]string, _ []byte) (any, error) {
+func (r *recordingInvoker) InvokeRoute(_ context.Context, user models.User, _, routeID string, _ map[string]string, _ []byte, _ string) (any, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, routeID)

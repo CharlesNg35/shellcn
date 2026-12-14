@@ -16,8 +16,10 @@ export interface PersistedConnectionView {
 export interface PersistedDock {
   items: DockItem[];
   activeId?: string;
+  sideActiveId?: string;
   collapsed: boolean;
   height: number;
+  sideSize?: number;
 }
 
 export interface WorkspaceSnapshot {
@@ -153,6 +155,8 @@ export function snapshotWorkspace(source: SnapshotSource): WorkspaceSnapshot {
       activeId: savedActiveId(d.items, d.activeId),
       collapsed: d.collapsed,
       height: d.height,
+      sideActiveId: savedActiveId(d.items, d.sideActiveId),
+      sideSize: d.sideSize,
     };
   }
   const tableColumns: WorkspaceSnapshot["tableColumns"] = {};

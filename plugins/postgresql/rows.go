@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -38,19 +37,6 @@ func queryRows(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, s
 		return nil, pgErr(err)
 	}
 	return out, nil
-}
-
-func redactRows(rows []plugin.TableRow, patterns []string) {
-	for _, r := range rows {
-		for key, value := range r {
-			if key == plugin.RowKey {
-				continue
-			}
-			if value != nil && sqldb.RedactColumn(key, patterns) {
-				r[key] = sqldb.RedactedValue
-			}
-		}
-	}
 }
 
 func fieldNames(fields []pgconn.FieldDescription) []string {

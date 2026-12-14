@@ -34,13 +34,13 @@ func baseRoutes() []plugin.Route {
 		{ID: "kubernetes.resource.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.watch", Stream: WatchResource},
 		{ID: "kubernetes.resource.object.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/object/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.object.watch", Stream: WatchObject},
 
-		{ID: "kubernetes.resource.delete", Method: plugin.MethodDelete, Path: "/resources/{kind}/delete", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "kubernetes.resource.delete", Handle: DeleteResource},
+		{ID: "kubernetes.resource.delete", Method: plugin.MethodDelete, Path: "/resources/{kind}/delete", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("name"), AuditEvent: "kubernetes.resource.delete", Handle: DeleteResource},
 		{ID: "kubernetes.resource.scale", Method: plugin.MethodPost, Path: "/resources/{kind}/scale", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.resource.scale", Input: scaleSchema(), Handle: ScaleResource},
 		{ID: "kubernetes.resource.restart", Method: plugin.MethodPost, Path: "/resources/{kind}/restart", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.resource.restart", Handle: RestartResource},
 
 		{ID: "kubernetes.node.cordon", Method: plugin.MethodPost, Path: "/nodes/cordon", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.node.cordon", Handle: CordonNode},
 		{ID: "kubernetes.node.uncordon", Method: plugin.MethodPost, Path: "/nodes/uncordon", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.node.uncordon", Handle: UncordonNode},
-		{ID: "kubernetes.node.drain", Method: plugin.MethodPost, Path: "/nodes/drain", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "kubernetes.node.drain", Input: drainSchema(), Handle: DrainNode},
+		{ID: "kubernetes.node.drain", Method: plugin.MethodPost, Path: "/nodes/drain", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("name"), AuditEvent: "kubernetes.node.drain", Input: drainSchema(), Handle: DrainNode},
 
 		{ID: "kubernetes.rollout.undo", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-undo", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.undo", Handle: RolloutRollback},
 		{ID: "kubernetes.rollout.history", Method: plugin.MethodGet, Path: "/resources/{kind}/rollout-history", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.rollout.history", Handle: RolloutHistory},
@@ -89,6 +89,10 @@ func baseRoutes() []plugin.Route {
 		{ID: "kubernetes.contexts.list", Method: plugin.MethodGet, Path: "/contexts", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.contexts.list", Handle: ListContexts},
 		{ID: "kubernetes.helm.releases", Method: plugin.MethodGet, Path: "/helm/releases", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.releases", Handle: HelmReleases},
 		{ID: "kubernetes.helm.release", Method: plugin.MethodGet, Path: "/helm/release", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.release", Handle: HelmRelease},
+		{ID: "kubernetes.helm.history", Method: plugin.MethodGet, Path: "/helm/history", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.history", Handle: HelmHistory},
+		{ID: "kubernetes.helm.values", Method: plugin.MethodGet, Path: "/helm/values", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.values", Handle: HelmValues},
+		{ID: "kubernetes.helm.values.reveal", Method: plugin.MethodGet, Path: "/helm/values/reveal", Permission: permRevealSecrets, Risk: plugin.RiskPrivileged, RevealsSecret: true, AuditEvent: "kubernetes.helm.values.reveal", Handle: HelmValuesReveal},
+		{ID: "kubernetes.helm.rollback", Method: plugin.MethodPost, Path: "/helm/rollback", Permission: permWrite, Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("name"), AuditEvent: "kubernetes.helm.rollback", Handle: HelmRollback},
 
 		{ID: "kubernetes.service.open", Method: plugin.MethodGet, Path: "/services/open", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.service.open", Input: openPortSchema("kubernetes.service.open.ports"), Handle: ServiceProxyURL},
 		{ID: "kubernetes.service.open.ports", Method: plugin.MethodGet, Path: "/services/open/ports", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.service.open.ports", Handle: ServiceOpenPorts},

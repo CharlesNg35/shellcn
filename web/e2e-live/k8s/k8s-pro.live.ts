@@ -188,13 +188,13 @@ test.describe("kubernetes pro", () => {
 
     await row(page, "nginx:1.27-alpine").click();
     await main(page)
-      .getByRole("button", { name: "Roll back to this revision" })
+      .getByRole("button", { name: "Roll back", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(`${deploy} to revision 1`);
+    await expect(dialog).toContainText(`Roll back ${deploy} to revision 1`);
     await snapCurrent(page, "rollback-confirm");
     await dialog
-      .getByRole("button", { name: "Roll back to this revision" })
+      .getByRole("button", { name: "Roll back", exact: true })
       .click();
     await expect
       .poll(
@@ -368,6 +368,7 @@ test.describe("kubernetes pro", () => {
       .click();
     const dialog = page.getByRole("dialog");
     const go = dialog.getByRole("button", { name: "Delete" });
+    await expect(dialog.locator("label strong")).toHaveText(config);
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").fill(config);
     await snapCurrent(page, "typed-delete");

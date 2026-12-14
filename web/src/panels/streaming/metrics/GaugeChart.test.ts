@@ -16,6 +16,16 @@ function mountGauge(props: {
 }
 
 describe("GaugeChart", () => {
+  it("draws its arcs as strokes in theme tokens, never as filled shapes", () => {
+    const w = mountGauge({ label: "CPU", value: 40 });
+    const [range, value] = w.findAll("svg path");
+    for (const arc of [range, value]) {
+      expect(arc.classes()).toContain("fill-none");
+    }
+    expect(range.attributes("stroke")).toBe("var(--p-knob-range-background)");
+    expect(value.attributes("stroke")).toMatch(/^#|^rgb|^var\(/);
+  });
+
   it("shows a rounded percentage of max", () => {
     const w = mountGauge({ label: "CPU", value: 42.6, max: 100, unit: "%" });
     expect(w.text()).toContain("43");

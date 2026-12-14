@@ -158,7 +158,7 @@ func newManager(opts Options, now func() time.Time) *Manager {
 		stop:     make(chan struct{}),
 	}
 	m.wg.Add(1)
-	go m.janitor()
+	plugin.Go("session janitor", m.janitor)
 	return m
 }
 
@@ -196,7 +196,12 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 		return nil, ErrSessionClosed
 	}
 	if e.sess == nil {
-		sess, err := connect(ctx)
+		// Both plugin calls run under e.mu: a panic must not leave it held.
+		var sess plugin.Session
+		err := plugin.Contain("session connect", func() (err error) {
+			sess, err = connect(ctx)
+			return err
+		})
 		now := m.now()
 		if err != nil {
 			e.lastUsed = now
@@ -213,8 +218,8 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 			}
 			return nil, err
 		}
-		if err := sess.HealthCheck(ctx); err != nil {
-			_ = sess.Close()
+		if err := plugin.Contain("session health check", func() error { return sess.HealthCheck(ctx) }); err != nil {
+			_ = plugin.Contain("session close", sess.Close)
 			e.lastUsed = now
 			e.lastHealthCheck = now
 			e.setFailureLocked(err)
@@ -423,7 +428,7 @@ func (e *entry) shutdown() {
 	e.attachments = nil
 	e.mu.Unlock()
 	if sess != nil {
-		_ = sess.Close()
+		_ = plugin.Safely("session close", sess.Close)
 	}
 	if lease != nil {
 		_ = lease.Release(context.Background())
@@ -490,7 +495,7 @@ func (m *Manager) sweepEntry(e *entry) {
 	if sess == nil || !m.opts.healthDue(lastHealthCheck, checkedAt) {
 		return
 	}
-	if err := sess.HealthCheck(ctx); err != nil {
+	if err := plugin.Safely("session health check", func() error { return sess.HealthCheck(ctx) }); err != nil {
 		m.failEntry(e, err, checkedAt)
 		return
 	}
@@ -531,7 +536,7 @@ func (m *Manager) failEntry(e *entry, err error, checkedAt time.Time) {
 
 	m.removeAndRememberFailure(e.key, e, snap)
 	if sess != nil {
-		_ = sess.Close()
+		_ = plugin.Safely("session close", sess.Close)
 	}
 	if lease != nil {
 		_ = lease.Release(context.Background())

@@ -33,6 +33,7 @@ func NewMemory() *Store {
 		AIConversations:      &memAIConversationStore{m: map[string]models.AIConversation{}, messages: messages},
 		AIMessages:           messages,
 		LiveStateLeases:      &memLiveStateLeaseStore{m: map[string]models.LiveStateLease{}},
+		RevokedSessions:      &memRevokedSessionStore{m: map[string]time.Time{}},
 		QueryHistory:         &memQueryHistoryStore{m: map[string]models.QueryHistoryEntry{}},
 		SavedQueries:         &memSavedQueryStore{m: map[string]models.SavedQuery{}},
 		// Seeded from the clock so a restarted process never revalidates an ETag
@@ -316,14 +317,8 @@ func (s *memAIProviderStore) Get(_ context.Context, id string) (models.AIProvide
 func (s *memAIProviderStore) ListByOwner(_ context.Context, ownerID string) ([]models.AIProviderConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var list []models.AIProviderConfig
-	for _, c := range s.m {
-		if c.OwnerID == ownerID {
-			list = append(list, c)
-		}
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
-	return list, nil
+	return filterSorted(s.m, func(c models.AIProviderConfig) bool { return c.OwnerID == ownerID },
+		func(a, b models.AIProviderConfig) bool { return a.CreatedAt.Before(b.CreatedAt) }), nil
 }
 
 func (s *memAIProviderStore) Update(_ context.Context, c *models.AIProviderConfig) error {
@@ -524,14 +519,8 @@ func (s *memConnectionStore) GetMany(_ context.Context, ids []string) ([]models.
 func (s *memConnectionStore) ListByOwner(_ context.Context, ownerID string) ([]models.Connection, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []models.Connection
-	for _, c := range s.m {
-		if c.OwnerID == ownerID {
-			out = append(out, c)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return filterSorted(s.m, func(c models.Connection) bool { return c.OwnerID == ownerID },
+		func(a, b models.Connection) bool { return a.Name < b.Name }), nil
 }
 
 func (s *memConnectionStore) List(_ context.Context) ([]models.Connection, error) {
@@ -745,14 +734,8 @@ func (s *memCredentialStore) Get(_ context.Context, id string) (models.Credentia
 func (s *memCredentialStore) ListByOwner(_ context.Context, ownerID string) ([]models.Credential, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []models.Credential
-	for _, c := range s.m {
-		if c.OwnerID == ownerID {
-			out = append(out, c)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return filterSorted(s.m, func(c models.Credential) bool { return c.OwnerID == ownerID },
+		func(a, b models.Credential) bool { return a.Name < b.Name }), nil
 }
 
 func (s *memCredentialStore) Update(_ context.Context, c *models.Credential) error {
@@ -1255,6 +1238,38 @@ func (s *memPreferenceStore) Get(_ context.Context, userID, key string) (models.
 	return p, nil
 }
 
+func (s *memPreferenceStore) List(_ context.Context, userID, connectionID, prefix string) ([]models.Preference, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var list []models.Preference
+	for _, p := range s.m {
+		if p.UserID == userID && p.ConnectionID == connectionID && strings.HasPrefix(p.Key, prefix) {
+			list = append(list, p)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+	return list, nil
+}
+
+func (s *memPreferenceStore) Put(_ context.Context, p *models.Preference, limit int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m[prefKey(p.UserID, p.Key)]; !ok {
+		n := 0
+		for _, other := range s.m {
+			if other.UserID == p.UserID && other.ConnectionID == p.ConnectionID {
+				n++
+			}
+		}
+		if n >= limit {
+			return ErrLimitReached
+		}
+	}
+	p.UpdatedAt = time.Now()
+	s.m[prefKey(p.UserID, p.Key)] = *p
+	return nil
+}
+
 func (s *memPreferenceStore) Set(_ context.Context, p *models.Preference) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1268,6 +1283,17 @@ func (s *memPreferenceStore) Delete(_ context.Context, userID, key string) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, prefKey(userID, key))
+	return nil
+}
+
+func (s *memPreferenceStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, p := range s.m {
+		if p.ConnectionID == connectionID {
+			delete(s.m, k)
+		}
+	}
 	return nil
 }
 
@@ -1568,4 +1594,17 @@ func recordingMatches(r models.Recording, f RecordingFilter) bool {
 		return false
 	}
 	return true
+}
+
+// filterSorted returns the values of m that keep accepts, ordered by less; nil
+// when none match, like a list built by append.
+func filterSorted[T any](m map[string]T, keep func(T) bool, less func(a, b T) bool) []T {
+	var out []T
+	for _, v := range m {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return less(out[i], out[j]) })
+	return out
 }

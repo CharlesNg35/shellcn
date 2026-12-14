@@ -121,7 +121,7 @@ func (boundary) Routes() []plugin.Route {
 		},
 		{
 			ID: "boundary.purge", Method: plugin.MethodPost, Path: "/purge", Permission: "boundary.write",
-			Risk: plugin.RiskDestructive, AuditEvent: "boundary.purge", Input: purgeInput,
+			Risk: plugin.RiskDestructive, AuditEvent: "boundary.purge", Input: purgeInput, ConfirmTarget: plugin.ConfirmConnection,
 			CriticalWhen: &plugin.Condition{AnyOf: []plugin.Rule{
 				{Field: "all", Op: plugin.OpEq, Value: true},
 			}},

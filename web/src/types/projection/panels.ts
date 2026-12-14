@@ -100,6 +100,9 @@ export interface Column {
   primaryKey?: boolean;
   foreignKey?: string;
   redacted?: boolean;
+  // reveal is a route returning {"value"} for one row's redacted cell.
+  reveal?: string;
+  revealParams?: Record<string, string>;
   minWidth?: string;
   maxWidth?: string;
   priority?: ColumnPriority;
@@ -166,16 +169,29 @@ export interface TableControl {
   options?: { value: string; label?: string }[];
 }
 
+// Rows shown as a hierarchy: the source's rows are the roots; a row's children
+// come from the same source with `parentParam` set to its `idKey` value. The
+// SDK always projects `parentParam` (plugin.DefaultTreeParentParam when the
+// plugin declares none). `whenParam` limits the tree to while that control is on.
+export interface TableTree {
+  idKey: string;
+  hasChildrenKey?: string;
+  parentParam: string;
+  whenParam?: string;
+}
+
 export interface TablePanelConfig {
   columns?: Column[];
   columnsSource?: DataSource;
   watch?: DataSource;
   refreshIntervalMs?: number;
   controls?: TableControl[];
+  tree?: TableTree;
   defaultSort?: SortKey;
   actionIds?: string[];
   rowActionIds?: string[];
   menuActionIds?: string[];
+  inlineActionIds?: string[];
   selectable?: boolean;
   editable?: boolean;
   rowKey?: string[];
@@ -388,6 +404,9 @@ export interface MetricSeries {
   criticalAt?: number;
   // lowerIsWorse makes a value at or below the thresholds the bad one.
   lowerIsWorse?: boolean;
+  // thresholdOf makes warnAt/criticalAt percentages of this sample field; a
+  // sample without it draws no threshold lines.
+  thresholdOf?: string;
 }
 
 export interface MetricsPanelConfig {
@@ -606,8 +625,6 @@ export interface WasmBoot {
 }
 
 export interface WasmCapabilities {
-  keyboard?: boolean;
-  pointer?: boolean;
   audio?: boolean;
   fullscreen?: boolean;
   pointerLock?: boolean;
@@ -733,6 +750,8 @@ export interface Action {
   criticalWhen?: Condition;
   requiresConfirm: boolean;
   confirmText?: string;
+  // confirmNotes: sentences added to the confirm text when the input matches.
+  confirmNotes?: { when: Condition; text: string }[];
   target?: string;
   confirmPhrase?: string;
   input?: Schema;
@@ -748,8 +767,11 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  successText?: string;
   promptInput?: boolean;
   preview?: ActionPreview;
+  // showOnce lists result paths holding a secret shown to the user once.
+  showOnce?: string[];
 }
 
 // ActionPreview lists what a confirmed action will affect, inside its confirm.

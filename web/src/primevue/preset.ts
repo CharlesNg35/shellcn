@@ -325,6 +325,16 @@ const dialogContent = {
   tabindex: "-1",
   "data-shell-dialog-content": "",
 };
+// A dialog whose body is read-only text and may scroll (nothing inside takes
+// focus) must be a named, focusable region so the keyboard can scroll it.
+export function dialogScrollRegion(label: string) {
+  return {
+    ...dialogContent,
+    tabindex: "0",
+    role: "region",
+    "aria-label": label,
+  };
+}
 const dialogFooter =
   "flex shrink-0 items-center justify-end gap-2 border-t border-surface-200 px-5 py-3.5 dark:border-surface-800";
 // A form dialog opens on its first field; any other dialog opens on its
@@ -377,11 +387,15 @@ const peerFocusRing =
   "peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-0 dark:peer-focus-visible:ring-offset-surface-900";
 
 // PrimeVue sets aria-level on every menu item, which ARIA does not allow on
-// menuitem; the pass-through runs after it, so undefined drops it.
+// menuitem, and names it by aria-label, its label alone, though an item can
+// also show its shortcut and the name must hold all the visible text. The
+// pass-through runs after both, so undefined drops them and the item is named
+// by its content.
 const menuItem = {
   class:
     "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
   "aria-level": undefined,
+  "aria-label": undefined,
 };
 
 // PrimeVue marks a partly checked box on its root only (data-p-indeterminate),
@@ -392,7 +406,7 @@ export const checkbox = {
   input: "peer absolute inset-0 cursor-pointer opacity-0",
   box: cn(
     peerFocusRing,
-    "flex h-4 w-4 items-center justify-center rounded border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
+    "flex h-4 w-4 items-center justify-center rounded border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
   ),
   icon: "h-3 w-3 text-white",
 };
@@ -402,7 +416,7 @@ const radioButton = {
   input: "peer absolute inset-0 cursor-pointer opacity-0",
   box: cn(
     peerFocusRing,
-    "flex h-4 w-4 items-center justify-center rounded-full border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
+    "flex h-4 w-4 items-center justify-center rounded-full border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
   ),
   icon: "h-2 w-2 rounded-full bg-white",
 };
@@ -906,7 +920,7 @@ export const primeVuePassthrough = {
   },
 
   drawer: {
-    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30 backdrop-blur-[1px]",
+    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30",
     root: drawerRoot(),
     header:
       "flex shrink-0 items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800",
@@ -975,6 +989,20 @@ export const primeVuePassthrough = {
     transition: overlayTransition,
   },
 
+  fieldset: {
+    root: "flex min-w-0 flex-col",
+    legend:
+      "mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400",
+    toggleButton:
+      "-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 uppercase hover:text-surface-800 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:hover:text-surface-100",
+    toggleIcon: "h-3 w-3",
+    contentContainer: "min-w-0",
+    content: "flex min-w-0 flex-col gap-4 pt-3",
+    // Folding hides the fields at once: a fade-out would leave them
+    // focusable while Tab moves on.
+    transition: { css: false },
+  },
+
   toolbar: {
     root: "flex flex-wrap items-center justify-between gap-3 rounded-md border border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950",
     start: "flex min-w-0 items-center gap-2",
@@ -986,6 +1014,13 @@ export const primeVuePassthrough = {
     root: "my-3 flex items-center border-0 text-xs font-medium text-muted-color before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
     content:
       "mx-3 inline-flex shrink-0 items-center gap-1 bg-surface-0 px-1 dark:bg-surface-950",
+  },
+
+  knob: {
+    root: "inline-flex",
+    range: "fill-none",
+    value: "fill-none",
+    text: "text-[1.3rem] font-semibold",
   },
 
   skeleton: {

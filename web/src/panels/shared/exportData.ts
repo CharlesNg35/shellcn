@@ -18,12 +18,14 @@ const FORMULA_SIGN = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
 // (which may come from anyone) is prefixed with a quote to stay text. Some
 // skip leading whitespace (NBSP included) and read full-width signs, so those
 // count too. Plain numbers such as -5 cannot be formulas and stay numbers.
-// The server's exporter applies the same rule (internal/export/write.go).
+// The server's exporter applies the same rule (internal/export/write.go); both
+// are tested against internal/export/testdata/formula.json.
 export function looksLikeFormula(s: string): boolean {
   // The raw text decides: "\t-5" or "\r+1" is not a plain number once the
   // leading control character is seen.
   if (s === s.trim() && isNumericText(s)) return false;
   if (s.startsWith("\t") || s.startsWith("\r")) return true;
+  // \s covers whitespace and the byte-order mark, the server's ignoredLead.
   return FORMULA_SIGN.test(s.replace(/^\s+/u, ""));
 }
 

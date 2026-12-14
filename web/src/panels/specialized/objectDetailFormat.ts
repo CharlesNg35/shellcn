@@ -249,3 +249,28 @@ export function isWideField(field: ObjectDetailField, value: unknown): boolean {
   // than breaking inside the identifier.
   return value.length > WIDE_TEXT || WIDE_TOKEN.test(value);
 }
+
+// Fields that take the whole row of the two-column grid: wide values, and a
+// narrow value with no narrow partner beside it, so every row and its
+// divider spans the card.
+export function fullRowKeys(
+  fields: ObjectDetailField[],
+  valueOf: (field: ObjectDetailField) => unknown,
+): Set<string> {
+  const wide = fields.map((f) => isWideField(f, valueOf(f)));
+  const full = new Set<string>();
+  let paired = false;
+  fields.forEach((field, i) => {
+    if (wide[i]) {
+      full.add(field.key);
+      paired = false;
+    } else if (paired) {
+      paired = false;
+    } else if (i + 1 < fields.length && !wide[i + 1]) {
+      paired = true;
+    } else {
+      full.add(field.key);
+    }
+  });
+  return full;
+}
