@@ -1218,6 +1218,9 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 		validateTableColumn(ctx, col, add)
 	}
 	validateTableControls(ctx, c.Controls, add)
+	if c.Tree != nil {
+		validateTableTree(ctx, *c.Tree, c.Controls, add)
+	}
 	if c.SQLCopy != nil {
 		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
 			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
@@ -1225,6 +1228,30 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 		if len(c.SQLCopy.Table) == 0 {
 			add("%s sqlCopy must name a table", ctx)
 		}
+	}
+}
+
+func validateTableTree(ctx string, t TableTree, controls []TableControl, add func(string, ...any)) {
+	if strings.TrimSpace(t.IDKey) == "" {
+		add("%s tree must declare idKey", ctx)
+	}
+	// A child fetch sets the parent param; if a control used it too, every
+	// child fetch would flip that control.
+	parent := t.Parent()
+	if parent == t.WhenParam {
+		add("%s tree parentParam %q must differ from whenParam", ctx, parent)
+	}
+	whenDeclared := t.WhenParam == ""
+	for _, ctrl := range controls {
+		if ctrl.Param == parent {
+			add("%s tree parentParam %q collides with a control's param", ctx, parent)
+		}
+		if ctrl.Param == t.WhenParam {
+			whenDeclared = true
+		}
+	}
+	if !whenDeclared {
+		add("%s tree whenParam %q must be one of the table's controls", ctx, t.WhenParam)
 	}
 }
 

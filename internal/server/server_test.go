@@ -604,6 +604,10 @@ type harness struct {
 	proxy          *httptest.Server
 }
 
+// harnessSessionKey is shared by every harness, as one deployment's instances
+// share their signing key, so a test can stand up a "restarted" server.
+var harnessSessionKey = []byte("harness-session-key-0123456789abcdef")
+
 func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	t.Helper()
 	st := store.NewMemory()
@@ -636,7 +640,8 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	recEngine := recording.NewEngine(recording.Options{Store: st.Recordings, Blobs: recBlobs})
 	recEngine.Register(plugin.FormatAsciicastV2, recording.NewAsciicastRecorder)
 	recordings := service.NewRecordingService(st.Recordings, recBlobs)
-	authMgr := auth.NewSessionManager(time.Hour)
+	authMgr := auth.NewSessionManagerWithKey(time.Hour, harnessSessionKey)
+	authMgr.UseRevocationStore(st.RevokedSessions)
 	ticketKey := []byte("0123456789abcdef0123456789abcdef")
 	enrollments := service.NewEnrollmentService(st.Enrollments, st.Connections, reg)
 	users := service.NewUserService(st.Users)

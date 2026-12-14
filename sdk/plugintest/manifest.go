@@ -15,7 +15,7 @@ func ValidatePlugin(t testing.TB, p plugin.Plugin) {
 	if err := plugin.Validate(p.Manifest(), p.Routes()); err != nil {
 		t.Fatalf("validate plugin manifest: %v", err)
 	}
-	if self, ok := p.(interface{ Validate() error }); ok {
+	if self, ok := p.(plugin.SelfValidating); ok {
 		if err := self.Validate(); err != nil {
 			t.Fatalf("validate plugin: %v", err)
 		}

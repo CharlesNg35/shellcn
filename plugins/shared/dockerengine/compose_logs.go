@@ -144,7 +144,7 @@ func (f *composeFollow) once(ids []string) error {
 		plugin.Go("compose container logs", func() {
 			defer f.wg.Done()
 			defer func() { _ = ch.Close() }()
-			stop := context.AfterFunc(f.ctx, func() { _ = ch.Close() })
+			stop := context.AfterFunc(f.ctx, plugin.Guard("compose logs close", func() { _ = ch.Close() }))
 			defer stop()
 			_ = logmerge.Copy(f.ctx, f.out, ch, logmerge.Prefix(f.name(id)))
 		})
@@ -333,7 +333,7 @@ func (f *composeFollow) attach(id string, st *followState) {
 	plugin.Go("docker attach", func() {
 		defer f.wg.Done()
 		defer func() { _ = ch.Close() }()
-		stop := context.AfterFunc(f.ctx, func() { _ = ch.Close() })
+		stop := context.AfterFunc(f.ctx, plugin.Guard("compose logs close", func() { _ = ch.Close() }))
 		defer stop()
 		cutAt, _ := lineTime([]byte(cut + " "))
 		prefix := logmerge.Prefix(name)

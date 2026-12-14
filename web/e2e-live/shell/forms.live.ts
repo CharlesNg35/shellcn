@@ -113,6 +113,43 @@ test("a pasted Ed25519 fingerprint of a multi-key server connects and reviews as
   ).toBeVisible({ timeout: 30_000 });
 });
 
+// A key the server does not have, as if the pinned one were stale or the
+// server had been replaced.
+const otherKey =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+test("a changed host key is flagged as possible interception, and replacing it pins the server's real key", async ({
+  page,
+}) => {
+  const name = uniqueName("forms-changed-key");
+  const dialog = await openAddConnection(page, "SSH");
+  await dialog.locator("#conn-name").fill(name);
+  await (await fieldControl(dialog, "host")).fill(ssh.host);
+  await (await fieldControl(dialog, "port")).fill(String(ssh.port));
+  await (await fieldControl(dialog, "user")).fill(ssh.user);
+  await (await fieldControl(dialog, "password")).fill(ssh.password);
+  const hostKey = await fieldControl(dialog, "host_key");
+  await hostKey.fill(otherKey);
+
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  const review = page.getByRole("dialog", { name: /Review host key/i });
+  await expect(review.getByText(/intercepting/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await review.getByRole("button", { name: "Replace pinned key" }).click();
+  await expect(review).toBeHidden();
+  await expect(hostKey).not.toHaveValue(otherKey);
+  await expect(hostKey).toHaveValue(/^(ssh|ecdsa)-\S+ AAAA/);
+
+  // Connecting proves the replacement is the server's real key.
+  await dialog.getByRole("button", { name: "Create connection" }).click();
+  await expect(dialog).toBeHidden();
+  await openConnection(page, name);
+  await expect(
+    main(page).getByRole("button", { name: "Disconnect" }),
+  ).toBeVisible({ timeout: 30_000 });
+});
+
 test("an edited connection dialog asks before discarding changes", async ({
   page,
 }) => {
@@ -160,4 +197,17 @@ test("the connection API returns field-located validation errors", async ({
   expect(body.fields?.map((f) => f.path)).toEqual(
     expect.arrayContaining(["host", "port"]),
   );
+});
+
+test("the ssh form works by keyboard alone and Enter focuses the first error", async ({
+  page,
+}) => {
+  const dialog = await openAddConnection(page, "SSH");
+  await dialog.locator("#conn-name").focus();
+  await page.keyboard.type(uniqueName("forms-kbd"));
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator('[role="combobox"]:focus')).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(await fieldControl(dialog, "host")).toBeFocused();
 });

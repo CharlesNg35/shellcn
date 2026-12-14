@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PanelEmits } from "../core/types";
 import { computed, provide, ref } from "vue";
 import { STREAM_RELOAD } from "@/composables/useStream";
 import { useIntersectionObserver } from "@vueuse/core";
@@ -24,10 +25,7 @@ const props = defineProps<{
   resource: ResourceIdentity | null;
   record: Row | null;
 }>();
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 // A cell mounts its panel (and opens its streams and fetches) only once it
 // comes near the viewport, then stays mounted so scrolling back is instant.

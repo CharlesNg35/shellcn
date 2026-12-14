@@ -56,9 +56,6 @@ jobs:
           # A pull_request checkout is the merge commit; its first parent is the base.
           fetch-depth: 2
       - name: Check live spec layout
-        env:
-          # Warn-only until every spec sits in a profile folder; then drop this.
-          LIVE_SPEC_GUARD: warn
         run: test/live/check-specs.sh
       - id: pick
         env:

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PanelEmits } from "./types";
 import { computed, onErrorCaptured, provide, ref } from "vue";
 import { usePanelRecordingResolver } from "@/panels/core/recording";
 import PanelError from "@/panels/shared/PanelError.vue";
@@ -36,11 +37,7 @@ const props = defineProps<{
   pinned?: boolean;
   closeScope?: string;
 }>();
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-  close: [];
-}>();
+const emit = defineEmits<PanelEmits & { close: [] }>();
 
 provideCloseScope(() => props.closeScope);
 

@@ -100,7 +100,9 @@ func TestAStreamOfASignedOutSessionEndsAtItsFirstCheck(t *testing.T) {
 		SessionMgr: sessions,
 	})
 	s.endSignedOutStreams(context.Background(), sess.ID)
-	sessions.Destroy(sess.ID)
+	if err := sessions.Destroy(sess.ID); err != nil {
+		t.Fatal(err)
+	}
 	var closes atomic.Int32
 	ls := &liveStream{authSession: sess.ID, close: func() { closes.Add(1) }}
 	ls.res.user.ID = "u"

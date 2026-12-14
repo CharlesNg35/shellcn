@@ -6,6 +6,12 @@ import type {
   Row,
 } from "@/types/projection";
 
+// The events every panel host passes up: an action finished, a row was chosen.
+export type PanelEmits = {
+  actionDone: [action: Action, result?: Record<string, unknown>];
+  select: [row: Row];
+};
+
 // Every panel component receives this shape; PanelHost binds it uniformly.
 export interface PanelProps {
   connectionId: string;

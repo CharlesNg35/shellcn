@@ -114,7 +114,7 @@ func (b *TerminalBridge) CopyInput(w io.Writer) error {
 	// An upstream that echoes input blocks on paused output, so a reader waiting
 	// for room in the queue must lift the pause or neither side moves again.
 	queue := newInputQueue(MaxTerminalInputBacklog, b.gate.release)
-	stop := context.AfterFunc(b.client.Context(), queue.close)
+	stop := context.AfterFunc(b.client.Context(), Guard("terminal input close", queue.close))
 	defer stop()
 	written := GoErr("terminal input", func() error { return queue.drainTo(w) })
 	sizes := newLatestSize()
@@ -316,9 +316,11 @@ func (l *latestSize) set(cols, rows int) {
 	}
 }
 
-// run applies sizes until close, then applies the last one still pending.
-func (l *latestSize) run(apply func(cols, rows int)) {
+// run applies sizes until close, then applies the last one still pending. A
+// panic in one apply is logged and the next size is still applied.
+func (l *latestSize) run(resize func(cols, rows int)) {
 	defer close(l.stopped)
+	apply := func(cols, rows int) { Guard("terminal resize", func() { resize(cols, rows) })() }
 	for {
 		select {
 		case size := <-l.pending:
