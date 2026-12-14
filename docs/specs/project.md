@@ -1008,7 +1008,15 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     answers ok without reading it all has not made a copy. A move deletes
     originals only once the target lists each copy at the size that was sent
     (one listing per folder); a copy the target lists at another size fails,
-    and one it lists without a size keeps its original. Entry names with `/`, `\`, NUL, `.` or
+    and one it lists without a size keeps its original. A copy kept beside a
+    taken name is confirmed against a listing taken right before its upload:
+    under the name the upload's `UploadResult` reports, which must be new since
+    that listing and listed at the size sent, or, without that answer, as the
+    one new name at that size. A name the folder's first listing showed free is
+    not listed again; if its upload reports storing the copy under another name
+    (another writer took the name meanwhile), nothing proves that name, so the
+    move ends as a copy: the original stays and the transfer reports it as kept.
+    The same holds when the target cannot be listed. Entry names with `/`, `\`, NUL, `.` or
     `..` are refused.
   - A move deletes each file right after its copy is confirmed, then each
     folder once empty, never recursively: whatever the move did not take (a

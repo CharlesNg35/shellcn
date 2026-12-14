@@ -231,7 +231,7 @@ func (t *transferRun) run(ctx context.Context) error {
 		return err
 	}
 	if len(t.kept) > 0 {
-		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole stays where it was", plugin.ErrConflict, strings.Join(t.kept, ", "))
+		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole and under its name stays where it was, next to its copy", plugin.ErrConflict, strings.Join(t.kept, ", "))
 	}
 	return nil
 }
@@ -341,21 +341,24 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return err
 	}
 	var before map[string]*int64
-	taken := false
+	taken, unlisted := false, false
 	if t.moving() && t.req.Conflict == conflictKeepBoth {
 		var err error
-		if before, err = t.namesIn(ctx, folder); err != nil {
-			return err
-		}
-		if _, taken = before[e.Name]; taken {
+		before, err = t.namesIn(ctx, folder)
+		if _, taken = before[e.Name]; err == nil && taken {
 			// The copy will land under a name the target picks, found by
 			// what is new since this listing, so it is taken right before
 			// the upload and not trusted from the cache.
-			if before, err = t.filesIn(ctx, folder); err != nil {
+			if before, err = t.filesIn(ctx, folder); err == nil {
+				t.taken[folder] = before
+				_, taken = before[e.Name]
+			}
+		}
+		if err != nil {
+			if ctx.Err() != nil {
 				return err
 			}
-			t.taken[folder] = before
-			_, taken = before[e.Name]
+			before, taken, unlisted = nil, false, true
 		}
 	}
 	replacing := t.req.Conflict == conflictOverwrite
@@ -376,8 +379,16 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		params["keep_both"] = "1"
 	}
 	files := map[string][]plugin.UploadedFile{cfg.FieldName: {plugin.NewStreamedUpload(cfg.FieldName, name, sizeOr(e.Size), open)}}
-	if err := t.do(ctx, t.dst, cfg.RouteID, params, routeCall{files: files}); err != nil {
+	result, done, err := t.op(ctx, t.dst, cfg.RouteID, params, routeCall{files: files})
+	done()
+	if err != nil {
 		return err
+	}
+	// The route's answer names where the copy landed; the listings below
+	// still prove it. Without an answer the name is found by elimination.
+	stored := ""
+	if answer, ok := plugin.UploadResultOf(result); ok && len(answer.Files) == 1 {
+		stored = answer.Files[0].Name
 	}
 	if err := t.verify(ctx, e, folder, name, last); err != nil {
 		if name != e.Name {
@@ -391,6 +402,13 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
+	// Without a listing to prove the copy against, or when the cache said the
+	// name was free yet the target reports storing it elsewhere, nothing taken
+	// right before the upload can prove that name: the copy stays a copy.
+	if unlisted || (!taken && before != nil && stored != "" && stored != e.Name) {
+		t.kept = append(t.kept, e.Path)
+		return nil
+	}
 	switch {
 	case taken:
 		after, err := t.filesIn(ctx, folder)
@@ -398,7 +416,7 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 			return err
 		}
 		t.taken[folder] = after
-		if !keptBoth(last.read, before, after) {
+		if !keptBoth(stored, last.read, before, after) {
 			t.kept = append(t.kept, e.Path)
 			return nil
 		}
@@ -451,9 +469,16 @@ func (t *transferRun) namesIn(ctx context.Context, folder string) (map[string]*i
 	return names, nil
 }
 
-// keptBoth confirms a move that kept both under a taken name: exactly one
-// name new to the folder since before its upload must hold the bytes sent.
-func keptBoth(read int64, before, after map[string]*int64) bool {
+// keptBoth confirms a move that kept both under a name other than its own.
+// When the upload named where it stored the copy, that name must be new to the
+// folder since before the upload and hold the bytes sent; otherwise exactly
+// one new name must.
+func keptBoth(stored string, read int64, before, after map[string]*int64) bool {
+	if stored != "" {
+		_, old := before[stored]
+		size := after[stored]
+		return !old && size != nil && *size == read
+	}
 	matches := 0
 	for n, size := range after {
 		if _, old := before[n]; !old && size != nil && *size == read {

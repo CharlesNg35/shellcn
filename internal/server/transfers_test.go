@@ -23,22 +23,31 @@ import (
 )
 
 // memDisk is one connection's files: a path to its content; a folder holds nil.
+// intrusion is a file another writer drops while an upload runs.
+type intrusion struct {
+	name string
+	size int
+}
+
 type memDisk struct {
 	mu    sync.Mutex
 	files map[string][]byte
 	// Quirks of a real backend, for the tests that need them.
-	emptyFirstPage bool             // every listing starts with an empty page that carries a cursor
-	loopDir        string           // this folder's listing cursor leads back to its first page
-	extra          map[string][]any // extra listing entries per folder (links, odd names)
-	shortBy        int              // downloads end this many bytes early
-	unsized        bool             // neither downloads nor listings give a size
-	uploadReads    int              // uploads read only this many bytes, then answer ok
-	uploadIgnores  bool             // uploads answer ok without opening the file
-	storesShort    int              // uploads keep this many bytes fewer than they read
-	hideDotFor     map[string]bool  // these connections list no dotfiles
-	listings       map[string]int   // first pages listed, per folder
-	intrude        map[string]int   // uploading this file also drops an intruder.bin of that many bytes beside it
-	refusesUploads bool             // uploads fail as an FTP server refusing a write does
+	emptyFirstPage bool                 // every listing starts with an empty page that carries a cursor
+	loopDir        string               // this folder's listing cursor leads back to its first page
+	extra          map[string][]any     // extra listing entries per folder (links, odd names)
+	shortBy        int                  // downloads end this many bytes early
+	unsized        bool                 // neither downloads nor listings give a size
+	uploadReads    int                  // uploads read only this many bytes, then answer ok
+	uploadIgnores  bool                 // uploads answer ok without opening the file
+	storesShort    int                  // uploads keep this many bytes fewer than they read
+	hideDotFor     map[string]bool      // these connections list no dotfiles
+	listings       map[string]int       // first pages listed, per folder
+	intrude        map[string]intrusion // uploading this file also drops another writer's file beside it
+	untypedAnswer  bool                 // uploads answer {"ok":true} without naming what they stored
+	misreport      map[string]string    // uploading this file stores nothing and answers that it stored the named file
+	listingFails   map[string]bool      // listing this folder fails as an unreachable server does
+	refusesUploads bool                 // uploads fail as an FTP server refusing a write does
 }
 
 // vsftpdRefusal is the reply to a write into a folder it may not write.
@@ -139,6 +148,9 @@ func (memFSPlugin) Routes() []plugin.Route {
 				}
 				d.listings[dir]++
 			}
+			if d.listingFails[dir] {
+				return nil, fmt.Errorf("%w: the server did not answer", plugin.ErrUnavailable)
+			}
 			looping := d.loopDir == dir
 			if (d.emptyFirstPage || looping) && cursor == "" {
 				return plugin.Page[map[string]any]{Items: []map[string]any{}, NextCursor: "rest"}, nil
@@ -183,6 +195,7 @@ func (memFSPlugin) Routes() []plugin.Route {
 			if d.refusesUploads {
 				return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, vsftpdRefusal)
 			}
+			answer := plugin.UploadResult{OK: true}
 			for _, f := range rc.Uploads("files") {
 				target := path.Join(dir, f.Filename)
 				if _, exists := d.get(target); exists && rc.Param("overwrite") == "" {
@@ -196,6 +209,16 @@ func (memFSPlugin) Routes() []plugin.Route {
 						}
 						target = path.Join(dir, fmt.Sprintf("copy %d of %s", n, f.Filename))
 					}
+				}
+				if as, ok := d.misreport[f.Filename]; ok {
+					src, err := f.Open()
+					if err != nil {
+						return nil, err
+					}
+					n, _ := io.Copy(io.Discard, src)
+					_ = src.Close()
+					answer.Files = append(answer.Files, plugin.StoredFile{Name: as, Size: n})
+					continue
 				}
 				if d.uploadIgnores {
 					continue
@@ -215,11 +238,15 @@ func (memFSPlugin) Routes() []plugin.Route {
 				}
 				_ = src.Close()
 				d.put(target, b[:max(0, len(b)-d.storesShort)])
-				if n, ok := d.intrude[f.Filename]; ok {
-					d.put(path.Join(path.Dir(target), "intruder.bin"), bytes.Repeat([]byte("i"), n))
+				answer.Files = append(answer.Files, plugin.StoredFile{Name: path.Base(target), Size: int64(len(b))})
+				if in, ok := d.intrude[f.Filename]; ok {
+					d.put(path.Join(path.Dir(target), in.name), bytes.Repeat([]byte("i"), in.size))
 				}
 			}
-			return map[string]bool{"ok": true}, nil
+			if d.untypedAnswer {
+				return map[string]bool{"ok": true}, nil
+			}
+			return answer, nil
 		}),
 		memRoute("memfs.mkdir", plugin.MethodPost, "memfs.write", plugin.RiskWrite, name, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
 			var req struct{ Name string }
@@ -711,6 +738,7 @@ func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
 		{"keep both, name free", "keep_both", "/a.txt", "/a.txt", "holds 9 bytes, but 10 were sent", false},
 		{"keep both, name taken", "keep_both", "/a.txt", "/a.txt", "Moved what it could, but kept /a.txt", true},
 		{"keep both, name taken, no size", "keep_both", "/a.txt", "/a.txt", "Moved what it could, but kept /a.txt", true},
+		{"keep both, name taken, untyped answer", "keep_both", "/a.txt", "/a.txt", "Moved what it could, but kept /a.txt", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newTransferHarness(t)
@@ -718,6 +746,7 @@ func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
 			a.put("/a.txt", []byte("0123456789"))
 			a.put("/d/f.txt", []byte("0123456789"))
 			a.unsized = strings.HasSuffix(c.name, "no size")
+			b.untypedAnswer = strings.HasSuffix(c.name, "untyped answer")
 			b.storesShort = 1
 			if c.taken {
 				b.put("/in/a.txt", []byte("old"))
@@ -768,6 +797,32 @@ func TestAMoveThatKeepsBothListsTheTargetOnlyForTakenNames(t *testing.T) {
 	}
 }
 
+func TestAKeepBothMoveOfManyFreeNamesListsABigFolderTwice(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	var items []string
+	for i := range 500 {
+		p := fmt.Sprintf("/src/f%03d.txt", i)
+		a.put(p, []byte("data"))
+		items = append(items, p)
+	}
+	for i := range 5000 {
+		b.put(fmt.Sprintf("/in/other%04d", i), []byte("x"))
+	}
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", items...))
+	if st.Outcome != "complete" || st.Files != 500 {
+		t.Fatalf("status %+v", st)
+	}
+	b.mu.Lock()
+	got := b.listings["/in"]
+	b.mu.Unlock()
+	// One listing to learn the names and one to confirm every copy.
+	if got != 2 {
+		t.Fatalf("the target folder was listed %d times, want 2", got)
+	}
+}
+
 func TestAKeepBothMoveIntoATakenNameIgnoresWhatOthersWroteEarlier(t *testing.T) {
 	h := newTransferHarness(t)
 	a, b := diskFor("m-a"), diskFor("m-b")
@@ -777,11 +832,86 @@ func TestAKeepBothMoveIntoATakenNameIgnoresWhatOthersWroteEarlier(t *testing.T) 
 	b.storesShort = 5
 	// Another writer adds a file the size of a.txt while z.txt uploads,
 	// before a.txt's own upload stores it short.
-	b.intrude = map[string]int{"z.txt": 10}
+	b.intrude = map[string]intrusion{"z.txt": {"intruder.bin", 10}}
+	b.untypedAnswer = true
 
 	runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/z.txt", "/in/a.txt"))
 	if got, _ := a.get("/in/a.txt"); string(got) != "0123456789" {
 		t.Fatalf("the original of a short copy is gone: %q", got)
+	}
+}
+
+func TestAKeepBothMoveConfirmsTheNameTheUploadReports(t *testing.T) {
+	t.Run("another writer adds a file of the same size during a short upload", func(t *testing.T) {
+		h := newTransferHarness(t)
+		a, b := diskFor("m-a"), diskFor("m-b")
+		a.put("/in/a.txt", []byte("0123456789"))
+		b.put("/out/a.txt", []byte("old"))
+		b.storesShort = 5
+		b.intrude = map[string]intrusion{"a.txt": {"other.bin", 10}}
+
+		runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/a.txt"))
+		if got, _ := a.get("/in/a.txt"); string(got) != "0123456789" {
+			t.Fatalf("the original of a short copy is gone: %q", got)
+		}
+	})
+	t.Run("a free name is taken before the upload reaches it", func(t *testing.T) {
+		h := newTransferHarness(t)
+		a, b := diskFor("m-a"), diskFor("m-b")
+		a.put("/in/z.txt", []byte("zz"))
+		a.put("/in/a.txt", []byte("0123456789"))
+		b.put("/out", nil)
+		b.intrude = map[string]intrusion{"z.txt": {"a.txt", 3}}
+
+		// No listing taken right before this upload can prove the reported
+		// name, so the move ends as a copy that keeps its original.
+		st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/z.txt", "/in/a.txt"))
+		if !strings.Contains(st.Error, "kept /in/a.txt") {
+			t.Fatalf("status %+v", st)
+		}
+		if got, _ := b.get("/out/copy of a.txt"); string(got) != "0123456789" {
+			t.Fatalf("copy of a.txt = %q", got)
+		}
+		if got, _ := a.get("/in/a.txt"); string(got) != "0123456789" {
+			t.Fatal("the original went without a proven copy")
+		}
+		if _, ok := a.get("/in/z.txt"); ok {
+			t.Fatal("a confirmed move kept its original")
+		}
+	})
+}
+
+func TestAMisreportedNameNeverConfirmsAnotherWritersFile(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/in/b.txt", []byte("b"))
+	a.put("/in/c.txt", []byte("c"))
+	a.put("/in/z.txt", []byte("0123456789"))
+	b.put("/out", nil)
+	// While the first files upload, another writer takes z.txt and puts a
+	// file of z.txt's size under the name the upload then claims it stored.
+	b.intrude = map[string]intrusion{"b.txt": {"z.txt", 3}, "c.txt": {"copy of z.txt", 10}}
+	b.misreport = map[string]string{"z.txt": "copy of z.txt"}
+
+	runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/b.txt", "/in/c.txt", "/in/z.txt"))
+	if got, _ := a.get("/in/z.txt"); string(got) != "0123456789" {
+		t.Fatalf("the original of a copy that was never stored is gone: %q", got)
+	}
+}
+
+func TestAKeepBothMoveKeepsTheOriginalWhenTheTargetCannotBeListed(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/in/a.txt", []byte("a"))
+	b.put("/out", nil)
+	b.listingFails = map[string]bool{"/out": true}
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/a.txt"))
+	if !strings.Contains(st.Error, "kept /in/a.txt") {
+		t.Fatalf("status %+v", st)
+	}
+	if _, ok := a.get("/in/a.txt"); !ok {
+		t.Fatal("a move whose copy could not be confirmed deleted its original")
 	}
 }
 
