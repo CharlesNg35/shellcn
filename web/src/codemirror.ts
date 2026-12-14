@@ -244,7 +244,6 @@ export const lightTokens: HighlightPalette = {
   variable: "#383a42",
   invalid: "#902822",
 };
-const lightHighlight = buildHighlight(lightTokens);
 
 export const darkTokens: HighlightPalette = {
   keyword: "#ddadea",
@@ -258,7 +257,6 @@ export const darkTokens: HighlightPalette = {
   variable: "#c3c9d3",
   invalid: "#f1acb2",
 };
-const darkHighlight = buildHighlight(darkTokens);
 
 const editorSetup: Extension = [
   lineNumbers(),
@@ -638,15 +636,55 @@ export const darkPalette: EditorPalette = {
   executedRail: "#60a5fa",
 };
 
-const lightTheme = editorTheme(lightPalette, false);
-const darkTheme = editorTheme(darkPalette, true);
+// The editor paints with CSS variables set per theme on the root element, so
+// it follows the .dark class the moment it changes, however it is changed.
+function cssVar(prefix: string, key: string): string {
+  return `--cm-${prefix}${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+}
+
+function varsOf<T extends object>(prefix: string, values: T): T {
+  return Object.fromEntries(
+    Object.keys(values).map((k) => [k, `var(${cssVar(prefix, k)})`]),
+  ) as T;
+}
+
+function declarations(prefix: string, values: object): string {
+  return Object.entries(values)
+    .map(([k, v]) => `${cssVar(prefix, k)}: ${v};`)
+    .join(" ");
+}
+
+export function themeVariablesCss(): string {
+  const light = `${declarations("", lightPalette)} ${declarations("tok-", lightTokens)}`;
+  const dark = `${declarations("", darkPalette)} ${declarations("tok-", darkTokens)}`;
+  return `:root { ${light} }\n:root.dark { ${dark} }`;
+}
+
+const THEME_STYLE_ID = "shellcn-codemirror-theme";
+
+function installThemeVariables(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(THEME_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = THEME_STYLE_ID;
+  style.textContent = themeVariablesCss();
+  document.head.append(style);
+}
+installThemeVariables();
+
+const themedPalette = varsOf("", lightPalette);
+const themedHighlight = buildHighlight(varsOf("tok-", lightTokens));
+const lightTheme = editorTheme(themedPalette, false);
+const darkTheme = editorTheme(themedPalette, true);
 
 function isDark(): boolean {
   return document.documentElement.classList.contains("dark");
 }
 
+// Colors follow the root's .dark class on their own; the theme is still
+// swapped on a toggle so CodeMirror's own light/dark defaults match.
 export function currentCodeMirrorTheme(): Extension {
-  return isDark() ? [darkTheme, darkHighlight] : [lightTheme, lightHighlight];
+  return [isDark() ? darkTheme : lightTheme, themedHighlight];
 }
 
 // Dialects lex dollar quotes, backticks and `::` casts correctly.
@@ -762,12 +800,52 @@ function editorCompletions(
   });
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// An SVG chevron: the default ⌄/› characters are missing from common
+// monospace fonts and render as a fallback box.
+export function foldMarker(open: boolean): HTMLElement {
+  const label = open ? "Fold line" : "Unfold line";
+  const span = document.createElement("span");
+  span.className = "cm-shellcn-fold-marker";
+  span.setAttribute("role", "img");
+  span.setAttribute("aria-label", label);
+  span.title = label;
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", open ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6");
+  svg.append(path);
+  span.append(svg);
+  return span;
+}
+
+const foldMarkers = () => foldGutter({ markerDOM: foldMarker });
+
+const foldMarkerTheme = EditorView.baseTheme({
+  ".cm-shellcn-fold-marker": {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "100%",
+    cursor: "pointer",
+  },
+});
+
 const authoringSetup: Extension = [
   EditorState.allowMultipleSelections.of(true),
   rectangularSelection(),
   crosshairCursor(),
   closeBrackets(),
-  foldGutter(),
+  foldMarkers(),
+  foldMarkerTheme,
   lintGutter(),
   keymap.of([...closeBracketsKeymap, ...foldKeymap, indentWithTab]),
 ];
@@ -798,7 +876,7 @@ export function createCodeMirrorEditor(
       }),
       options.authoring ? authoringSetup : [],
       options.folding && !options.authoring
-        ? [foldGutter(), keymap.of(foldKeymap)]
+        ? [foldMarkers(), foldMarkerTheme, keymap.of(foldKeymap)]
         : [],
       language.of(languageExtension(options.language)),
       readOnly.of(readOnlyExtension(options.readOnly === true)),

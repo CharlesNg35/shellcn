@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import AutoComplete from "primevue/autocomplete";
 import PrimeVue from "primevue/config";
@@ -20,7 +20,15 @@ const typeField: Field = {
   ],
 };
 
+// The list opens after PrimeVue's search delay. On fake time "the delay has
+// passed" is exact, so a check that the list stayed shut holds under any load.
+const settle = () => vi.advanceTimersByTimeAsync(400);
+const tick = () => vi.advanceTimersByTimeAsync(50);
+
 describe("autocomplete field", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
   it("names the suggestions button after its field", () => {
     const w = mount(FormField, {
       attachTo: document.body,
@@ -81,7 +89,6 @@ describe("autocomplete field", () => {
     });
     const input = w.find("input");
     const listShown = () => document.querySelector('[role="listbox"]') !== null;
-    const settle = () => new Promise((r) => setTimeout(r, 400));
 
     await input.setValue("10");
     await vi.waitFor(() => expect(listShown()).toBe(true));
@@ -119,7 +126,6 @@ describe("autocomplete field", () => {
     });
     const input = w.find("input");
     const listShown = () => document.querySelector('[role="listbox"]') !== null;
-    const settle = () => new Promise((r) => setTimeout(r, 400));
     const reachedDialog = vi.fn();
     document.addEventListener("keydown", reachedDialog);
 
@@ -165,7 +171,6 @@ describe("autocomplete field", () => {
     });
     const input = w.find("input");
     const listShown = () => document.querySelector('[role="listbox"]') !== null;
-    const settle = () => new Promise((r) => setTimeout(r, 400));
 
     const reachedDialog = vi.fn();
     document.addEventListener("keydown", reachedDialog);
@@ -206,18 +211,18 @@ describe("autocomplete field", () => {
       const input = w.find("input");
       await input.setValue("t");
       await input.trigger("keydown", { key: "Escape", code: "Escape" });
-      await new Promise((r) => setTimeout(r, 50));
+      await tick();
       expect(reachedDialog).not.toHaveBeenCalled();
 
       await input.trigger("keydown", { key: "Escape", code: "Escape" });
-      await new Promise((r) => setTimeout(r, 50));
+      await tick();
       expect(reachedDialog).toHaveBeenCalled();
 
       reachedDialog.mockClear();
       await input.setValue("   ");
-      await new Promise((r) => setTimeout(r, 400));
+      await settle();
       await input.trigger("keydown", { key: "Escape", code: "Escape" });
-      await new Promise((r) => setTimeout(r, 50));
+      await tick();
       expect(reachedDialog).toHaveBeenCalled();
     } finally {
       document.removeEventListener("keydown", reachedDialog);

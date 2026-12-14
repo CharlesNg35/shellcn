@@ -323,8 +323,11 @@ test.describe("container logs", () => {
       fps.push(frames.fps);
       const heap = megabytes((await measureHeap(page)).usedBytes);
       const server = await probeServer();
+      const nodes = await page.evaluate(
+        () => document.getElementsByTagName("*").length,
+      );
       samples.push(
-        `t=${Math.round(((i + 1) * soakMs) / rounds / 1000)}s fps=${frames.fps} long=${frames.longTasks}/${frames.longTaskMs}ms heap=${heap}MB rss=${megabytes(server.rssBytes)}MB goroutines=${server.metrics.go_goroutines}`,
+        `t=${Math.round(((i + 1) * soakMs) / rounds / 1000)}s fps=${frames.fps} long=${frames.longTasks}/${frames.longTaskMs}ms heap=${heap}MB nodes=${nodes} rss=${megabytes(server.rssBytes)}MB goroutines=${server.metrics.go_goroutines}`,
       );
     }
     const heap1 = (await measureHeap(page)).usedBytes;

@@ -16,14 +16,17 @@ function firstIndexAfter(lines: LogLine[], id: number): number {
 // The rows the viewer shows. While following it tracks the buffer and only
 // matches lines added since the last update, so a filter costs O(new lines)
 // per frame. While paused it holds the snapshot taken when following stopped,
-// so rows don't slide under the reader as the buffer rolls.
+// so rows don't slide under the reader as the buffer rolls. `received` counts
+// the buffer's arrivals, which is what "N new lines" reports.
 export function useLogView(
   lines: Ref<LogLine[]>,
   matcher: Ref<LogMatcher>,
   following: Ref<boolean>,
+  received: Ref<number>,
 ) {
   const visible = shallowRef<LogLine[]>([]);
   const snapshot = shallowRef<LogLine[] | null>(null);
+  let receivedAtPause = 0;
   let lastId = -1;
   let lastLine: LogLine | undefined;
   let appliedMatcher: LogMatcher | null = null;
@@ -79,18 +82,18 @@ export function useLogView(
     following,
     (on) => {
       if (on) snapshot.value = null;
-      else snapshot.value = lines.value;
+      else {
+        snapshot.value = lines.value;
+        receivedAtPause = received.value;
+      }
       rebuild(source.value);
     },
     { immediate: false },
   );
 
   const newLines = computed(() => {
-    const snap = snapshot.value;
-    const all = lines.value;
-    if (!snap || !all.length) return 0;
-    const last = snap.length ? snap[snap.length - 1].id : -1;
-    return Math.max(0, all[all.length - 1].id - last);
+    if (!snapshot.value || !lines.value.length) return 0;
+    return Math.max(0, received.value - receivedAtPause);
   });
 
   return { visible, newLines };

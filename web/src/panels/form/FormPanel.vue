@@ -50,10 +50,12 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    schema.value = await fetchDoc<Schema>(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    });
+    schema.value = await fetchDoc<Schema>(
+      props.connectionId,
+      props.source,
+      { resource: props.resource, record: props.record },
+      { inlineErrors: true },
+    );
   } catch (e) {
     error.value = (e as Error).message;
   } finally {

@@ -3,6 +3,7 @@ import css from "./style.css?raw";
 import {
   lightHealthyColor,
   lightThresholdColor,
+  thresholdLabelColor,
 } from "./panels/streaming/metrics/units";
 import { contrast, paint, parse } from "./test/contrast";
 
@@ -95,6 +96,27 @@ describe("gauge arcs and level captions on light panels", () => {
   it("the High caption keeps 4.5:1", () => {
     expect(
       contrast(parse(amber700).rgb, parse(surface(0)).rgb),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("chart threshold labels", () => {
+  const grounds = {
+    light: [surface(0), surface(50)],
+    dark: [surface(950), surface(900)],
+  };
+  it.each(
+    (["light", "dark"] as const).flatMap((theme) =>
+      (["warn", "critical"] as const).flatMap((level) =>
+        grounds[theme].map((ground) => [theme, level, ground] as const),
+      ),
+    ),
+  )("%s %s text keeps 4.5:1 on %s", (theme, level, ground) => {
+    expect(
+      contrast(
+        parse(thresholdLabelColor[theme][level]!).rgb,
+        parse(ground).rgb,
+      ),
     ).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -1800,10 +1800,12 @@ describe("TablePanel staged edits", () => {
         ref: { kind: "pod", name: "beta", uid: "b" },
       }),
     });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(w.text()).not.toContain("beta"));
     release!();
     await flushPromises();
-    await new Promise((r) => setTimeout(r, 50));
+    // Watch events apply on the next animation frame.
+    await new Promise((r) => requestAnimationFrame(r));
+    await flushPromises();
 
     expect(w.text()).toContain("alpha");
     expect(w.text()).not.toContain("beta");
@@ -1898,14 +1900,10 @@ describe("TablePanel staged edits", () => {
       timeout: 4_000,
     });
     sockets[1].emit("open", {});
-    await new Promise((r) => setTimeout(r, 150));
-    expect(lists).toBe(2);
+    await vi.waitFor(() => expect(lists).toBe(2));
 
     release!();
-    await flushPromises();
-    await new Promise((r) => setTimeout(r, 300));
-    await flushPromises();
-    expect(lists).toBe(3);
+    await vi.waitFor(() => expect(lists).toBe(3));
     w.unmount();
   });
 

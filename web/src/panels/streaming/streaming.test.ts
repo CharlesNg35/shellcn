@@ -352,6 +352,11 @@ import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import CanvasPanel from "./CanvasPanel.vue";
+
+// Canvas frames draw on the next animation frame.
+function canvasDrawn(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
 import TaskProgressPanel from "./TaskProgressPanel.vue";
 import { IDLE_END_MS, touchLayoutDrag } from "@/lib/layoutDrag";
 import { forgetCatalogs } from "../query/completionCache";
@@ -397,7 +402,10 @@ beforeEach(() => {
       canvasOps.push(`clearRect:${x}:${y}:${width}:${height}`),
     fillRect: () => canvasOps.push("fillRect"),
     beginPath: () => canvasOps.push("beginPath"),
-    rect: () => canvasOps.push("rect"),
+    rect: (x: number) => {
+      if (x === -1) throw new Error("bad rect");
+      canvasOps.push("rect");
+    },
     roundRect: () => canvasOps.push("roundRect"),
     moveTo: () => canvasOps.push("moveTo"),
     lineTo: () => canvasOps.push("lineTo"),
@@ -749,7 +757,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "button", x: 0, y: 0, width: 100, height: 100 }],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).toContain("rect");
     expect(canvasOps).toContain("textAlign:center");
     expect(canvasOps.filter((op) => op.startsWith("textBaseline:"))).toContain(
@@ -833,7 +841,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "card", x: 0, y: 0, width: 800, height: 450 }],
       }),
     });
-    await nextTick();
+    rafCallbacks.splice(0).forEach((cb) => cb(0));
 
     const canvas = w.get('[data-test="canvas-panel-canvas"]');
     vi.spyOn(canvas.element, "getBoundingClientRect").mockReturnValue({
@@ -898,7 +906,7 @@ describe("streaming stub panels", () => {
         regions: [{ id: "card", x: 0, y: 0, width: 800, height: 450 }],
       }),
     });
-    await nextTick();
+    rafCallbacks.splice(0).forEach((cb) => cb(0));
 
     const canvas = w.get('[data-test="canvas-panel-canvas"]');
     vi.spyOn(canvas.element, "getBoundingClientRect").mockReturnValue({
@@ -1298,7 +1306,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     const alphaOps = canvasOps.filter((op) => op.startsWith("globalAlpha:"));
     expect(alphaOps).toContain("globalAlpha:0.2");
     expect(alphaOps.at(-1)).toBe("globalAlpha:1");
@@ -1324,7 +1332,7 @@ describe("streaming stub panels", () => {
         }),
       }),
     ).not.toThrow();
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).toContain("rect");
     w.unmount();
   });
@@ -1368,7 +1376,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     expect(canvasOps).not.toContain("drawImage");
     expect(imageOnload).toBeDefined();
     imageComplete = true;
@@ -1544,7 +1552,7 @@ describe("streaming stub panels", () => {
         ],
       }),
     });
-    await nextTick();
+    await canvasDrawn();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
 
     for (const op of [
@@ -1584,6 +1592,165 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("draws queued canvas frames in order on one animation frame, and none while hidden", async () => {
+    const shown = ref(true);
+    const Host = defineComponent({
+      setup: () => () =>
+        h(KeepAlive, null, [
+          shown.value
+            ? h(CanvasPanel, { ...props, config: { interactive: true } })
+            : null,
+        ]),
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    const rects = () => canvasOps.filter((op) => op === "rect").length;
+    const frame = (x: number) =>
+      socket.emit("message", {
+        data: JSON.stringify({
+          commands: [
+            { type: "rect", x, y: 0, width: 1, height: 1, fill: "#fff" },
+          ],
+        }),
+      });
+
+    canvasOps.length = 0;
+    for (const x of [1, 2, 3]) frame(x);
+    expect(rects()).toBe(0);
+    await canvasDrawn();
+    expect(rects()).toBe(3);
+
+    shown.value = false;
+    await nextTick();
+    canvasOps.length = 0;
+    frame(4);
+    frame(5);
+    await canvasDrawn();
+    expect(rects()).toBe(0);
+
+    shown.value = true;
+    await nextTick();
+    await canvasDrawn();
+    expect(rects()).toBe(2);
+    w.unmount();
+  });
+
+  describe("a hidden canvas backlog", () => {
+    async function hiddenCanvas() {
+      const shown = ref(true);
+      const Host = defineComponent({
+        setup: () => () =>
+          h(KeepAlive, null, [
+            shown.value
+              ? h(CanvasPanel, { ...props, config: { interactive: true } })
+              : null,
+          ]),
+      });
+      const w = mount(Host, { global: { plugins: [pinia] } });
+      await flushPromises();
+      const socket = streamSockets()[0];
+      socket.emit("open");
+      shown.value = false;
+      await nextTick();
+      canvasOps.length = 0;
+      const send = (commands: unknown[]) =>
+        socket.emit("message", { data: JSON.stringify({ commands }) });
+      const rect = (x: number) => ({
+        type: "rect",
+        x,
+        y: 0,
+        width: 1,
+        height: 1,
+        fill: "#fff",
+      });
+      const show = async () => {
+        shown.value = true;
+        await nextTick();
+      };
+      const replies = (type: string) =>
+        socket.sent.filter((m) => m.includes(`"type":"${type}"`)).length;
+      return { w, send, rect, show, replies, socket };
+    }
+
+    it("answers a request at once, with the drawing before it, while hidden", async () => {
+      const { w, send, rect, replies } = await hiddenCanvas();
+      send([rect(1)]);
+      send([{ type: "measureText", requestId: "m", text: "hi" }]);
+      expect(replies("textMetrics")).toBe(1);
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(1);
+      w.unmount();
+    });
+
+    it("keeps only the drawing after the newest clear of a long backlog", async () => {
+      const { w, send, rect, show, replies } = await hiddenCanvas();
+      // A visible-sized burst that overflows the cap while hidden.
+      for (let i = 0; i < 300; i++) send([rect(i)]);
+      send([{ type: "clear", color: "#000" }, rect(999)]);
+      for (let i = 0; i < 300; i++) send([rect(i)]);
+      await show();
+      for (let i = 0; i < 20; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(301);
+      expect(replies("textMetrics")).toBe(0);
+      w.unmount();
+    });
+
+    it("drops a backlog with no clear and asks the plugin to repaint when shown", async () => {
+      const { w, send, rect, show, socket } = await hiddenCanvas();
+      for (let i = 0; i < 600; i++) send([rect(i)]);
+      const resizes = () =>
+        socket.sent.filter((m) => m.includes('"type":"resize"')).length;
+      const before = resizes();
+      // What the canvas had done when the resize went out.
+      let opsAtResize: string[] = [];
+      const send0 = socket.send.bind(socket);
+      socket.send = (data: string) => {
+        if (data.includes('"type":"resize"')) opsAtResize = [...canvasOps];
+        send0(data);
+      };
+      await show();
+      for (let i = 0; i < 5; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect").length).toBeLessThan(600);
+      expect(resizes()).toBe(before + 1);
+      expect(opsAtResize.some((op) => op.startsWith("clearRect"))).toBe(true);
+      w.unmount();
+    });
+
+    it("keeps a frame's error until a full repaint draws cleanly", async () => {
+      const { w, send, rect, show } = await hiddenCanvas();
+      await show();
+      send([rect(-1)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).toContain("Invalid canvas frame");
+      send([rect(1)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).toContain("Invalid canvas frame");
+      send([{ type: "clear", color: "#000" }, rect(2)]);
+      await canvasDrawn();
+      await nextTick();
+      expect(w.text()).not.toContain("Invalid canvas frame");
+      w.unmount();
+    });
+
+    it("replays a backlog over several animation frames, and a bad frame spares the rest", async () => {
+      const { w, send, rect, show } = await hiddenCanvas();
+      for (let i = 0; i < 60; i++) send([rect(i)]);
+      send([rect(-1), { type: "measureText", requestId: "m", text: "x" }]);
+      for (let i = 60; i < 120; i++) send([rect(i)]);
+      await show();
+      await canvasDrawn();
+      const first = canvasOps.filter((op) => op === "rect").length;
+      expect(first).toBeGreaterThan(0);
+      expect(first).toBeLessThan(120);
+      for (let i = 0; i < 5; i++) await canvasDrawn();
+      expect(canvasOps.filter((op) => op === "rect")).toHaveLength(120);
+      w.unmount();
+    });
+  });
+
   it("throttles repeated canvas snapshots unless explicitly disabled", async () => {
     vi.spyOn(performance, "now")
       .mockReturnValueOnce(1000)
@@ -1618,7 +1785,7 @@ describe("streaming stub panels", () => {
     ]) {
       socket.emit("message", { data: JSON.stringify({ commands: [command] }) });
     }
-    await nextTick();
+    await canvasDrawn();
 
     const snapshots = socket.sent.filter((msg) =>
       msg.includes('"type":"snapshot"'),

@@ -11,6 +11,7 @@ import {
 import { useDebounceFn } from "@vueuse/core";
 import { useStream } from "@/composables/useStream";
 import { useTheme } from "@/composables/useTheme";
+import { usePanelActive, useRenderGate } from "@/composables/panelLifecycle";
 import PanelLoader from "@/components/PanelLoader.vue";
 import {
   CanvasScaleMode,
@@ -25,7 +26,11 @@ import {
   type CanvasRendererSize,
   type CanvasResizeOptions,
 } from "./canvas/renderer2d";
-import type { CanvasModifierState, CanvasOutgoingEvent } from "./canvas/types";
+import type {
+  CanvasFrame,
+  CanvasModifierState,
+  CanvasOutgoingEvent,
+} from "./canvas/types";
 import StreamStatusBar from "./StreamStatusBar.vue";
 
 const props = defineProps<PanelProps>();
@@ -149,13 +154,90 @@ function canvasResizeOptions(): CanvasResizeOptions {
   };
 }
 
-function onFrame(frame: string): void {
+// Frames are a command stream, drawn in order and at most a pass per
+// animation frame; none is drawn while the panel is hidden. Commands that
+// answer the plugin (or speak) never wait: a hidden panel draws its backlog
+// and the frame carrying them at once, so a plugin never stalls on a
+// background tab. A long hidden backlog keeps only the drawing since its
+// newest full clear; with no clear it is dropped, and showing the panel asks
+// the plugin to repaint (a resize event).
+const REPLY_COMMANDS = new Set(["measureText", "snapshot", "announce"]);
+const MAX_PENDING_FRAMES = 500;
+const FRAMES_PER_PASS = 50;
+const active = usePanelActive();
+let pendingFrames: CanvasFrame[] = [];
+let repaintWhenShown = false;
+const gate = useRenderGate(drawPending, active);
+
+function answersPlugin(frame: CanvasFrame): boolean {
+  return frame.commands.some((c) => REPLY_COMMANDS.has(c.type));
+}
+
+function onFrame(raw: string): void {
+  let frame: CanvasFrame;
   try {
-    renderer.render(parseCanvasFrame(frame), cfg.value?.background);
-    hasRenderedFrame.value = true;
-    frameError.value = "";
+    frame = parseCanvasFrame(raw);
   } catch (err) {
     frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
+    return;
+  }
+  pendingFrames.push(frame);
+  if (!active.value && answersPlugin(frame)) {
+    drawFrames(pendingFrames.splice(0));
+    return;
+  }
+  if (pendingFrames.length > MAX_PENDING_FRAMES) trimBacklog();
+  gate.schedule();
+}
+
+function startsWithFullClear(frame: CanvasFrame): boolean {
+  const first = frame.commands[0];
+  return first?.type === "clear" && !("width" in first) && !("height" in first);
+}
+
+// Drawing before the newest full clear is painted over, so only its replies
+// are kept, in order.
+function trimBacklog(): void {
+  let from = pendingFrames.length - 1;
+  while (from >= 0 && !startsWithFullClear(pendingFrames[from])) from--;
+  const replies = pendingFrames
+    .slice(0, from < 0 ? pendingFrames.length : from)
+    .map((frame) => ({
+      commands: frame.commands.filter((c) => REPLY_COMMANDS.has(c.type)),
+    }))
+    .filter((frame) => frame.commands.length);
+  if (from < 0) {
+    pendingFrames = replies;
+    repaintWhenShown = true;
+  } else {
+    pendingFrames = [...replies, ...pendingFrames.slice(from)];
+  }
+}
+
+// A frame's error stays shown until a full repaint (a frame opening with a
+// full clear) draws cleanly, so a broken frame is never silently wiped.
+function drawFrames(frames: CanvasFrame[]): void {
+  for (const frame of frames) {
+    try {
+      renderer.render(frame, cfg.value?.background);
+      hasRenderedFrame.value = true;
+      if (startsWithFullClear(frame)) frameError.value = "";
+    } catch (err) {
+      frameError.value = `Invalid canvas frame: ${(err as Error).message}`;
+    }
+  }
+}
+
+function drawPending(): void {
+  drawFrames(pendingFrames.splice(0, FRAMES_PER_PASS));
+  if (pendingFrames.length) {
+    gate.schedule();
+    return;
+  }
+  if (repaintWhenShown) {
+    repaintWhenShown = false;
+    renderer.render({ commands: [{ type: "clear" }] }, cfg.value?.background);
+    sendEvent({ type: "resize", ...renderer.size(), theme: theme.value });
   }
 }
 

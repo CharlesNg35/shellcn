@@ -67,10 +67,12 @@ export function useKVMembers(options: Options) {
     };
     if (from) query.cursor = from;
     if (match.value.trim()) query.match = match.value.trim();
+    // Both a failed reload and a failed "load more" show in place.
     return fetchDoc<KVMemberPage>(
       options.connectionId(),
       { routeId: routes.list, params: query },
       options.ctx(),
+      { inlineErrors: true },
     );
   }
 

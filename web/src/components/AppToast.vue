@@ -348,8 +348,8 @@ onBeforeUnmount(() => {
           v-if="item.summary"
           class="font-medium text-surface-900 dark:text-surface-0"
         >
-          {{ item.summary }}
-          <span
+          {{ item.summary
+          }}<span
             v-if="item.count > 1"
             aria-hidden="true"
             data-test="toast-count"
@@ -361,8 +361,8 @@ onBeforeUnmount(() => {
           v-if="item.detail"
           class="mt-0.5 wrap-break-word whitespace-pre-line text-muted-color"
         >
-          {{ item.detail }}
-          <span
+          {{ item.detail
+          }}<span
             v-if="item.count > 1 && !item.summary"
             aria-hidden="true"
             data-test="toast-count"
