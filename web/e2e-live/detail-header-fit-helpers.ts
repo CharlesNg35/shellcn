@@ -1,26 +1,23 @@
 import type { Locator, Page } from "@playwright/test";
-import { liveShot } from "../screens";
-import {
-  expandTree,
-  expect,
-  expectRow,
-  grid,
-  main,
-  openTreeItem,
-  test,
-} from "../smoke";
+import { liveShot } from "./screens";
+import { expect, main } from "./smoke";
 
-const WIDTHS = [1024, 768];
-const TITLE_MIN_PX = 150;
+export const WIDTHS = [1024, 768];
 
-function detailHeader(page: Page): Locator {
+export const TITLE_MIN_PX = 150;
+
+export function detailHeader(page: Page): Locator {
   return main(page).locator("header").last();
 }
 
 // The title keeps a readable width (or its whole text, when shorter), nothing
 // spills out of the header, and every action stays reachable: inline or in the
 // More menu.
-async function expectHeaderFits(page: Page, actions: string[]): Promise<void> {
+
+export async function expectHeaderFits(
+  page: Page,
+  actions: string[],
+): Promise<void> {
   const header = detailHeader(page);
   const title = header.getByRole("heading", { level: 2 });
   await expect(async () => {
@@ -66,7 +63,7 @@ async function expectHeaderFits(page: Page, actions: string[]): Promise<void> {
   await expect(menu).toBeHidden();
 }
 
-async function atEachWidth(
+export async function atEachWidth(
   page: Page,
   name: string,
   actions: string[],
@@ -77,57 +74,16 @@ async function atEachWidth(
     await liveShot(page, `${name}-${width}`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(
-    detailHeader(page).getByRole("button", { name: "More actions" }),
-  ).toBeHidden();
+  await expect.poll(() => inlineActions(detailHeader(page))).toEqual(actions);
 }
 
-test("ldap: an entry's title keeps its room beside the header actions", async ({
-  page,
-  connectLive,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("ldap");
-  await expandTree(page, ["Directory"]);
-  await openTreeItem(page, "dc=live");
-  const header = detailHeader(page);
-  await expect(header.getByRole("heading", { name: "dc=live" })).toBeVisible({
-    timeout: 20_000,
-  });
-  const actions = await header.getByRole("button").evaluateAll((els) =>
+// Labels of the header actions shown inline; menus and the More button
+// carry aria-haspopup.
+export function inlineActions(header: Locator): Promise<string[]> {
+  return header.getByRole("button").evaluateAll((els) =>
     els
       .filter((el) => !el.hasAttribute("aria-haspopup"))
       .map((el) => el.getAttribute("aria-label") ?? "")
       .filter(Boolean),
   );
-  expect(actions.length).toBeGreaterThan(1);
-  await atEachWidth(page, "ldap-entry-header", actions);
-});
-
-test("docker: a container's title keeps its room beside the header actions", async ({
-  page,
-  connectLive,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("docker");
-  await openTreeItem(page, "Containers");
-  await expectRow(page, "live-logger");
-  await grid(page)
-    .getByRole("row")
-    .filter({ hasText: "live-logger" })
-    .first()
-    .getByRole("gridcell")
-    .nth(1)
-    .click();
-  const header = detailHeader(page);
-  await expect(header.getByRole("button", { name: "Remove" })).toBeVisible({
-    timeout: 20_000,
-  });
-  const actions = await header.getByRole("button").evaluateAll((els) =>
-    els
-      .filter((el) => !el.hasAttribute("aria-haspopup"))
-      .map((el) => el.getAttribute("aria-label") ?? "")
-      .filter(Boolean),
-  );
-  await atEachWidth(page, "docker-container-header", actions);
-});
+}

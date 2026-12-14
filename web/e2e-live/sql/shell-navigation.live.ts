@@ -1,7 +1,4 @@
-import type { Page } from "@playwright/test";
-import { a11yViolations } from "../a11y";
 import { connectionSpecs } from "../connections";
-import { live } from "../env";
 import {
   createConnection,
   fieldControl,
@@ -14,54 +11,9 @@ import { pluginManifest } from "../manifest";
 import { startPerf } from "../perf";
 import { snap, snapCurrent } from "../snap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
+import { pg, seed, sidebarReady } from "../shell-navigation-helpers";
 
 test.use({ video: "on" });
-
-const pg = live.targets.postgres;
-
-// Seeds PostgreSQL connections through the API, a few at a time.
-async function seed(page: Page, prefix: string, from: number, to: number) {
-  const ids: string[] = [];
-  for (let i = from; i < to; i += 25) {
-    const batch = Array.from({ length: Math.min(25, to - i) }, (_, k) => i + k);
-    const made = await Promise.all(
-      batch.map((n) =>
-        api<{ id: string }>(page, "POST", "/connections", {
-          name: `${prefix}-${String(n).padStart(4, "0")}`,
-          protocol: "postgresql",
-          transport: "direct",
-          config: {
-            host: pg.host,
-            port: pg.port,
-            database: pg.database,
-            username: pg.user,
-            password: pg.password,
-          },
-          preserveCredentials: [],
-          recording: {},
-          environment: n % 10 === 0 ? "prod" : "dev",
-        }),
-      ),
-    );
-    ids.push(...made.map((c) => c.id));
-  }
-  return ids;
-}
-
-async function sidebarReady(
-  page: Page,
-): Promise<{ readyMs: number; fcpMs: number }> {
-  const started = Date.now();
-  await page.goto("/");
-  await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
-  const readyMs = Date.now() - started;
-  const fcpMs = await page.evaluate(
-    () =>
-      performance.getEntriesByName("first-contentful-paint")[0]?.startTime ??
-      -1,
-  );
-  return { readyMs, fcpMs: Math.round(fcpMs) };
-}
 
 test("every connection stays reachable with a thousand of them", async ({
   page,
@@ -147,7 +99,7 @@ test("every connection stays reachable with a thousand of them", async ({
   }
 });
 
-test("relational and cluster plugins land on their overview", async ({
+test("a relational plugin lands on its databases", async ({
   page,
   connectLive,
 }) => {
@@ -157,20 +109,6 @@ test("relational and cluster plugins land on their overview", async ({
     "Databases",
   );
   await snap(page, "postgres-landing");
-
-  await connectLive("kubernetes");
-  await expect(tabs.locator('[aria-current="page"]')).toContainText("Overview");
-  await expect(
-    main(page).getByRole("treeitem", { name: "Overview", exact: true }),
-  ).toBeVisible();
-  await snap(page, "kubernetes-landing");
-
-  await connectLive("docker");
-  await expect(tabs.locator('[aria-current="page"]')).toContainText("Overview");
-  await expect(
-    main(page).getByText("Select an item from the tree."),
-  ).toHaveCount(0);
-  await snap(page, "docker-landing");
 });
 
 test("a refused connection explains itself, tests and recovers", async ({
@@ -236,48 +174,6 @@ for (const [plugin, label] of [
     await snap(page, `connect-auth-${plugin}`);
   });
 }
-
-test("the keyboard reaches everything without stealing terminal keys", async ({
-  page,
-  connectLive,
-}) => {
-  const conn = await connectLive("ssh");
-  const term = page.locator(".xterm").first();
-  await expect(term).toBeVisible({ timeout: 30_000 });
-  await term.click();
-  await page.keyboard.press("Alt+w");
-  await expect(term).toBeVisible();
-  await page.keyboard.type("?");
-  await expect(page.locator('[data-test="shortcuts-dialog"]')).toBeHidden();
-
-  await page.locator("body").click({ position: { x: 5, y: 5 } });
-  await page.goto("/");
-  await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
-  await page.keyboard.press("Shift+?");
-  const sheet = page.locator('[data-test="shortcuts-dialog"]');
-  await expect(sheet).toBeVisible();
-  await snapCurrent(page, "shortcuts");
-  await page.keyboard.press("Escape");
-  await expect(sheet).toBeHidden();
-
-  await page.keyboard.press("Control+k");
-  const palette = page.locator('[data-test="command-palette"]');
-  await expect(palette).toBeVisible();
-  await snapCurrent(page, "palette-empty");
-  await page.keyboard.type(conn.name);
-  await snapCurrent(page, "palette-query");
-  await page.keyboard.press("Enter");
-  await expect(palette).toBeHidden();
-  await expect(main(page)).toContainText(conn.name);
-
-  // Focus is in the terminal now, which keeps Ctrl+K; Ctrl+Shift+P still works.
-  await page.keyboard.press("Control+Shift+P");
-  await expect(palette).toBeVisible();
-  await expect(palette.getByRole("combobox")).toBeFocused();
-  await page.keyboard.type("open settings");
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/settings/);
-});
 
 test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   page,
@@ -348,41 +244,6 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   await expect(sheet).toContainText("⌘ K");
   await expect(sheet).toContainText("Ctrl W");
   await snapCurrent(page, "mac-shortcuts");
-});
-
-test("the shortcut sheet scrolls from the keyboard and passes axe", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
-  await page.keyboard.press("Shift+?");
-  const region = page.getByRole("region", { name: "Shortcut list" });
-  await expect(region).toBeVisible();
-  const overflows = await region.evaluate(
-    (el) => el.scrollHeight > el.clientHeight,
-  );
-  if (overflows) {
-    await region.focus();
-    await page.keyboard.press("End");
-    await expect
-      .poll(() => region.evaluate((el) => el.scrollTop))
-      .toBeGreaterThan(0);
-    await expect(region.locator("dt").last()).toBeInViewport();
-    await page.keyboard.press("Home");
-    await expect(region.getByText("Open a column header's menu")).toBeVisible();
-  }
-  for (const dark of [false, true]) {
-    await page.evaluate(
-      (d) => document.documentElement.classList.toggle("dark", d),
-      dark,
-    );
-    expect(
-      await a11yViolations(page, { include: '[role="dialog"]' }),
-      `shortcut sheet (${dark ? "dark" : "light"})`,
-    ).toEqual([]);
-  }
-  await snapCurrent(page, "shortcut-sheet-scrolled");
 });
 
 test("dragging in a long list moves the row picked up, and the menu moves it too", async ({
@@ -573,36 +434,6 @@ test("dragging in a long list moves the row picked up, and the menu moves it too
   }
 });
 
-for (const width of [1920, 1280, 1024, 390]) {
-  test(`the shell fits a ${width}px window`, async ({ page }) => {
-    const height = width === 390 ? 844 : 900;
-    await page.setViewportSize({ width, height });
-    await page.goto("/");
-    await expect(page.getByRole("main")).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-    await snap(page, `home-${width}`);
-
-    if (width === 390) {
-      await page.getByRole("button", { name: "Open navigation" }).click();
-      await expect(
-        page.getByRole("navigation", { name: "Connections" }),
-      ).toBeVisible();
-      await snapCurrent(page, `drawer-${width}`);
-      await page.keyboard.press("Escape");
-    } else if (width < 1280) {
-      await expect(
-        page.getByRole("button", { name: "Expand sidebar" }),
-      ).toBeVisible();
-    }
-
-    await page.goto("/settings");
-    await snap(page, `settings-${width}`);
-  });
-}
-
 for (const [width, height] of [
   [1440, 900],
   [1280, 900],
@@ -657,28 +488,6 @@ for (const [width, height] of [
   });
 }
 
-test("the sidebar stays open below 1280px once pinned, across reloads", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await page.getByRole("button", { name: "Pin sidebar open" }).click();
-  await page.reload();
-  const sidebar = page.locator('[data-test="app-sidebar"]');
-  await expect(
-    page.getByRole("button", { name: "Unpin sidebar" }),
-  ).toBeVisible();
-  await expect(sidebar.getByRole("link", { name: "ShellCN" })).toBeVisible();
-  await expect(sidebar.getByText("ShellCN", { exact: true })).toBeHidden();
-  expect((await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
-  await snap(page, "sidebar-pinned-1100");
-  await page.getByRole("button", { name: "Unpin sidebar" }).click();
-  await expect(
-    page.getByRole("button", { name: "Expand sidebar" }),
-  ).toBeVisible();
-});
-
 test("Settings density and page size change an open table", async ({
   page,
 }) => {
@@ -727,49 +536,6 @@ test("Settings density and page size change an open table", async ({
   await page.evaluate(() => localStorage.removeItem("shellcn.preferences"));
 });
 
-test("a changed SSH host key is a server identity warning with a deliberate trust path", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const ssh = live.targets.ssh;
-  const name = uniqueName("live-keychanged");
-  await page.goto("/");
-  const pinned = `SHA256:${"A".repeat(43)}`;
-  await api(page, "POST", "/connections", {
-    name,
-    protocol: "ssh",
-    transport: "direct",
-    config: {
-      host: ssh.host,
-      port: ssh.port,
-      user: ssh.user,
-      password: ssh.password,
-      host_key: pinned,
-    },
-    preserveCredentials: [],
-    recording: {},
-    environment: "dev",
-  });
-  await openConnection(page, name);
-  const card = main(page);
-  await expect(card.getByText("Server identity changed")).toBeVisible({
-    timeout: 30_000,
-  });
-  await expect(card.getByText("This may be an attack")).toBeVisible();
-  await expect(card.getByTestId("trust-expected")).toContainText(pinned);
-  await expect(card.getByTestId("trust-fingerprint")).toContainText(
-    /SHA256:[A-Za-z0-9+/]{43}/,
-  );
-  await expect(card.getByText("Authentication failed")).toHaveCount(0);
-  await snapCurrent(page, "host-key-changed");
-  await card
-    .getByRole("button", { name: "Trust the new host key and connect" })
-    .click();
-  await expect(card.getByRole("button", { name: "Disconnect" })).toBeVisible({
-    timeout: 30_000,
-  });
-});
-
 test("home keeps connections that need attention across reloads", async ({
   page,
 }) => {
@@ -813,45 +579,6 @@ test("home keeps connections that need attention across reloads", async ({
     .filter({ has: page.getByText("Need attention", { exact: true }) });
   await expect(stat.locator("dd")).not.toHaveText("0");
   await snap(page, "home-attention-after-reload");
-});
-
-test("a palette action runs once and never replays when the workspace comes back", async ({
-  page,
-  connectLive,
-}) => {
-  test.setTimeout(180_000);
-  const conn = await connectLive("docker");
-  const shellDialog = page
-    .getByRole("dialog")
-    .filter({ hasText: "Docker Shell" })
-    .filter({ hasNot: page.locator('[data-test="command-palette"]') });
-
-  await page.keyboard.press("ControlOrMeta+k");
-  const palette = page.locator('[data-test="command-palette"]');
-  await expect(palette).toBeVisible();
-  await page.keyboard.insertText("Docker Shell");
-  await page.keyboard.press("Enter");
-  await expect(shellDialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(shellDialog).toBeHidden();
-
-  await main(page).getByRole("button", { name: "Disconnect" }).click();
-  await expect(
-    main(page).getByRole("button", { name: "Connect", exact: true }),
-  ).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(page).toHaveURL(/\/settings/);
-
-  await selectConnection(page, conn.name, { goto: false });
-  await main(page)
-    .getByRole("button", { name: "Connect", exact: true })
-    .click();
-  await expect(
-    main(page).getByRole("button", { name: "Disconnect" }),
-  ).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(1500);
-  await expect(shellDialog).toHaveCount(0);
-  await snapCurrent(page, "palette-action-not-replayed");
 });
 
 test("a tree node opens its own menu from the mouse and the keyboard", async ({
