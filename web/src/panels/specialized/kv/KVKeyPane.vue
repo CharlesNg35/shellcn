@@ -101,7 +101,7 @@ const tableVirtualScroller = computed(() =>
         severity="secondary"
         class="shrink-0"
         aria-label="Refresh keys"
-        title="Refresh keys"
+        v-tooltip.bottom="'Refresh keys'"
         :disabled="keys.loading.value"
         @click="emit('refresh')"
       >

@@ -266,17 +266,19 @@ function onCheckClick(event: MouseEvent, index: number): void {
     class="flex h-full min-h-0 flex-col outline-none"
     :style="{ '--file-cols': cols.template.value }"
   >
-    <template v-if="loading">
-      <p
-        v-if="slowLoad"
-        role="status"
-        class="px-4 pt-3 text-xs text-muted-color"
-        data-test="file-list-slow"
+    <p
+      v-if="loading"
+      role="status"
+      class="px-4 text-xs text-muted-color empty:hidden"
+      :class="slowLoad ? 'pt-3' : ''"
+      data-test="file-list-slow"
+    >
+      <template v-if="slowLoad"
+        >Still waiting for the server. Some take a few seconds to
+        connect.</template
       >
-        Still waiting for the server. Some take a few seconds to connect.
-      </p>
-      <SkeletonList />
-    </template>
+    </p>
+    <SkeletonList v-if="loading" />
     <PanelError
       v-else-if="error"
       :message="error"

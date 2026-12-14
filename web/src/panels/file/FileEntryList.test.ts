@@ -207,7 +207,9 @@ describe("FileEntryList loading", () => {
     vi.useFakeTimers();
     try {
       const w = render({ loading: true });
-      expect(w.find('[data-test="file-list-slow"]').exists()).toBe(false);
+      const status = w.find('[data-test="file-list-slow"]');
+      expect(status.attributes("role")).toBe("status");
+      expect(status.text()).toBe("");
       vi.advanceTimersByTime(2000);
       await nextTick();
       expect(w.find('[data-test="file-list-slow"]').text()).toContain(
