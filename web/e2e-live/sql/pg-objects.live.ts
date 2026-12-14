@@ -229,6 +229,7 @@ test.describe("PostgreSQL database objects", () => {
     );
     await main(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(main(page)).toContainText("creates a new function");
+    await liveShot(page, "pg-function-editor-refused");
     expect(
       psql(
         `SELECT count(*) FROM pg_proc WHERE proname = 'double' AND pronamespace = '${schema}'::regnamespace`,
