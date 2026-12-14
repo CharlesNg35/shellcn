@@ -296,6 +296,30 @@ INSERT INTO %[1]s VALUES
 		}
 	})
 
+	t.Run("a procedure shows every result set it returns", func(t *testing.T) {
+		proc := "it_sets_" + suffix
+		t.Cleanup(func() { _, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+proc) })
+		editor := openEditor(ctx, t, s, "")
+		mustRun(t, editor, "CREATE PROCEDURE "+proc+"() BEGIN SELECT 1 AS first_set; SELECT 'two' AS second_set, 2 AS n UNION ALL SELECT 'three', 3; END")
+		frame := mustRun(t, editor, "CALL "+proc+"()")
+		statements, _ := frame["statements"].([]any)
+		if len(statements) != 1 {
+			t.Fatalf("statements = %#v", frame["statements"])
+		}
+		first := statements[0].(map[string]any)
+		more, _ := first["more"].([]any)
+		if fmt.Sprint(first["columns"]) != "[first_set]" || len(more) != 1 {
+			t.Fatalf("first = %#v", first)
+		}
+		second := more[0].(map[string]any)
+		if fmt.Sprint(second["columns"]) != "[second_set n]" || fmt.Sprint(second["rows"]) != "[[two 2] [three 3]]" || fmt.Sprint(second["rowCount"]) != "2" {
+			t.Fatalf("second = %#v", second)
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+	})
+
 	t.Run("read-only mode blocks disguised writes", func(t *testing.T) {
 		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true})
 		for _, q := range []string{"SELECT * FROM " + table + " INTO OUTFILE '/tmp/x'", "/*!50000 DELETE FROM " + table + " */"} {

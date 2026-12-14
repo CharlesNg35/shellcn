@@ -428,7 +428,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			partial := res.Truncated && len(res.Rows) > 0
 			tail := ""
 			if partial {
-				res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+				maskResult(&res, q.MaskedColumns)
 				results = append(results, res)
 				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
 			}
@@ -440,7 +440,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			}
 			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
 		}
-		res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+		maskResult(&res, q.MaskedColumns)
 		results = append(results, res)
 	}
 	out := QueryResult{RequestID: req.RequestID, Statements: results}
@@ -455,6 +455,13 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	out.Truncated = last.Truncated
 	out.RowLimit = last.RowLimit
 	return out, nil
+}
+
+func maskResult(res *StatementResult, mask plugin.ColumnMask) {
+	res.Rows = mask.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
+	for i := range res.More {
+		maskResult(&res.More[i], mask)
+	}
 }
 
 // opensTransaction reports a manual-commit request that needs a transaction

@@ -505,4 +505,30 @@ test.describe("MySQL", () => {
     await expectSingleValue(page, "18446744073709551615");
     await expectSingleValue(page, "12345678901234567890.0123456789");
   });
+
+  test("a procedure call shows every result set it returns", async ({
+    page,
+  }) => {
+    await openConnection(page, writableMy);
+    await openTreeItem(page, ["Databases", "shop", "edge_types"]);
+    const main = page.getByRole("main");
+    await main.getByRole("tab", { name: "SQL" }).click();
+    await runSql(
+      page,
+      "CREATE PROCEDURE IF NOT EXISTS live_two_sets() BEGIN SELECT 'alpha' AS first_set; SELECT 'beta' AS second_set UNION ALL SELECT 'gamma'; END",
+      true,
+    );
+    await expect(
+      main.locator('[data-test="query-result-summary"]'),
+    ).toContainText("CREATE");
+    await runSql(page, "CALL live_two_sets()", true);
+    const tabs = main.locator('[data-test="query-statement-tab"]');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toContainText("2 rows");
+    await tabs.nth(0).click();
+    await expectSingleValue(page, "alpha");
+    await tabs.nth(1).click();
+    await expectSingleValue(page, "gamma");
+    await snap(page, "mysql-call-result-sets");
+  });
 });

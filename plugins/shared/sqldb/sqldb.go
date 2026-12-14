@@ -75,6 +75,9 @@ type StatementResult struct {
 	RowLimit  int  `json:"rowLimit,omitempty"`
 	// Range is where the statement sits in the request query.
 	Range *TextRange `json:"range,omitempty"`
+	// More holds the further result sets of a statement that returns several,
+	// such as a stored procedure call.
+	More []StatementResult `json:"more,omitempty"`
 }
 
 type ColumnSpec struct {

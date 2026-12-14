@@ -36,7 +36,11 @@ func (c *fakeConn) Run(ctx context.Context, statement string, limit int) (Statem
 	if strings.Contains(statement, "boom") {
 		return StatementResult{}, errors.New("syntax error")
 	}
-	return StatementResult{Statement: statement, Columns: []string{"password", "n"}, Rows: [][]any{{"secret", 1}}, RowLimit: limit}, nil
+	res := StatementResult{Statement: statement, Columns: []string{"password", "n"}, Rows: [][]any{{"secret", 1}}, RowLimit: limit}
+	if strings.HasPrefix(statement, "CALL") {
+		res.More = []StatementResult{{Statement: statement, Columns: []string{"api_token"}, Rows: [][]any{{"secret"}}}}
+	}
+	return res, nil
 }
 
 func (c *fakeConn) Broken() bool { return false }
@@ -158,6 +162,22 @@ func TestQueryStreamPinsOneConnectionAcrossRuns(t *testing.T) {
 	}
 	if got := strings.Join(conn.ran, "|"); got != "BEGIN|SELECT 1|ROLLBACK" {
 		t.Fatalf("ran %q", got)
+	}
+}
+
+func TestQueryStreamRedactsEveryResultSetOfAStatement(t *testing.T) {
+	_, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 10, MaskedColumns: plugin.DefaultColumnMask()})
+	frame := send(t, in, out, QueryRequest{Query: "CALL two_sets()", RequestID: "c"})
+	statements, _ := frame["statements"].([]any)
+	if len(statements) != 1 {
+		t.Fatalf("frame = %#v", frame)
+	}
+	more, _ := statements[0].(map[string]any)["more"].([]any)
+	if len(more) != 1 {
+		t.Fatalf("the second result set is missing: %#v", statements[0])
+	}
+	if cell := more[0].(map[string]any)["rows"].([]any)[0].([]any)[0]; cell != plugin.RedactedValue {
+		t.Fatalf("a secret column in a later result set was sent: %#v", cell)
 	}
 }
 

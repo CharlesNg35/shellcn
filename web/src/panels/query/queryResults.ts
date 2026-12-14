@@ -36,6 +36,8 @@ export interface StatementResult {
   truncated?: boolean;
   rowLimit?: number;
   range?: TextRange;
+  // Further result sets of the same statement, e.g. a procedure call.
+  more?: StatementResult[];
 }
 
 // What the stream's session allows, sent once when it opens.
@@ -80,7 +82,12 @@ export function answersRequest(
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
   if (frame.statements?.length) {
-    return frame.statements.map((s) => ({ ...s, rows: s.rows ?? [] }));
+    return frame.statements.flatMap(({ more, ...s }) =>
+      [
+        s,
+        ...(more ?? []).map((m) => ({ ...m, range: m.range ?? s.range })),
+      ].map((r) => ({ ...r, rows: r.rows ?? [] })),
+    );
   }
   return [
     {
@@ -96,6 +103,17 @@ export function statementResults(frame: QueryFrame): StatementResult[] {
       range: frame.range,
     },
   ];
+}
+
+// resultIndex is where a statement's first result sits among the flattened
+// results, after the extra result sets of the statements before it.
+export function resultIndex(
+  statements: StatementResult[] | undefined,
+  statement: number,
+): number {
+  return (statements ?? [])
+    .slice(0, statement)
+    .reduce((n, s) => n + 1 + (s.more?.length ?? 0), 0);
 }
 
 const WRITE_TAG =

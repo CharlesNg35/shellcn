@@ -183,36 +183,24 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		c.trackFailure(err)
 		return sqldb.StatementResult{}, c.fail(err)
 	}
-	out := sqldb.StatementResult{Statement: statement, RowLimit: limit}
-	columns, err := rows.Columns()
+	out, limitStop, err := c.readResultSet(ctx, rows, statement, limit, stop, true)
 	if err != nil {
 		_ = rows.Close()
 		return sqldb.StatementResult{}, c.fail(err)
 	}
-	out.Columns = columns
-	out.ColumnTypes = databaseTypes(rows)
-	limitStop := false
-	var drain *sqldb.Drain
-	for rows.Next() {
-		if len(out.Rows) >= limit {
-			out.Truncated = true
-			if c.readOnly {
-				limitStop = true
-				stop()
-				break
-			}
-			if drain == nil {
-				drain = sqldb.StartDrain(ctx, out)
-			}
-			drain.Row()
-			continue
-		}
-		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
+	columns := out.Columns
+	for !limitStop && ctx.Err() == nil && rows.NextResultSet() {
+		next, stopped, err := c.readResultSet(ctx, rows, statement, limit, stop, false)
 		if err != nil {
 			_ = rows.Close()
 			return sqldb.StatementResult{}, c.fail(err)
 		}
-		out.Rows = append(out.Rows, values)
+		limitStop = stopped
+		// A procedure call ends with a status result that has no columns.
+		if len(next.Columns) > 0 {
+			next.RowCount = int64(len(next.Rows))
+			out.More = append(out.More, next)
+		}
 	}
 	closeErr := rows.Close()
 	if err := errors.Join(rows.Err(), closeErr); err != nil {
@@ -241,6 +229,43 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	out.ElapsedMS = time.Since(start).Milliseconds()
 	c.trackSuccess(ctx, statement)
 	return out, nil
+}
+
+// readResultSet reads the current result set, keeping at most limit rows.
+// Past the limit a read-only session stops the statement; a writable one
+// reads on, since stopping would leave a procedure or write half done. Only
+// the first set reports drain progress.
+func (c *queryConn) readResultSet(ctx context.Context, rows *sql.Rows, statement string, limit int, stop func(), first bool) (sqldb.StatementResult, bool, error) {
+	out := sqldb.StatementResult{Statement: statement, RowLimit: limit}
+	columns, err := rows.Columns()
+	if err != nil {
+		return out, false, err
+	}
+	out.Columns = columns
+	out.ColumnTypes = databaseTypes(rows)
+	var drain *sqldb.Drain
+	for rows.Next() {
+		if len(out.Rows) >= limit {
+			out.Truncated = true
+			if c.readOnly {
+				stop()
+				return out, true, nil
+			}
+			if first {
+				if drain == nil {
+					drain = sqldb.StartDrain(ctx, out)
+				}
+				drain.Row()
+			}
+			continue
+		}
+		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
+		if err != nil {
+			return out, false, err
+		}
+		out.Rows = append(out.Rows, values)
+	}
+	return out, false, nil
 }
 
 // trackSuccess follows the transaction state after a statement. With
