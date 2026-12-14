@@ -330,7 +330,7 @@ func helmRollbackAction() plugin.Action {
 		Target:        "${record.release} to revision ${record.revision}",
 		ConfirmPhrase: "${record.release}",
 		Confirm:       true,
-		ConfirmText:   "Re-apply this revision's manifests and values as a new revision? Resources added since are deleted, and Pods restart where their spec changes.",
+		ConfirmText:   "Re-apply this revision's manifests and values as a new revision? Resources added since are deleted, and Pods restart where their spec changes. Rolling back needs permission to delete resources.",
 		EnabledWhen:   &plugin.Condition{AllOf: []plugin.Rule{{Field: "current", Op: plugin.OpNeq, Value: true}}},
 	}
 }

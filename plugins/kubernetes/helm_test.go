@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -208,6 +209,35 @@ func TestHelmRollbackValidatesItsTarget(t *testing.T) {
 		if _, err := HelmRollback(rc(sess, params)); !errors.Is(err, plugin.ErrInvalidInput) {
 			t.Errorf("params %v: err = %v, want invalid input", params, err)
 		}
+	}
+}
+
+func TestHelmRollbackNeedsDeletePermission(t *testing.T) {
+	sess := connectTo(t, http.NewServeMux())
+	params := map[string]string{"namespace": "prod", "name": "web", "revision": "1"}
+
+	if _, err := HelmRollback(rc(sess, params)); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("without the core's check: err = %v, want forbidden", err)
+	}
+
+	var asked []string
+	deny := func(_ context.Context, perm string, risk plugin.RiskLevel) error {
+		asked = append(asked, perm)
+		if perm == permDelete && risk == plugin.RiskDestructive {
+			return plugin.ErrForbidden
+		}
+		return nil
+	}
+	if _, err := HelmRollback(rc(sess, params).WithPermissionCheck(deny)); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("write without delete: err = %v, want forbidden", err)
+	}
+	if len(asked) != 1 || asked[0] != permDelete {
+		t.Fatalf("asked %v, want only %s", asked, permDelete)
+	}
+
+	allow := func(context.Context, string, plugin.RiskLevel) error { return nil }
+	if _, err := HelmRollback(rc(sess, params).WithPermissionCheck(allow)); errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("with delete the rollback must reach the cluster, got %v", err)
 	}
 }
 

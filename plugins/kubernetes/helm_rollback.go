@@ -52,7 +52,7 @@ func (g helmGetter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 func (s *Session) helmConfig(ns string) (*action.Configuration, error) {
 	cfg := action.NewConfiguration(action.ConfigurationSetLogger(slog.DiscardHandler))
 	if err := cfg.Init(helmGetter{s: s, ns: ns}, ns, "secret"); err != nil {
-		return nil, fmt.Errorf("%w: helm: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: helm: %v", plugin.ErrUnavailable, err) //nolint:errorlint // classified as unavailable, never the cause's status
 	}
 	return cfg, nil
 }
@@ -67,6 +67,10 @@ func HelmRollback(rc *plugin.RequestContext) (any, error) {
 	revision, err := strconv.Atoi(strings.TrimSpace(rc.Param("revision")))
 	if err != nil || revision <= 0 {
 		return nil, fmt.Errorf("%w: revision must be a positive number", plugin.ErrInvalidInput)
+	}
+	// A rollback deletes the resources added since the target revision.
+	if err := rc.Require(permDelete, plugin.RiskDestructive); err != nil {
+		return nil, err
 	}
 	cfg, err := s.helmConfig(ns)
 	if err != nil {
@@ -88,9 +92,9 @@ func HelmRollback(rc *plugin.RequestContext) (any, error) {
 func helmError(err error) error {
 	switch {
 	case errors.Is(err, driver.ErrReleaseNotFound):
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err) //nolint:errorlint // classified, never the cause's status
 	case errors.Is(err, driver.ErrNoDeployedReleases), strings.Contains(err.Error(), "another operation"):
-		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
+		return fmt.Errorf("%w: %v", plugin.ErrConflict, err) //nolint:errorlint // classified, never the cause's status
 	}
 	return err
 }
