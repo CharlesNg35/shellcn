@@ -1,4 +1,5 @@
 import {
+  computed,
   nextTick,
   onActivated,
   onDeactivated,
@@ -11,6 +12,7 @@ import {
   type Ref,
   type WatchSource,
 } from "vue";
+import type { PanelProps } from "@/panels/core/types";
 import { stagesWanted, type StageName } from "./stageDemand";
 
 export interface StageRect {
@@ -129,4 +131,71 @@ export function usePersistentStagePanel<Handle>(
   }
 
   return { placeholder, setPlaceholder, scheduleRectUpdate };
+}
+
+export interface StagePanelHandle<Config> {
+  key: string;
+  connectionId: string;
+  config: Config;
+  resource?: PanelProps["resource"];
+  record?: PanelProps["record"];
+}
+
+export type ConfiguredStagePanelOptions<Config, Entry> = Pick<
+  PersistentStagePanelOptions<StagePanelHandle<Config>>,
+  "stage" | "register" | "activate" | "deactivate" | "unregister" | "updateRect"
+> & {
+  // Tags the derived stage key when the host gives no panelKey.
+  panel: string;
+  entries: Readonly<Ref<Entry[]>>;
+};
+
+// useConfiguredStagePanel binds a manifest panel to its stage registry: a
+// stable key per panel instance, its live entry, and the handle registered
+// whenever the panel's connection, resource, record or config changes.
+export function useConfiguredStagePanel<Config, Entry extends { key: string }>(
+  props: PanelProps,
+  options: ConfiguredStagePanelOptions<Config, Entry>,
+) {
+  const config = computed(() => props.config as Config | undefined);
+  const stageKey = computed(
+    () =>
+      props.panelKey ??
+      JSON.stringify({
+        panel: options.panel,
+        connectionId: props.connectionId,
+        source: props.source,
+        resource: props.resource?.uid,
+        record: props.record,
+        config: props.config,
+      }),
+  );
+  const entry = computed(() =>
+    options.entries.value.find((item) => item.key === stageKey.value),
+  );
+  const handle = computed<StagePanelHandle<Config> | null>(() =>
+    config.value
+      ? {
+          key: stageKey.value,
+          connectionId: props.connectionId,
+          config: config.value,
+          resource: props.resource,
+          record: props.record,
+        }
+      : null,
+  );
+  const { setPlaceholder } = usePersistentStagePanel({
+    ...options,
+    stageKey,
+    handle,
+    watchSource: () => [
+      stageKey.value,
+      props.connectionId,
+      props.resource,
+      props.record,
+      props.config,
+    ],
+    deep: true,
+  });
+  return { config, stageKey, entry, setPlaceholder };
 }
