@@ -37,7 +37,7 @@ let removeBeforeGuard: (() => void) | undefined;
 let removeAfterGuard: (() => void) | undefined;
 let removeErrorGuard: (() => void) | undefined;
 const API_ERROR_TOAST_DEDUPE_MS = 10_000;
-let lastApiErrorToast: { key: string; shownAt: number } | undefined;
+const shownApiErrorToasts = new Map<string, number>();
 let apiErrorToasts: ToastMessageOptions[] = [];
 
 // A failure under the previous scope says nothing about the new one.
@@ -47,7 +47,7 @@ watch(
   () => {
     for (const message of apiErrorToasts) toast.remove(message);
     apiErrorToasts = [];
-    lastApiErrorToast = undefined;
+    shownApiErrorToasts.clear();
   },
 );
 
@@ -59,25 +59,24 @@ function stopRouteLoading(): void {
   routeLoading.value = false;
 }
 
-// A refused scope (a context without access) fails every list in one burst,
-// each with its own resource in the message: one "Not allowed" says it.
+// A refused scope (a context without access) fails several requests at once,
+// often in interleaved repeats: each distinct failure shows once per window.
 function shouldShowApiErrorToast(err: ApiError): boolean {
   const now = Date.now();
-  const key = err.status === 403 ? "403" : `${err.status}:${err.message}`;
-  if (
-    lastApiErrorToast?.key === key &&
-    now - lastApiErrorToast.shownAt < API_ERROR_TOAST_DEDUPE_MS
-  ) {
-    return false;
+  for (const [key, shownAt] of shownApiErrorToasts) {
+    if (now - shownAt >= API_ERROR_TOAST_DEDUPE_MS)
+      shownApiErrorToasts.delete(key);
   }
-  lastApiErrorToast = { key, shownAt: now };
+  const key = `${err.status}:${err.message}`;
+  if (shownApiErrorToasts.has(key)) return false;
+  shownApiErrorToasts.set(key, now);
   return true;
 }
 
 // 401 → re-login; 403/network/server errors → toast. 400/404/409 pass through
 // to the caller for inline handling so feedback isn't duplicated.
 onMounted(() => {
-  lastApiErrorToast = undefined;
+  shownApiErrorToasts.clear();
   removeBeforeGuard = router.beforeEach((to, from) => {
     if (to.fullPath === from.fullPath) return;
     stopRouteLoading();
@@ -132,7 +131,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   setApiErrorHandler(null);
-  lastApiErrorToast = undefined;
+  shownApiErrorToasts.clear();
   removeBeforeGuard?.();
   removeAfterGuard?.();
   removeErrorGuard?.();

@@ -809,7 +809,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}
 	}
 	endAccess := closeWith(accessEndedStatus, accessEndedReason)
-	defer s.trackLiveStream(streamCtx, res, func() {
+	defer s.trackLiveStream(streamCtx, res, settings, func() {
 		accessEnded.Store(true)
 		endAccess()
 	}, closeWith(websocket.StatusServiceRestart, settingsChangedReason))()

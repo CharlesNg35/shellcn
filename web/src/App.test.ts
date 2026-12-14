@@ -279,7 +279,7 @@ describe("App shell", () => {
     expect(addToast).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a burst of refusals once and clears it when the scope changes", async () => {
+  it("shows each refusal of a burst once, keeps a different one, and clears them when the scope changes", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1_000);
     addToast.mockClear();
     removeToast.mockClear();
@@ -294,17 +294,26 @@ describe("App shell", () => {
     mount(App, { global: { plugins: [pinia, router] } });
     await flushPromises();
 
-    for (const kind of ["pods", "namespaces", "events"]) {
+    for (const kind of ["pods", "namespaces", "pods", "namespaces"]) {
       reportApiError(new ApiError(403, `${kind} is forbidden`));
     }
     await flushPromises();
-    expect(addToast).toHaveBeenCalledTimes(1);
+    expect(addToast).toHaveBeenCalledTimes(2);
+    expect(addToast.mock.calls.map(([m]) => m.detail)).toEqual([
+      "pods is forbidden",
+      "namespaces is forbidden",
+    ]);
 
     const scope = useScopeStore();
     scope.configure("a", [{ param: "context" }]);
     scope.set("a", "context", "prod");
     await flushPromises();
     expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[0]![0]);
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[1]![0]);
+
+    reportApiError(new ApiError(403, "pods is forbidden"));
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(3);
   });
 
   it("forgets saved scope filters when the session expires", async () => {

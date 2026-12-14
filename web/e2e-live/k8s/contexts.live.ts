@@ -93,7 +93,7 @@ test("switching kubeconfig contexts from the header reaches that context's clust
     .getByRole("option", { name: "Connection's context", exact: true })
     .click();
   await expectRow(page, "live-web");
-  // The refusals belonged to the other context: one toast, gone on switching.
+  // The refusals belonged to the other context: gone on switching.
   await expect(page.getByText("Not allowed")).toHaveCount(0);
   await snap(page, "context-back");
 });

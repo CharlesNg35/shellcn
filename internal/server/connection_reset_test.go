@@ -5,12 +5,17 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/audit"
+	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/store"
 )
 
 func putConnection(t *testing.T, h *harness, id, body string) {
@@ -137,4 +142,41 @@ func TestAReachChangeEndsTheConnectionsOpenStreams(t *testing.T) {
 	again := openSink(t, h, "op", "c-op")
 	putConnection(t, h, "c-op", `{"name":"renamed","transport":"direct","config":{"host":"name-only.local"}}`)
 	expectStillOpen(t, again, "a stream across a rename")
+}
+
+// heldAudit parks the first allowed tester.sink audit write, the last step
+// before a stream registers for restarts.
+type heldAudit struct {
+	store.AuditStore
+	armed            atomic.Bool
+	entered, release chan struct{}
+}
+
+func (h *heldAudit) Append(ctx context.Context, e *models.AuditEntry) error {
+	if e.Event == "tester.sink" && e.Result == models.AuditAllowed && h.armed.CompareAndSwap(true, false) {
+		close(h.entered)
+		<-h.release
+	}
+	return h.AuditStore.Append(ctx, e)
+}
+
+func TestAStreamRegisteredAfterTheRestartScanStillRestarts(t *testing.T) {
+	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		held.AuditStore = d.Store.Audit
+		d.Audit = audit.NewWriter(held)
+	})
+	held.armed.Store(true)
+	done := make(chan *liveSink, 1)
+	go func() { done <- openSink(t, h, "op", "c-op") }()
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never reached its allowed audit")
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	close(held.release)
+	if code := endsWithin(<-done, 2*time.Second); code != websocket.StatusServiceRestart {
+		t.Fatalf("a stream that opened across a settings change closed with %d, want %d", code, websocket.StatusServiceRestart)
+	}
 }

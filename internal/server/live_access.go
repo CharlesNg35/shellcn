@@ -121,8 +121,9 @@ func (l *liveStreams) all() []*liveStream {
 // trackLiveStream registers an open stream and checks it once at once, since
 // access may have changed between authorisation and the stream going live.
 // closeStream must close the stream as access ended, restartStream as a
-// settings restart the client retries.
-func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream, restartStream func()) func() {
+// settings restart the client retries. settings is the connection's settings
+// generation read before its session was resolved.
+func (s *Server) trackLiveStream(ctx context.Context, res resolved, settings uint64, closeStream, restartStream func()) func() {
 	ls := &liveStream{res: res, close: closeStream, restart: restartStream}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
@@ -131,6 +132,11 @@ func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream,
 	untrack, idle := s.live.add(ls)
 	if idle != nil {
 		go s.sweepLiveStreams(idle)
+	}
+	// A reset bumps the generation before it scans the registry, so a stream
+	// registered after that scan sees the bump here.
+	if s.settingsGeneration(res.conn.ID) != settings {
+		ls.ended.Do(ls.restart)
 	}
 	go s.recheckStreams(context.WithoutCancel(ctx), []*liveStream{ls}, periodicCheck)
 	return untrack
