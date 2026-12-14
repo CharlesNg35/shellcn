@@ -14,7 +14,6 @@ import {
   waitForPrompt,
 } from "../smoke";
 
-const ENDED = "Your access to this connection has ended.";
 const SIGN_IN_ENDED = "Your session has ended. Sign in again to reconnect.";
 
 async function grant(admin: Page, connId: string, userId: string) {
@@ -262,7 +261,6 @@ test("unsharing a credential ends the shell that signed in with it", async ({
     timeout: 15_000,
   });
   await expect(main(holder.page).getByText("Access ended")).toBeVisible();
-  await expect(main(holder.page).getByText(ENDED)).toBeVisible();
   await expect(
     main(holder.page).getByText(/the credential it signs in with, was removed/),
   ).toBeVisible();

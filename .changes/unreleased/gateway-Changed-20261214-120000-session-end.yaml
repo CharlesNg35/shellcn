@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'A live stream (terminal, desktop, logs) ends when the browser session that opened it ends: on expiry, sign-out or a password change it closes with 4401 and the app goes to the sign-in page, which says why. Losing permission or a credential still closes with 4403 ("Access ended"). An expiry is audited with the result `ended`, not `denied`, so reports do not count it as a refused access.'
+time: 2026-12-14T12:00:00.000000000Z
