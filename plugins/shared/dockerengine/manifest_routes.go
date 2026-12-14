@@ -26,6 +26,11 @@ func (e Engine) critical(r plugin.Route) plugin.Route {
 	return r
 }
 
+func (e Engine) confirmedBy(r plugin.Route, t plugin.ConfirmTarget) plugin.Route {
+	r.ConfirmTarget = t
+	return r
+}
+
 func (e Engine) ws(id, path, perm string, risk plugin.RiskLevel, input *plugin.Schema, h plugin.StreamHandler) plugin.Route {
 	r := e.route(id, plugin.MethodWS, path, perm, risk)
 	r.Input = input
@@ -115,7 +120,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.do("volume.create", post, "/volumes/create", "volumes.write", write, VolumeCreateSchema(), CreateVolume),
 		e.critical(e.do("volume.remove", del, "/volumes/{id}", "volumes.delete", destr, nil, RemoveVolume)),
 		e.get("volumes.prunable", "/volumes/prunable", "volumes.read", PrunableVolumes),
-		e.critical(e.do("volumes.prune", post, "/volumes/prune", "volumes.delete", destr, nil, PruneVolumes)),
+		e.confirmedBy(e.critical(e.do("volumes.prune", post, "/volumes/prune", "volumes.delete", destr, nil, PruneVolumes)), plugin.ConfirmField(plugin.PreviewIDsKey)),
 
 		e.get("network.overview", "/networks/{id}/overview", "networks.read", NetworkOverview),
 		e.get("network.inspect", "/networks/{id}/inspect", "networks.read", InspectNetwork),

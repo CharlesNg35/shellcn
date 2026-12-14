@@ -1,34 +1,19 @@
 <script setup lang="ts">
+import { panelVariantData } from "../core/variants";
 import { computed } from "vue";
 import DashboardGrid from "./DashboardGrid.vue";
-import type { PanelProps } from "../core/types";
-import type {
-  Action,
-  DashboardCell,
-  DashboardPanelConfig,
-  Row,
-} from "@/types/projection";
+import type { PanelEmits, PanelProps } from "../core/types";
+import type { DashboardCell, DashboardPanelConfig } from "@/types/projection";
 
 // `dashboard` panel type: a multi-panel grid usable as a detail/connection tab.
 // Cells come from the manifest config; rendering is delegated to DashboardGrid.
 const props = defineProps<PanelProps>();
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const cells = computed<DashboardCell[]>(
   () => (props.config as DashboardPanelConfig | undefined)?.cells ?? [],
 );
-const variantData = computed<Record<string, unknown>>(() => {
-  if (props.record) {
-    return { ...props.record };
-  }
-  if (props.resource) {
-    return { ...props.resource };
-  }
-  return {};
-});
+const variantData = computed(() => panelVariantData(props));
 </script>
 
 <template>

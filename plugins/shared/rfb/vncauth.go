@@ -45,7 +45,7 @@ func DialVNC(ctx context.Context, conn io.ReadWriter, password string) ([]byte, 
 		}
 		_ = d.SetDeadline(deadline)
 		defer func() { _ = d.SetDeadline(time.Time{}) }()
-		stop := context.AfterFunc(ctx, func() { _ = d.SetDeadline(time.Unix(1, 0)) })
+		stop := context.AfterFunc(ctx, plugin.Guard("vnc auth deadline", func() { _ = d.SetDeadline(time.Unix(1, 0)) }))
 		defer stop()
 	}
 	si, err := dialVNC(conn, password)

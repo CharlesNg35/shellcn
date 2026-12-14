@@ -25,7 +25,7 @@ func ExactCountRequested(p plugin.PageRequest) bool {
 // the table's real columns (cols) that is not redacted. Any other identifier
 // the database could resolve (a table alias is the whole row) or a redacted
 // column would let a reader probe hidden values one comparison at a time.
-func CheckViewColumns(p plugin.PageRequest, cols, patterns []string) error {
+func CheckViewColumns(p plugin.PageRequest, cols []string, mask plugin.ColumnMask) error {
 	known := make(map[string]bool, len(cols))
 	for _, c := range cols {
 		known[c] = true
@@ -34,7 +34,7 @@ func CheckViewColumns(p plugin.PageRequest, cols, patterns []string) error {
 		if !known[field] {
 			return fmt.Errorf("%w: unknown column %q", plugin.ErrInvalidInput, field)
 		}
-		if RedactColumn(field, patterns) {
+		if mask.Masks(field) {
 			return fmt.Errorf("%w: column %q is redacted and cannot be %s", plugin.ErrInvalidInput, field, verb)
 		}
 		return nil
@@ -60,10 +60,10 @@ func NeedsViewColumns(p plugin.PageRequest) bool {
 
 // SearchableColumns are the columns a free-text search may match: never a
 // redacted one, whose value would otherwise leak through the match.
-func SearchableColumns(cols, patterns []string) []string {
+func SearchableColumns(cols []string, mask plugin.ColumnMask) []string {
 	out := make([]string, 0, len(cols))
 	for _, c := range cols {
-		if !RedactColumn(c, patterns) {
+		if !mask.Masks(c) {
 			out = append(out, c)
 		}
 	}
@@ -72,8 +72,8 @@ func SearchableColumns(cols, patterns []string) []string {
 
 // TieBreak is the key columns a paged query appends to its ORDER BY, so rows
 // never repeat or vanish between offset pages; none when a key is redacted.
-func TieBreak(pk, patterns []string) []string {
-	if AnyColumnRedacted(pk, patterns) {
+func TieBreak(pk []string, mask plugin.ColumnMask) []string {
+	if mask.MasksAny(pk) {
 		return nil
 	}
 	return pk

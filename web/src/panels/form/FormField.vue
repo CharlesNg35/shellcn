@@ -29,6 +29,7 @@ import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectField from "./ObjectField.vue";
 import ArrayField from "./ArrayField.vue";
 import MapField from "./MapField.vue";
+import { claimEscape } from "@/primevue/overlayEscape";
 import FieldProbe from "./FieldProbe.vue";
 import { controlIdFor, useFormContext, type ProbeContext } from "./formContext";
 import { OPTION_PAGE_LIMIT, useFieldOptions } from "./useFieldOptions";
@@ -142,6 +143,22 @@ function update(value: unknown): void {
   emit("update:modelValue", value);
 }
 
+// A number field commits on every keystroke (input) and again on blur
+// (update:modelValue); the second commit of the same value is dropped.
+let lastNumber: number | null | undefined;
+watch(
+  () => props.modelValue,
+  (v) => {
+    lastNumber = typeof v === "number" ? v : null;
+  },
+);
+function commitNumber(value: unknown): void {
+  const n = typeof value === "number" ? value : null;
+  if (n === lastNumber) return;
+  lastNumber = n;
+  update(n);
+}
+
 const suggestions = ref<string[]>([]);
 function suggestionLabel(value: string): string {
   const label = options.value.find((o) => String(o.value) === value)?.label;
@@ -149,18 +166,45 @@ function suggestionLabel(value: string): string {
 }
 // PrimeVue debounces the search, so a keystroke made just before the list was
 // dismissed (Escape, a click elsewhere) would reopen it. Only typing after the
-// dismissal, or the dropdown button, opens it again.
+// dismissal, or the dropdown button, opens it again. PrimeVue has no API to
+// cancel that pending search, so Escape clears its timer on the instance, and a
+// search that still arrives for the dismissed text ends without opening.
+// PrimeVue keeps the timer's reference after it fires or is cleared, so it is
+// dropped here at both points: a set searchTimeout means a search is pending.
+interface PendingSearch {
+  searchTimeout?: ReturnType<typeof setTimeout> | null;
+  searching?: boolean;
+}
+const autoComplete = ref<PendingSearch | null>(null);
 let dismissedQuery: string | null = null;
 function onSuggestionsClosed(): void {
   dismissedQuery = String(props.modelValue ?? "");
 }
+// An Escape that cancels a pending search was meant for the suggestions, so it
+// does not also close the surrounding dialog.
+function onSuggestionsEscape(event: KeyboardEvent): void {
+  onSuggestionsClosed();
+  const ac = autoComplete.value;
+  if (ac?.searchTimeout) {
+    clearTimeout(ac.searchTimeout);
+    ac.searchTimeout = null;
+    claimEscape(event);
+  }
+}
 function onTyped(value: unknown): void {
+  // PrimeVue cleared its timer before this update and schedules a new one
+  // right after it, unless the text is now empty.
+  if (autoComplete.value) autoComplete.value.searchTimeout = null;
   dismissedQuery = null;
   update(value);
 }
 function onComplete(event: AutoCompleteCompleteEvent): void {
+  if (autoComplete.value) autoComplete.value.searchTimeout = null;
   const fromDropdown = event.originalEvent?.type === "click";
-  if (!fromDropdown && event.query === dismissedQuery) return;
+  if (!fromDropdown && event.query === dismissedQuery) {
+    if (autoComplete.value) autoComplete.value.searching = false;
+    return;
+  }
   const all = options.value.map((o) => String(o.value));
   const q = event.query.trim().toLowerCase();
   suggestions.value = q ? all.filter((s) => s.toLowerCase().includes(q)) : all;
@@ -212,6 +256,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :model-value="(modelValue as string) ?? ''"
       :state="credentialState"
       :input-id="controlId"
+      :labelled-by="labelId"
       :invalid="Boolean(shownError)"
       :described-by="describedBy"
       @update:model-value="update"
@@ -375,8 +420,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :invalid="Boolean(shownError)"
       :pt="{ pcInputText: { root: a11y } }"
       :pt-options="{ mergeProps: true }"
-      @input="update(typeof $event.value === 'number' ? $event.value : null)"
-      @update:model-value="update"
+      @input="commitNumber($event.value)"
+      @update:model-value="commitNumber"
     />
 
     <InputNumber
@@ -392,8 +437,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :invalid="Boolean(shownError)"
       :pt="{ pcInputText: { root: a11y } }"
       :pt-options="{ mergeProps: true }"
-      @input="update(typeof $event.value === 'number' ? $event.value : null)"
-      @update:model-value="update"
+      @input="commitNumber($event.value)"
+      @update:model-value="commitNumber"
     >
       <template #incrementicon>
         <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
@@ -450,6 +495,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
 
     <AutoComplete
       v-else-if="field.type === FieldType.AutoComplete"
+      ref="autoComplete"
       :input-id="controlId"
       :model-value="(modelValue as string) ?? ''"
       :suggestions="suggestions"
@@ -460,6 +506,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :aria-describedby="describedBy"
       @complete="onComplete"
       @before-hide="onSuggestionsClosed"
+      @keydown.escape="onSuggestionsEscape"
       @update:model-value="onTyped"
     >
       <template #option="{ option }">

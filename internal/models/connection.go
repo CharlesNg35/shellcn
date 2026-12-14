@@ -165,12 +165,14 @@ type AgentEnrollment struct {
 
 func (AgentEnrollment) TableName() string { return "agent_enrollments" }
 
-// Preference is a per-user key/value (e.g. a connection's layout override).
+// Preference is a per-user key/value. ConnectionID is set for a value kept on
+// one connection, which goes when the connection is deleted.
 type Preference struct {
-	UserID    string `gorm:"primaryKey"`
-	Key       string `gorm:"primaryKey;column:pref_key"`
-	Value     string // JSON-encoded value
-	UpdatedAt time.Time
+	UserID       string `gorm:"primaryKey"`
+	Key          string `gorm:"primaryKey;column:pref_key"`
+	ConnectionID string `gorm:"index"`
+	Value        string // JSON-encoded value
+	UpdatedAt    time.Time
 }
 
 func (Preference) TableName() string { return "preferences" }

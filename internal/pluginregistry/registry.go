@@ -51,6 +51,11 @@ func (r *Registry) Register(p plugin.Plugin) error {
 	if err := validateProber(p, m); err != nil {
 		return fmt.Errorf("plugin %q: %w", m.Name, err)
 	}
+	if self, ok := p.(plugin.SelfValidating); ok {
+		if err := self.Validate(); err != nil {
+			return fmt.Errorf("plugin %q: %w", m.Name, err)
+		}
+	}
 
 	r.byName[m.Name] = &entry{plugin: p, manifest: m, routes: routeMap(routes)}
 	return nil
@@ -79,6 +84,11 @@ func (r *Registry) Replace(p plugin.Plugin) error {
 	}
 	if err := validateProber(p, m); err != nil {
 		return fmt.Errorf("plugin %q: %w", m.Name, err)
+	}
+	if self, ok := p.(plugin.SelfValidating); ok {
+		if err := self.Validate(); err != nil {
+			return fmt.Errorf("plugin %q: %w", m.Name, err)
+		}
 	}
 
 	r.byName[m.Name] = &entry{plugin: p, manifest: m, routes: routeMap(routes)}

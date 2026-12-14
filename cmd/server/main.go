@@ -53,6 +53,9 @@ import (
 // A "-dev" (or any non-release) value disables the update check.
 var version = "v0.1.0-dev"
 
+// revocationPruneEvery is how often expired sign-outs are dropped.
+const revocationPruneEvery = 10 * time.Minute
+
 func main() {
 	var (
 		showVersion bool
@@ -341,6 +344,11 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		return err
 	}
 	webproxy.SetTrustedProxies(trustedProxies)
+	clientIPHeader, err := cfg.Server.ParsedClientIPHeader()
+	if err != nil {
+		return err
+	}
+	webproxy.SetClientIPHeader(clientIPHeader)
 	publicURL, err := cfg.Server.ParsedPublicURL()
 	if err != nil {
 		return err
@@ -360,12 +368,30 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	if err != nil {
 		return fmt.Errorf("listen proxy origin %s: %w", proxyAddr, err)
 	}
+	sessionMgr := auth.NewSessionManagerWithKey(cfg.Auth.SessionTTLDuration(), authKey)
+	sessionMgr.UseRevocationStore(st.RevokedSessions)
+	stopRevocationPrune := make(chan struct{})
+	defer close(stopRevocationPrune)
+	go func() {
+		t := time.NewTicker(revocationPruneEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-stopRevocationPrune:
+				return
+			case <-t.C:
+				if err := sessionMgr.Prune(context.Background(), time.Now()); err != nil {
+					logger.Warn("pruning expired sign-outs failed", "err", err)
+				}
+			}
+		}
+	}()
 	srv := server.New(server.Deps{
 		Plugins:    reg,
 		Store:      st,
 		Sessions:   sessions,
 		Auth:       auth.NewLocalAuthenticator(st.Users),
-		SessionMgr: auth.NewSessionManagerWithKey(cfg.Auth.SessionTTLDuration(), authKey),
+		SessionMgr: sessionMgr,
 		Tickets: auth.NewTicketStore(auth.TicketStoreOptions{
 			SigningKey: authKey,
 			Leases:     leases,
@@ -408,6 +434,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		AccessLog:          cfg.Server.AccessLog,
 		StreamMessageLimit: cfg.Server.StreamMessageLimit,
 		TunnelMessageLimit: cfg.Server.TunnelMessageLimit,
+		MetricsToken:       cfg.Server.MetricsToken,
 		ProxyAuth:          auth.NewProxyAuth(authKey, leases, instance),
 		ProxyOrigin:        proxyOrigin,
 		ProxyPort:          proxyPort,
@@ -423,6 +450,14 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	proxyServer := &http.Server{
 		Handler:           srv.ProxyHandler(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	metricsPlan, err := cfg.MetricsListener()
+	if err != nil {
+		return err
+	}
+	metricsServer, err := startMetricsListener(logger, metricsPlan, srv.MetricsHandler(metricsPlan.RequireToken))
+	if err != nil {
+		return err
 	}
 	go func() {
 		logger.Info("serving proxied apps", "addr", proxyListener.Addr().String())
@@ -450,7 +485,13 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	proxyErr := proxyServer.Shutdown(ctx)
-	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	var metricsErr error
+	if metricsServer != nil {
+		metricsErr = metricsServer.Shutdown(ctx)
+	}
+	err = errors.Join(httpServer.Shutdown(ctx), proxyErr, metricsErr)
+	srv.FlushAudit()
+	return err
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {
@@ -516,4 +557,32 @@ func bootstrapAdmin(ctx context.Context, logger *slog.Logger, st *store.Store, c
 		logger.Info("created initial admin account", "username", admin.Username)
 	}
 	return nil
+}
+
+// startMetricsListener serves /metrics on its own listener. A derived address
+// that is already taken only skips the listener, so a busy port never stops
+// the server; an address the admin set must bind.
+func startMetricsListener(logger *slog.Logger, plan config.MetricsListener, handler http.Handler) (*http.Server, error) {
+	for _, w := range plan.Warnings {
+		logger.Warn(w)
+	}
+	if plan.Addr == "" || handler == nil {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", plan.Addr)
+	if err != nil {
+		if plan.Auto {
+			logger.Warn("metrics listener skipped: its derived address is in use; set server.metrics_addr", "addr", plan.Addr, "err", err)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("listen metrics %s: %w", plan.Addr, err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		logger.Info("serving metrics", "addr", ln.Addr().String(), "token", plan.RequireToken)
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("metrics listen", "err", err)
+		}
+	}()
+	return server, nil
 }

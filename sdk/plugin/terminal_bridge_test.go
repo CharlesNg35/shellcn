@@ -35,7 +35,7 @@ func TestTerminalControlSizeClamps(t *testing.T) {
 func TestTerminalBridgeKeepsLoneNUL(t *testing.T) {
 	ch := &recordingChannel{}
 	client := &scriptedClient{frames: [][]byte{{0}, []byte("a")}}
-	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); err != io.EOF {
+	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); !errors.Is(err, io.EOF) {
 		t.Fatalf("copy: %v", err)
 	}
 	if got := string(ch.wrote); got != "\x00a" {
@@ -397,5 +397,50 @@ func TestTerminalBridgeLetsAPasteThroughWhileOutputIsPaused(t *testing.T) {
 	}
 	if got := upstream.received.Load(); got != pasteSize {
 		t.Fatalf("upstream received %d bytes, want %d", got, pasteSize)
+	}
+}
+
+type panickingChannel struct{ recordingChannel }
+
+func (*panickingChannel) Read([]byte) (int, error) { panic("upstream reader broke") }
+
+func TestServeTerminalEndsWithAnErrorWhenTheUpstreamPanics(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeTerminal(client, &panickingChannel{}) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, plugin.ErrPanicked) {
+			t.Fatalf("ServeTerminal after an upstream panic = %v, want ErrPanicked", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ServeTerminal did not end after its upstream panicked")
+	}
+}
+
+func TestTerminalBridgeKeepsResizingAfterAResizePanics(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	sizes := make(chan [2]int, 2)
+	panicked := make(chan struct{})
+	bridge := plugin.NewTerminalBridge(client, func(cols, rows int) {
+		if cols == 80 {
+			close(panicked)
+			panic("resize broke")
+		}
+		sizes <- [2]int{cols, rows}
+	})
+	go func() { _ = bridge.CopyInput(io.Discard) }()
+	client.send(t, "\x00{\"type\":\"resize\",\"cols\":80,\"rows\":24}")
+	<-panicked
+	client.send(t, "\x00{\"type\":\"resize\",\"cols\":100,\"rows\":40}")
+	select {
+	case got := <-sizes:
+		if got != [2]int{100, 40} {
+			t.Fatalf("resize = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resizing stopped for good after one resize panicked")
 	}
 }

@@ -988,7 +988,7 @@ func mapClientError(fs Client, err error) error {
 		}
 	}
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
+		return fmt.Errorf("%w: %w", plugin.ErrConflict, err)
 	}
 	if os.IsNotExist(err) {
 		return plugin.ErrNotFound

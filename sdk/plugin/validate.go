@@ -270,6 +270,10 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Critical && rt.Risk != RiskDestructive {
 			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
 		}
+		if rt.Method == MethodWS && (rt.Critical || rt.CriticalWhen != nil) {
+			add("WS route %q cannot be critical: a stream cannot carry the typed confirmation", rt.ID)
+		}
+		validateConfirmTarget(rt, add)
 		validateCriticalWhen(rt, add)
 		validateRedaction(rt, add)
 		if rt.Method == MethodWS {
@@ -299,6 +303,7 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 			add("action %q is missing a Label", a.ID)
 		}
 		validateConfirmTemplates(a, routes, add)
+		validateConfirmNotes(a, routes, add)
 		if a.Noun != nil && (a.Noun.One == "" || a.Noun.Other == "") {
 			add("action %q noun needs both its one and other forms", a.ID)
 		}
@@ -576,6 +581,13 @@ func streamKindForClass(class RecordingClass) StreamKind {
 
 // validateLayout checks every DataSource RouteID and ActionID reference resolves.
 func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bool, add func(string, ...any)) {
+	// Only an action shows a show-once secret, in its own dialog; a panel
+	// reading or submitting to such a route would render it like any result.
+	showOnce := func(ctx, routeID string, rt Route) {
+		if len(rt.ShowOnce) > 0 {
+			add("%s references route %q, which shows a secret once; only an action may run it", ctx, routeID)
+		}
+	}
 	checkDataSource := func(ctx string, ds DataSource) (Route, bool) {
 		if ds.RouteID == "" {
 			add("%s is missing a RouteID", ctx)
@@ -592,6 +604,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if ds.Synced && rt.Method != MethodWS {
 			add("%s declares Synced but route %q is not a WS stream", ctx, ds.RouteID)
 		}
+		showOnce(ctx, ds.RouteID, rt)
 		return rt, true
 	}
 	checkReadSource := func(ctx string, ds DataSource) {
@@ -616,8 +629,19 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if routeID == "" {
 			return
 		}
-		if _, ok := routes[routeID]; !ok {
+		rt, ok := routes[routeID]
+		if !ok {
 			add("%s references unknown route %q", ctx, routeID)
+			return
+		}
+		showOnce(ctx, routeID, rt)
+	}
+	// A download is fetched by a plain navigation, which cannot carry the
+	// typed confirmation, so a critical route cannot be one.
+	checkDownloadRouteID := func(ctx string, routeID string) {
+		checkRouteID(ctx, routeID)
+		if rt, ok := routes[routeID]; ok && (rt.Critical || rt.CriticalWhen != nil) {
+			add("%s references critical route %q: a download cannot carry the typed confirmation; make the critical step an action that prepares the file, and download it from a route that is not critical", ctx, routeID)
 		}
 	}
 	checkWriteRouteID := func(ctx string, routeID string) {
@@ -632,6 +656,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid write method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 	}
 	checkMultipartRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
@@ -645,6 +670,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid upload method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 		if rt.Input == nil || !rt.Input.HasFileField() {
 			add("%s references route %q without a file input schema", ctx, routeID)
 		}
@@ -697,7 +723,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	// variant inherits the panel's source). ctx strings match the originals so
 	// error messages are unchanged.
 	checkConfig := func(ctx string, config PanelConfig) {
-		checkPanelConfigRoutes(ctx, config, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
+		checkPanelConfigRoutes(ctx, config, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkDownloadRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
 	}
 	checkPanel := func(ctx string, p Panel) {
 		checkPanelSource(ctx+" source", p.Type, p.Source)
@@ -762,6 +788,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.ColumnsSource != nil {
 			checkReadSource(fmt.Sprintf("resource %q columnsSource", rt.Kind), *rt.ColumnsSource)
 		}
+		checkRevealColumns(fmt.Sprintf("resource %q", rt.Kind), rt.Columns, routes, add)
 		checkActionIDs(fmt.Sprintf("resource %q toolbar", rt.Kind), rt.Actions.Toolbar)
 		checkActionIDs(fmt.Sprintf("resource %q row", rt.Kind), rt.Actions.Row)
 		checkActionIDs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Actions.Detail)
@@ -791,6 +818,9 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 // masked by its source route, so the value never reaches the browser, and its
 // reveal route to be a GET route.
 func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(string, ...any)) {
+	if table, ok := p.Config.(TableConfig); ok {
+		checkRevealColumns(ctx, table.Columns, routes, add)
+	}
 	cfg, ok := p.Config.(ObjectDetailConfig)
 	if !ok {
 		return
@@ -811,6 +841,25 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 			if p.Source == nil || !routes[p.Source.RouteID].Redaction().alwaysCovers(f.Key) {
 				add("%s field %q is redacted but its source route does not always redact it (a Redact path; a RedactWhen rule may leave it in clear)", ctx, f.Key)
 			}
+		}
+	}
+}
+
+// checkRevealColumns requires a column's reveal route to be a RevealsSecret
+// route, and the column to be one the backend masks.
+func checkRevealColumns(ctx string, cols []Column, routes map[string]Route, add func(string, ...any)) {
+	for _, col := range cols {
+		if col.Reveal == "" {
+			if len(col.RevealParams) > 0 {
+				add("%s column %q has revealParams but no reveal route", ctx, col.Key)
+			}
+			continue
+		}
+		if rt, ok := routes[col.Reveal]; !ok || !rt.RevealsSecret {
+			add("%s column %q reveal must reference a route marked RevealsSecret", ctx, col.Key)
+		}
+		if !col.Redacted {
+			add("%s column %q has a reveal route but is not redacted", ctx, col.Key)
 		}
 	}
 }
@@ -852,6 +901,7 @@ func checkPanelConfigRoutes(
 	checkRouteID func(string, string),
 	checkWriteRouteID func(string, string),
 	checkMultipartRouteID func(string, string),
+	checkDownloadRouteID func(string, string),
 	checkStreamSource func(string, *DataSource),
 	checkPanelSource func(string, PanelType, *DataSource),
 	checkActionIDs func(string, []string),
@@ -861,7 +911,7 @@ func checkPanelConfigRoutes(
 	// recursePanel checks a nested panel (dashboard cell, split child) and its
 	// variants, threading the same checkers through the recursion.
 	recurseConfig := func(ctx string, cfg PanelConfig) {
-		checkPanelConfigRoutes(ctx, cfg, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
+		checkPanelConfigRoutes(ctx, cfg, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkDownloadRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
 	}
 	recursePanel := func(ctx string, p Panel) {
 		if p.Type == "" {
@@ -895,9 +945,13 @@ func checkPanelConfigRoutes(
 		checkActionIDs(ctx+" actionIds", c.ActionIDs)
 		checkActionIDs(ctx+" rowActionIds", c.RowActionIDs)
 		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
+		checkActionIDs(ctx+" inlineActionIds", c.InlineActionIDs)
+		if len(c.InlineActionIDs) > MaxInlineActions {
+			add("%s inlineActionIds: at most %d", ctx, MaxInlineActions)
+		}
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
-		checkRouteID(ctx+" routes.download", c.Routes.Download)
+		checkDownloadRouteID(ctx+" routes.download", c.Routes.Download)
 		checkWriteRouteID(ctx+" routes.write", c.Routes.Write)
 		checkMultipartRouteID(ctx+" upload.routeId", c.Upload.RouteID)
 		if c.Upload.RouteID != "" && (c.Upload.MaxBytes <= 0 || c.Upload.MaxBytes > MaxUploadBytes) {
@@ -990,6 +1044,15 @@ func checkPanelConfigRoutes(
 		}
 		for _, sr := range c.Series {
 			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+			if sr.ThresholdOf == "" {
+				continue
+			}
+			if sr.ThresholdOf == sr.Key {
+				add("%s series %q thresholdOf names the series itself", ctx, sr.Key)
+			}
+			if sr.WarnAt == nil && sr.CriticalAt == nil {
+				add("%s series %q sets thresholdOf without warnAt or criticalAt", ctx, sr.Key)
+			}
 		}
 		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:
@@ -1155,6 +1218,9 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 		validateTableColumn(ctx, col, add)
 	}
 	validateTableControls(ctx, c.Controls, add)
+	if c.Tree != nil {
+		validateTableTree(ctx, *c.Tree, c.Controls, add)
+	}
 	if c.SQLCopy != nil {
 		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
 			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
@@ -1162,6 +1228,30 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 		if len(c.SQLCopy.Table) == 0 {
 			add("%s sqlCopy must name a table", ctx)
 		}
+	}
+}
+
+func validateTableTree(ctx string, t TableTree, controls []TableControl, add func(string, ...any)) {
+	if strings.TrimSpace(t.IDKey) == "" {
+		add("%s tree must declare idKey", ctx)
+	}
+	// A child fetch sets the parent param; if a control used it too, every
+	// child fetch would flip that control.
+	parent := t.Parent()
+	if parent == t.WhenParam {
+		add("%s tree parentParam %q must differ from whenParam", ctx, parent)
+	}
+	whenDeclared := t.WhenParam == ""
+	for _, ctrl := range controls {
+		if ctrl.Param == parent {
+			add("%s tree parentParam %q collides with a control's param", ctx, parent)
+		}
+		if ctrl.Param == t.WhenParam {
+			whenDeclared = true
+		}
+	}
+	if !whenDeclared {
+		add("%s tree whenParam %q must be one of the table's controls", ctx, t.WhenParam)
 	}
 }
 

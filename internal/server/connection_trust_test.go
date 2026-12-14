@@ -84,6 +84,7 @@ func newTrustHarness(t *testing.T) *harness {
 
 type sessionBody struct {
 	State string                 `json:"state"`
+	Cause string                 `json:"cause"`
 	Trust *plugin.TrustChallenge `json:"trust"`
 }
 
@@ -214,5 +215,23 @@ func TestTrustAuditLogsFingerprintsNeverKeyMaterial(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestChangedIdentityIsRecordedAsItsOwnHealthCause(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.Plugins.MustRegister(pinPlugin{}) })
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{
+		ID: "c-pin", Name: "pin", Protocol: "pinned", OwnerID: "op", Transport: "direct",
+		Config: map[string]any{"pin": "SHA256:old", "challenge_value": servedFingerprint},
+	})
+	if got := keepalive(t, h, "op"); got.Trust == nil || !got.Trust.Mismatch || got.Cause != "untrusted" {
+		t.Fatalf("connect = %+v, want an untrusted mismatch", got)
+	}
+	placements, err := h.store.ConnectionPlacements.ListByUser(context.Background(), "op")
+	if err != nil || len(placements) != 1 {
+		t.Fatalf("placements = %+v (%v)", placements, err)
+	}
+	if p := placements[0]; p.Health != "error" || p.HealthCause != "identity_changed" {
+		t.Fatalf("health = %q/%q, want error/identity_changed", p.Health, p.HealthCause)
 	}
 }

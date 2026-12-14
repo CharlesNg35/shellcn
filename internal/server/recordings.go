@@ -216,7 +216,7 @@ func (s *Server) streamInfoFor(r *http.Request, user models.User, conn models.Co
 	stream, _ := manifest.StreamByRoute(routeID)
 	return recording.StreamInfo{
 		User: user, Connection: conn, Manifest: manifest, Route: route,
-		StreamID: stream.ID, Params: params, RemoteAddr: r.RemoteAddr,
+		StreamID: stream.ID, Params: params, RemoteAddr: clientIP(r),
 	}, route, true
 }
 

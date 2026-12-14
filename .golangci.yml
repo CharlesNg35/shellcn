@@ -11,10 +11,16 @@ linters:
     - bodyclose
     - depguard
     - dupl
+    - errorlint
     - misspell
     - revive
     - unconvert
   settings:
+    errorlint:
+      errorf: true
+      errorf-multi: true
+      asserts: true
+      comparison: true
     dupl:
       threshold: 150
     depguard:
@@ -43,7 +49,7 @@ linters:
       # Existing clones, kept out of the gate until they are deduplicated.
       - linters:
           - dupl
-        path: (internal/server/grants|plugins/proxmox/proxmox)\.go
+        path: plugins/proxmox/proxmox\.go
 
 formatters:
   enable:

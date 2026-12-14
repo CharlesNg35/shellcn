@@ -1,21 +1,9 @@
+import { utf8Length } from "@/lib/utf8";
+
 // The gateway carries at most 1 MiB of clipboard text each way (UTF-8, with
 // CRLF line ends and a NUL on the wire) and cuts a longer remote copy to it.
 export const CLIPBOARD_LIMIT_BYTES = 1 << 20;
 export const CLIPBOARD_LIMIT_LABEL = "1 MiB";
-
-function utf8Length(text: string, stopAt: number): number {
-  let bytes = 0;
-  for (let i = 0; i < text.length && bytes < stopAt; i++) {
-    const unit = text.charCodeAt(i);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff) {
-      bytes += 4;
-      i++;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 // Whether text is too long to send: on the wire each line end grows to CRLF
 // and a NUL closes it.

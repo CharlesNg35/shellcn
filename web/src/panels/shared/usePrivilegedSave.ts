@@ -48,18 +48,25 @@ export function usePrivilegedSave(
   const connections = useConnectionsStore();
   const pending = shallowRef<PendingSave | null>(null);
 
-  const routes = computed(() => {
+  const projection = computed(() => {
     const conn = connections.byId(opts.connectionId());
-    if (!conn) return null;
-    return connections.projections[conn.protocol]?.privilegedRoutes ?? null;
+    return conn ? connections.projections[conn.protocol] : undefined;
   });
+  const routes = computed(() => projection.value?.privilegedRoutes ?? null);
   const ready = computed(() => {
     const conn = connections.byId(opts.connectionId());
     return Boolean(conn && connections.projections[conn.protocol]);
   });
 
+  // A critical route is confirmed by the gateway: the save is sent, held
+  // (428), and the app's held-confirmation dialog asks for the gateway's
+  // phrase and resends. Asking here too would be a second, client-made phrase.
+  function critical(routeId: string): boolean {
+    return projection.value?.criticalRoutes?.includes(routeId) ?? false;
+  }
+
   function privileged(routeId: string): boolean {
-    return routes.value?.includes(routeId) ?? false;
+    return (routes.value?.includes(routeId) ?? false) && !critical(routeId);
   }
 
   function ask(routeId: string, label: string): Promise<boolean> {

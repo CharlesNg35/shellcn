@@ -2,12 +2,15 @@ package grpcplugin
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugin/canvas"
 )
 
@@ -135,3 +138,40 @@ func TestStreamConnReadSplitsChunksAcrossBuffers(t *testing.T) {
 		t.Fatalf("short reads lost bytes: %q", got)
 	}
 }
+
+type panickingWriter struct{ io.Reader }
+
+func (panickingWriter) Write([]byte) (int, error) { panic("client writer broke") }
+
+func TestRelayReportsAPanicInsteadOfACleanEnd(t *testing.T) {
+	peer, far := net.Pipe()
+	defer func() { _ = far.Close() }()
+	go func() { _, _ = far.Write([]byte("frame")) }()
+	idle, idleW := io.Pipe()
+	defer func() { _ = idleW.Close() }()
+	local := panickingWriter{Reader: idle}
+	if err := Relay(local, peer); !errors.Is(err, plugin.ErrPanicked) {
+		t.Fatalf("Relay after a panic = %v, want ErrPanicked", err)
+	}
+}
+
+func TestBridgeEndsWhenOneSidePanics(t *testing.T) {
+	a, aFar := net.Pipe()
+	b, bFar := net.Pipe()
+	defer func() { _ = aFar.Close(); _ = bFar.Close() }()
+	done := make(chan struct{})
+	go func() {
+		Bridge(panickingConn{a}, b)
+		close(done)
+	}()
+	_, _ = bFar.Write([]byte("frame"))
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Bridge did not end after one side panicked")
+	}
+}
+
+type panickingConn struct{ net.Conn }
+
+func (panickingConn) Write([]byte) (int, error) { panic("conn writer broke") }

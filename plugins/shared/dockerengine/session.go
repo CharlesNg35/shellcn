@@ -84,7 +84,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		if bridge != nil {
 			_ = bridge.Close()
 		}
-		return nil, fmt.Errorf("%w: create docker client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: create docker client: %w", plugin.ErrUnavailable, err)
 	}
 	s := &Session{
 		cli:      cli,
@@ -217,7 +217,8 @@ func (c *execChannel) Resize(cols, rows int) error {
 func (c *execChannel) Close() error {
 	c.once.Do(func() {
 		c.resp.Close()
-		go reapExec(c.cli, c.containerID, c.execID, c.marker)
+		cli, containerID, execID, marker := c.cli, c.containerID, c.execID, c.marker
+		plugin.Go("docker exec reap", func() { reapExec(cli, containerID, execID, marker) })
 	})
 	return nil
 }

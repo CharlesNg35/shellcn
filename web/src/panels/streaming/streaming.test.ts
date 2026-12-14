@@ -2996,6 +2996,18 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("offers keyboard users a skip past the editor to the results", async () => {
+    const w = mount(QueryEditorPanel, { props, attachTo: document.body });
+    await flushPromises();
+
+    const skip = w.get('[data-test="skip-to-results"]');
+    expect(skip.text()).toBe("Skip to results");
+    await skip.trigger("click");
+    const results = w.get('[role="region"][aria-label$="results"]');
+    expect(document.activeElement).toBe(results.element);
+    w.unmount();
+  });
+
   it("shows a skeleton while the query editor engine is loading", async () => {
     const w = mount(QueryEditorPanel, { props });
     expect(w.find('[data-test="skeleton-list"]').exists()).toBe(true);

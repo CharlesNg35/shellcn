@@ -26,12 +26,15 @@ withDefaults(
     collapsed: boolean;
     error: string | null;
     canCollapse?: boolean;
+    pinnable?: boolean;
+    pinned?: boolean;
   }>(),
-  { canCollapse: true },
+  { canCollapse: true, pinnable: false, pinned: false },
 );
 
 const emit = defineEmits<{
   "update:collapsed": [value: boolean];
+  "update:pinned": [value: boolean];
   palette: [];
 }>();
 
@@ -113,14 +116,42 @@ function setCollapsed(value: boolean): void {
       <RouterLink
         :to="{ name: 'home' }"
         title="ShellCN"
-        class="flex min-w-0 items-center gap-2 rounded font-semibold text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:text-surface-0"
+        aria-label="ShellCN"
+        class="flex shrink-0 items-center gap-2 rounded font-semibold text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:text-surface-0"
       >
         <AppLogo :size="28" class="shrink-0 text-primary-600" />
-        <span v-show="!collapsed" class="truncate">ShellCN</span>
+        <span
+          v-show="!collapsed && !pinnable"
+          class="whitespace-nowrap"
+          data-test="sidebar-wordmark"
+          aria-hidden="true"
+          >ShellCN</span
+        >
       </RouterLink>
       <div class="flex items-center gap-1" :class="collapsed ? 'flex-col' : ''">
         <NotificationCenter size="small" :icon-size="16" />
         <ThemeToggle size="small" :icon-size="16" />
+        <Button
+          v-if="pinnable && !collapsed"
+          text
+          rounded
+          severity="secondary"
+          size="small"
+          :title="
+            pinned
+              ? 'Fold the sidebar on small screens'
+              : 'Keep the sidebar open'
+          "
+          :aria-label="pinned ? 'Unpin sidebar' : 'Pin sidebar open'"
+          :aria-pressed="pinned"
+          data-test="sidebar-pin"
+          @click="emit('update:pinned', !pinned)"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: pinned ? 'pin-off' : 'pin' }"
+            :size="16"
+          />
+        </Button>
         <Button
           v-if="canCollapse"
           text

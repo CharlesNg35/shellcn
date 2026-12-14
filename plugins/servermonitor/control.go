@@ -213,10 +213,10 @@ func ServiceJournal(rc *plugin.RequestContext, client plugin.ClientStream) error
 		return hostErr(err)
 	}
 	defer func() { _ = stream.Close() }()
-	go func() {
+	plugin.Go("server journal close", func() {
 		<-client.Context().Done()
 		_ = stream.Close()
-	}()
+	})
 	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -267,6 +267,6 @@ func hostErr(err error) error {
 	case errors.Is(err, hostmonitor.ErrFailed):
 		return plugin.Explain(plugin.ErrConflict, "%s", reason(hostmonitor.ErrFailed))
 	default:
-		return fmt.Errorf("%w: host monitor agent: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: host monitor agent: %v", plugin.ErrUnavailable, err) //nolint:errorlint // an unclassified agent failure is unavailable, whatever its cause carries
 	}
 }

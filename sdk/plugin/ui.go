@@ -1,6 +1,9 @@
 package plugin
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // PanelType selects which core renderer component a tab/detail panel uses.
 type PanelType string
@@ -77,7 +80,8 @@ const (
 	StreamTerminal StreamKind = "terminal"
 	// StreamLogs carries newline-terminated lines, written with WriteLogLine
 	// so the viewer finds each line's source and timestamp. The core guards the
-	// stream (GuardLogStream): only WriteLogNotice can emit a notice line.
+	// stream (GuardLogStream): only WriteLogNotice can emit a notice line and
+	// only WriteLogCursor a resume cursor.
 	StreamLogs    StreamKind = "logs"
 	StreamQuery   StreamKind = "query"
 	StreamDesktop StreamKind = "desktop"
@@ -165,6 +169,12 @@ type Column struct {
 	// Redacted marks a column whose values the backend masks; copies emit no
 	// value for it.
 	Redacted bool `json:"redacted,omitempty"`
+	// Reveal names a RevealsSecret route returning {"value": ...} for one
+	// row, so a redacted cell offers a Reveal button that shows the value
+	// through an audited call. RevealParams are its params, interpolated
+	// against the row ("${record.name}").
+	Reveal       string            `json:"reveal,omitempty"`
+	RevealParams map[string]string `json:"revealParams,omitempty"`
 
 	// MinWidth and MaxWidth ("6rem", "240px") bound the width the grid picks
 	// from the content; Width stays the preferred width.
@@ -224,6 +234,10 @@ const (
 	RowClickNone     RowClickAction = "none"
 )
 
+// MaxInlineActions bounds TableConfig.InlineActionIDs, so every row keeps
+// room for its data.
+const MaxInlineActions = 2
+
 // TableConfig drives the generic table panel. Editable tables use RowKey plus
 // Insert/Update/Delete routes with uniform mutation bodies.
 type TableConfig struct {
@@ -236,6 +250,10 @@ type TableConfig struct {
 	// right-click menu (with the row as the action's resource), next to the
 	// RowActionIDs.
 	MenuActionIDs []string `json:"menuActionIds,omitempty"`
+	// InlineActionIDs are a row's main actions (Open, Connect), shown as a
+	// labeled button on every row instead of only in its ⋮ menu, where they
+	// stay too. At most MaxInlineActions.
+	InlineActionIDs []string `json:"inlineActionIds,omitempty"`
 	// Selectable makes rows selectable (checkboxes) even without RowActionIDs —
 	// for a browse table where actions live in the detail view, not a row bar.
 	// Declaring RowActionIDs implies it.
@@ -252,6 +270,8 @@ type TableConfig struct {
 	Controls []TableControl `json:"controls,omitempty"`
 	// DefaultSort is the column the table sorts by on first load.
 	DefaultSort *SortKey `json:"defaultSort,omitempty"`
+	// Tree shows the rows as an expandable hierarchy (see TableTree).
+	Tree *TableTree `json:"tree,omitempty"`
 
 	Editable  bool        `json:"editable,omitempty"`
 	RowKey    []string    `json:"rowKey,omitempty"`
@@ -285,6 +305,40 @@ type TableConfig struct {
 	// row menus and declared actions stay. Tables inside dashboard cards and
 	// dialogs are compact on their own when their rows fit one page.
 	Compact bool `json:"compact,omitempty"`
+}
+
+// TableTree shows a table's rows as a hierarchy. The first fetch returns the
+// roots; a row's children come lazily from the same source with ParentParam set
+// to the row's IDKey value, each level paging with its own cursor. While the
+// search box or a column filter is active the grid shows the matches flat, and
+// the route should return them flat (TreeRows does). WhenParam makes the tree
+// optional: it applies only while that param (usually a TableControl toggle) is
+// set.
+type TableTree struct {
+	IDKey          string `json:"idKey"`
+	HasChildrenKey string `json:"hasChildrenKey,omitempty"`
+	ParentParam    string `json:"parentParam,omitempty"`
+	WhenParam      string `json:"whenParam,omitempty"`
+}
+
+// DefaultTreeParentParam is the param a TableTree child fetch sets when the
+// tree declares no ParentParam.
+const DefaultTreeParentParam = "parent"
+
+// Parent returns the param the child fetch sets.
+func (t TableTree) Parent() string {
+	if t.ParentParam == "" {
+		return DefaultTreeParentParam
+	}
+	return t.ParentParam
+}
+
+// MarshalJSON always names the parent param, so the default lives only here.
+func (t TableTree) MarshalJSON() ([]byte, error) {
+	type plain TableTree
+	p := plain(t)
+	p.ParentParam = t.Parent()
+	return json.Marshal(p)
 }
 
 // TableControlType is the kind of control a table offers above its rows.
@@ -570,9 +624,10 @@ type WasmBoot struct {
 	Scripts []string `json:"scripts,omitempty"`
 }
 
+// WasmCapabilities are the browser features the app's frame may use beyond
+// keyboard and pointer input, which it always gets. Audio lets it start sound
+// without a click first (the frame's autoplay permission).
 type WasmCapabilities struct {
-	Keyboard    bool `json:"keyboard,omitempty"`
-	Pointer     bool `json:"pointer,omitempty"`
 	Audio       bool `json:"audio,omitempty"`
 	Fullscreen  bool `json:"fullscreen,omitempty"`
 	PointerLock bool `json:"pointerLock,omitempty"`
@@ -665,6 +720,10 @@ type MetricSeries struct {
 	CriticalAt *float64 `json:"criticalAt,omitempty"`
 	// LowerIsWorse makes a value at or below the thresholds the bad one.
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
+	// ThresholdOf makes WarnAt and CriticalAt percentages of this sample field
+	// (a memory limit, a quota) instead of values in the series' unit; a sample
+	// without the field draws no threshold lines.
+	ThresholdOf string `json:"thresholdOf,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
@@ -1022,6 +1081,13 @@ const (
 	OpenURL OpenTarget = "url"
 )
 
+// ConfirmNote is a confirm-dialog sentence shown when When, evaluated over the
+// action's input values, matches.
+type ConfirmNote struct {
+	When *Condition `json:"when"`
+	Text string     `json:"text"`
+}
+
 // Action is a UI affordance over a route.
 type Action struct {
 	ID      string            `json:"id"`
@@ -1039,6 +1105,10 @@ type Action struct {
 	Risk        RiskLevel `json:"risk,omitempty"`
 	Confirm     bool      `json:"confirm,omitempty"`
 	ConfirmText string    `json:"confirmText,omitempty"`
+	// ConfirmNotes are sentences the confirm dialog adds after ConfirmText
+	// when the action's input matches, e.g. "Its disks are replaced." only
+	// with overwrite on.
+	ConfirmNotes []ConfirmNote `json:"confirmNotes,omitempty"`
 	// Target names the row or resource an action applies to in its confirm
 	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
 	// ConfirmPhrase is what the user types to confirm a critical or privileged
@@ -1072,6 +1142,11 @@ type Action struct {
 	// ConfirmTextOne is the consequence for a single target when ConfirmText
 	// reads in the plural ("The backend is killed." vs "Backends are killed.").
 	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
+	// SuccessText is the toast after the action succeeds, for a label the
+	// default "<noun> <past-tense verb>" wording cannot read ("Trigger now":
+	// "Job started from ${resource.name}"). It interpolates like Target and
+	// words a single target; a selection keeps the counted wording.
+	SuccessText string `json:"successText,omitempty"`
 	// PromptInput makes a panel-opening action (Open dock/dialog) ask for its
 	// route's Input first and pass the answers to the panel source as params,
 	// e.g. the image reference of a pull that streams its progress.
@@ -1246,6 +1321,10 @@ type ScopeFilter struct {
 	LabelField    string         `json:"labelField,omitempty"`
 	AllLabel      string         `json:"allLabel,omitempty"`
 	DefaultValue  string         `json:"defaultValue,omitempty"`
+	// HideWithoutChoice hides the filter while its loaded options offer
+	// nothing beyond AllLabel's entry, and drops a remembered value they no
+	// longer list.
+	HideWithoutChoice bool `json:"hideWithoutChoice,omitempty"`
 }
 
 type FilterOption struct {

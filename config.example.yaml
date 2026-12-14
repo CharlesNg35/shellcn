@@ -7,12 +7,16 @@ server:
   # log_file: /var/log/shellcn.log  # default: stdout; rotated by size automatically
   access_log: false
   # Proxies whose Forwarded / X-Forwarded-* headers are believed, as addresses or
-  # CIDRs. Empty means loopback, private and link-local networks, so every client
-  # on a LAN is trusted; narrow it (e.g. ["127.0.0.1/32"]) when users reach
-  # ShellCN directly, and add your proxy's network when it connects from a public
-  # or CGNAT address (Cloudflare, cloud load balancers, Tailscale 100.64.0.0/10).
-  # ["none"] trusts no proxy.
+  # CIDRs. Empty means loopback only (a proxy on this host). A proxy anywhere
+  # else, including another container on a docker network, must be listed, e.g.
+  # ["172.18.0.0/16"] or your load balancer's range, or ShellCN sees every
+  # request as plain HTTP from the proxy's address. ["none"] trusts no proxy.
   trusted_proxies: []
+  # The one header your proxy writes the client address to: x-forwarded-for
+  # (nginx proxy_add_x_forwarded_for, Traefik, Caddy, most load balancers),
+  # forwarded (HAProxy option forwarded) or x-real-ip (nginx X-Real-IP only).
+  # Only this header is read; others may arrive from the client untouched.
+  client_ip_header: x-forwarded-for
   # The scheme and host browsers use, e.g. https://shellcn.example.com. When set
   # it decides cookie security and the links ShellCN generates, and its origin is
   # accepted even when a proxy rewrites Host. With https, signing in over plain
@@ -24,6 +28,19 @@ server:
   # Largest single message an agent may send over its tunnel, in bytes. 0 means
   # 1 MiB; values below 256 KiB are raised to it.
   tunnel_message_limit: 0
+  # Dedicated /metrics listener. "auto" binds 127.0.0.1 on server.addr's port
+  # + 2 (8083 for :8081), which no reverse-proxy route reaches, and is skipped
+  # with a warning if that port is taken; an explicit host:port must bind. A
+  # non-loopback address asks for metrics_token when one is set and logs a
+  # warning when none is. "" turns the listener off. Scrape this from the host.
+  metrics_addr: auto
+  # Bearer token for scraping /metrics on the main listener (for a remote
+  # Prometheus). Empty means the main listener refuses every scrape. Prefer
+  # SHELLCN_SERVER_METRICS_TOKEN or metrics_token_file (a file holding only the
+  # token, mode 0600; env SHELLCN_SERVER_METRICS_TOKEN_FILE) over writing it
+  # here. A token file other users can read logs a warning.
+  metrics_token: ""
+  metrics_token_file: ""
 
 # Proxied web apps are served from their own origin, never the app's.
 proxy:
@@ -75,6 +92,7 @@ email:
 # Audit event storage and optional retention cleanup.
 audit:
   enabled: true
+  # 0 keeps every audit event; deleting old events is an explicit admin choice.
   retention_days: 0
   cleanup_interval: 1h
 

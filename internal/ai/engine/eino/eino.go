@@ -20,6 +20,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/charlesng35/shellcn/internal/ai/engine"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // anthropicMaxTokens is the required max_tokens Anthropic needs per request.
@@ -95,13 +96,13 @@ func (p *Provider) Stream(ctx context.Context, req engine.ChatRequest, exec engi
 	}
 
 	out := make(chan engine.StreamEvent, 64)
-	go func() {
+	plugin.Go("ai turn", func() {
 		defer close(out)
 		// The model SDKs are third-party; a value shape they did not expect
 		// must end this turn, not the gateway.
 		defer func() {
 			if r := recover(); r != nil {
-				engine.LogPanic(nil, "ai turn", r)
+				plugin.LogPanic(nil, "ai turn", r)
 				select {
 				case out <- engine.InternalErrorEvent():
 				case <-ctx.Done():
@@ -109,7 +110,7 @@ func (p *Provider) Stream(ctx context.Context, req engine.ChatRequest, exec engi
 			}
 		}()
 		p.runTurn(ctx, cm, req, exec, out)
-	}()
+	})
 	return out, nil
 }
 

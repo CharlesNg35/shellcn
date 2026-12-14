@@ -1,0 +1,4 @@
+project: gateway
+kind: Upgrade
+body: '**Client addresses behind proxies.** The address recorded in audit entries and used by the login rate limit comes from one header, `server.client_ip_header` (`x-forwarded-for` by default, `forwarded` or `x-real-ip`), walked from the right to the first untrusted hop; a chain of only trusted hops gives the deepest one. It used to take the leftmost value, which the client can write, and fell back across headers, so an nginx that only sets `X-Real-IP` passed a client''s own `X-Forwarded-For` through. Behind HAProxy''s `option forwarded`, set `client_ip_header: forwarded`. IPv4-mapped IPv6 addresses are now recorded as IPv4.'
+time: 2026-12-13T22:25:47.000000000Z

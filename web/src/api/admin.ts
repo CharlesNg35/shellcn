@@ -40,6 +40,8 @@ export const adminUsersApi = {
     api.post<AdminUser>(`/admin/users/${id}/deactivate`),
   resetTwoFactor: (id: string) =>
     api.post<AdminUser>(`/admin/users/${id}/reset-2fa`),
+  unlockLogin: (id: string) =>
+    api.post<AdminUser>(`/admin/users/${id}/unlock-login`),
   connections: (id: string) =>
     api.get<UserConnectionSummary[]>(`/admin/users/${id}/connections`),
   audit: (id: string, limit: number, offset: number, filters?: AuditFilters) =>

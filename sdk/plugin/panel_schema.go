@@ -149,10 +149,12 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("watch", dataSource()),
 				prop("refreshIntervalMs", number()),
 				prop("controls", array(tableControl())),
+				prop("tree", tableTree()),
 				prop("defaultSort", sortKey()),
 				prop("actionIds", array(stringProp())),
 				prop("rowActionIds", array(stringProp())),
 				prop("menuActionIds", array(stringProp())),
+				prop("inlineActionIds", array(stringProp())),
 				prop("selectable", boolProp()),
 				prop("editable", boolProp()),
 				prop("rowKey", array(stringProp())),
@@ -541,6 +543,19 @@ func streamControl() PanelConfigProperty {
 	}
 }
 
+func tableTree() PanelConfigProperty {
+	return PanelConfigProperty{
+		Type: "object",
+		Properties: props(
+			prop("idKey", stringProp()),
+			prop("hasChildrenKey", stringProp()),
+			prop("parentParam", stringProp()),
+			prop("whenParam", stringProp()),
+		),
+		Required: []string{"idKey"},
+	}
+}
+
 func tableControl() PanelConfigProperty {
 	return PanelConfigProperty{
 		Type: "object",
@@ -603,6 +618,9 @@ func columnObject() PanelConfigProperty {
 			prop("dataType", stringProp()),
 			prop("primaryKey", boolProp()),
 			prop("foreignKey", stringProp()),
+			prop("redacted", boolProp()),
+			prop("reveal", stringProp()),
+			prop("revealParams", stringMap()),
 			prop("minWidth", stringProp()),
 			prop("maxWidth", stringProp()),
 			prop("priority", enum("high", "low")),
@@ -633,8 +651,6 @@ func wasmCapabilities() PanelConfigProperty {
 	return PanelConfigProperty{
 		Type: "object",
 		Properties: props(
-			prop("keyboard", boolProp()),
-			prop("pointer", boolProp()),
 			prop("audio", boolProp()),
 			prop("fullscreen", boolProp()),
 			prop("pointerLock", boolProp()),
@@ -711,6 +727,7 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 func metricSeriesItem() PanelConfigProperty {
 	item := metricItem(false, true)
 	item.Properties["group"] = stringProp()
+	item.Properties["thresholdOf"] = stringProp()
 	return item
 }
 

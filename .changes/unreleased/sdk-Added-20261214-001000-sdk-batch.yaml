@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Collapsed form groups.** `Group.Collapsed` folds a schema group under its name until the user opens it, for optional settings such as timeouts and limits ("Advanced"). The fields are still submitted, and a validation error inside opens the group. The built-in PostgreSQL plugin moves its query timeout, row limit, pool size and redacted columns under "Advanced".'
+time: 2026-12-14T00:10:00.000000000Z

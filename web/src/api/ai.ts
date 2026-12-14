@@ -105,6 +105,9 @@ export interface AiWorkspaceContext {
 export interface AiTurnControlRequest {
   type: "stop" | "confirm" | "reject";
   toolId?: string;
+  // phrase is what the user typed to approve a critical tool call; the
+  // server runs it only when it matches the call's own phrase.
+  phrase?: string;
 }
 
 export interface AiConversation {

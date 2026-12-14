@@ -37,7 +37,7 @@ const aiModeChoices = [
       Configure an AI provider in
       <RouterLink
         :to="{ name: 'ai-settings' }"
-        class="text-primary-500 underline"
+        class="text-primary-600 underline dark:text-primary-400"
         >Settings → AI providers</RouterLink
       >
       to enable the assistant for connections.
@@ -72,7 +72,7 @@ const aiModeChoices = [
           <span class="text-surface-700 dark:text-surface-200"
             >Allow destructive operations</span
           >
-          <span class="text-xs text-amber-600 dark:text-amber-400">
+          <span class="text-xs text-amber-700 dark:text-amber-400">
             Lets the assistant delete/drop/truncate. Confirmation depends on the
             approval policy below.
           </span>

@@ -1,13 +1,13 @@
 package proxmox
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -30,7 +30,7 @@ func (s *Session) openVMConsole(ctx context.Context, node, vmid string) (plugin.
 	if err := s.do(ctx, func(c *pmox.Client) error {
 		return c.Post(ctx, pvePath("nodes", node, "qemu", vmid, "vncproxy"), pmox.VNCConfig{Websocket: true}, &vnc)
 	}); err != nil {
-		return nil, fmt.Errorf("%w: open vnc proxy: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: open vnc proxy: %v", plugin.ErrUnavailable, err) //nolint:errorlint // s.do already classified the cause; opening the proxy reports unavailable
 	}
 	wsPath := pvePath("nodes", node, "qemu", vmid, "vncwebsocket") + fmt.Sprintf("?port=%d&vncticket=%s", int(vnc.Port), url.QueryEscape(vnc.Ticket))
 	c, err := s.dialWS(ctx, wsPath)
@@ -74,7 +74,7 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 
 	var term pmox.Term
 	if err := s.do(ctx, func(c *pmox.Client) error { return c.Post(ctx, proxyPath, nil, &term) }); err != nil {
-		return nil, fmt.Errorf("%w: open term proxy: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: open term proxy: %v", plugin.ErrUnavailable, err) //nolint:errorlint // s.do already classified the cause; opening the proxy reports unavailable
 	}
 	wsPath = fmt.Sprintf("%s?port=%d&vncticket=%s", wsPath, int(term.Port), url.QueryEscape(term.Ticket))
 	c, err := s.dialWS(ctx, wsPath)
@@ -87,7 +87,13 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 		_ = tc.Close()
 		return nil, fmt.Errorf("%w: termproxy auth: %w", plugin.ErrUnavailable, err)
 	}
-	go tc.keepAlive()
+	plugin.Go("proxmox terminal keepalive", func() {
+		// Without keepalives termproxy drops the terminal later and silently;
+		// ending it now shows the loss.
+		if plugin.Safely("proxmox terminal keepalive", func() error { tc.keepAlive(); return nil }) != nil {
+			_ = tc.Close()
+		}
+	})
 	return tc, nil
 }
 
@@ -129,7 +135,7 @@ func (c *desktopChannel) Close() error {
 
 // termChannel adapts Proxmox's termproxy framing to a plain terminal byte stream.
 // Server output arrives as raw bytes; client input is framed as `0:<len>:<data>`
-// and resizes as `1:<rows>:<cols>:`, each in its own binary websocket message.
+// and resizes as `1:<cols>:<rows>:`, each in its own binary websocket message.
 type termChannel struct {
 	c      *websocket.Conn
 	ctx    context.Context
@@ -149,9 +155,13 @@ func (t *termChannel) authenticate(user, ticket string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(msg)) != "OK" {
+	// termproxy writes "OK" to a byte stream, so the shell's first output can
+	// arrive in the same frame.
+	rest, ok := bytes.CutPrefix(msg, []byte("OK"))
+	if !ok {
 		return fmt.Errorf("authentication rejected")
 	}
+	t.rbuf = rest
 	return nil
 }
 
@@ -186,8 +196,8 @@ func (t *termChannel) Resize(cols, rows int) error {
 // inputFrame wraps terminal input in Proxmox's `0:<len>:<data>` framing.
 func inputFrame(p []byte) []byte { return append(fmt.Appendf(nil, "0:%d:", len(p)), p...) }
 
-// resizeFrame builds Proxmox's `1:<rows>:<cols>:` terminal-resize control frame.
-func resizeFrame(cols, rows int) []byte { return fmt.Appendf(nil, "1:%d:%d:", rows, cols) }
+// resizeFrame builds Proxmox's `1:<cols>:<rows>:` terminal-resize control frame.
+func resizeFrame(cols, rows int) []byte { return fmt.Appendf(nil, "1:%d:%d:", cols, rows) }
 
 func (t *termChannel) write(b []byte) error {
 	t.wmu.Lock()

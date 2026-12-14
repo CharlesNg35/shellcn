@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fetchPanelDoc } from "@/panels/shared/panelSource";
 import { isRowMeta, withRowRef } from "@/types/projection";
 import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
@@ -25,6 +26,7 @@ import { SectionLayout } from "@/types/projection";
 import { useEmbedded } from "../core/embedded";
 import {
   formatFieldValue,
+  fullRowKeys,
   humanize,
   isTimeField,
   valueFor,
@@ -52,10 +54,7 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function loadDetail(): Promise<unknown> {
   if (!props.source) return props.resource ?? {};
-  return fetchDoc(props.connectionId, props.source, {
-    resource: props.resource,
-    record: props.record,
-  });
+  return fetchPanelDoc(props, props.source);
 }
 
 function sourceParamsKey(): string {
@@ -122,6 +121,16 @@ const sections = computed<ObjectDetailSection[]>(() => {
     .filter((key) => !isRowMeta(key))
     .map((key) => ({ key, label: humanize(key) }));
   return [{ fields }];
+});
+
+const fullRowsBySection = computed(() => {
+  const row = record();
+  return new Map(
+    sections.value.map((section) => [
+      section,
+      fullRowKeys(section.fields ?? [], (field) => valueFor(row, field)),
+    ]),
+  );
 });
 
 // In a dashboard card the card header already titles and reloads the panel,
@@ -322,6 +331,11 @@ onUnmounted(clearCopiedTimer);
                   v-for="field in section.fields ?? []"
                   :key="field.key"
                   :field="field"
+                  :span="
+                    fullRowsBySection.get(section)?.has(field.key)
+                      ? 'full'
+                      : 'half'
+                  "
                   :record="record()"
                   :now="now"
                   :copied="copiedKey === field.key"

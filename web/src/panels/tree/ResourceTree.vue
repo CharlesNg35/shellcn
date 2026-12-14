@@ -22,6 +22,7 @@ import type {
 } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
 import { useNotify } from "@/composables/useNotify";
+import type { TreeMenuTarget } from "./useTreeNodeMenu";
 
 // A branch can hold an unbounded number of children: a node takes one page on
 // expand and every further page needs an explicit "Load more…" click, up to a
@@ -83,6 +84,7 @@ const emit = defineEmits<{
     parentParams?: Record<string, string>,
   ];
   "select-list": [kind: string, params?: Record<string, string>];
+  "node-menu": [target: TreeMenuTarget, at: MouseEvent | HTMLElement];
 }>();
 
 const nodes = ref<PVNode[]>([]);
@@ -235,14 +237,20 @@ function selectedNodeKey(uid: string): string {
   return found ? String(found.key) : uid;
 }
 
-function findNodeByUid(items: PVNode[], uid: string): PVNode | undefined {
+function findNode(
+  items: PVNode[],
+  match: (n: PVNode) => boolean,
+): PVNode | undefined {
   for (const item of items) {
-    const data = item.data as NodeData;
-    if (data.ref?.uid === uid) return item;
-    const child = item.children ? findNodeByUid(item.children, uid) : undefined;
+    if (match(item)) return item;
+    const child = item.children ? findNode(item.children, match) : undefined;
     if (child) return child;
   }
   return undefined;
+}
+
+function findNodeByUid(items: PVNode[], uid: string): PVNode | undefined {
+  return findNode(items, (n) => (n.data as NodeData).ref?.uid === uid);
 }
 
 function resetRootNodes(): void {
@@ -433,6 +441,49 @@ async function onNodeSelect(node: PVNode): Promise<void> {
   }
 }
 
+function menuTarget(node: PVNode): TreeMenuTarget {
+  const data = node.data as NodeData;
+  return {
+    key: String(node.key),
+    label: String(node.label ?? ""),
+    row: data.ref ? data.row : undefined,
+    groupKey: data.isGroup && !data.ref ? String(node.key) : undefined,
+    resourceKind: data.resourceKind,
+    listParams: data.listParams,
+    parentParams: data.parentParams,
+    qualifier: nodeQualifier(data),
+    expandable: !node.leaf,
+  };
+}
+
+function onNodeContextMenu(node: PVNode, event: MouseEvent): void {
+  emit("node-menu", menuTarget(node), event);
+}
+
+// Shift+F10 and the menu key open the focused node's menu, anchored to it.
+function onTreeKeydown(event: KeyboardEvent): void {
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+    return;
+  const item = (event.target as HTMLElement).closest<HTMLElement>(
+    '[role="treeitem"]',
+  );
+  const key =
+    item?.querySelector<HTMLElement>("[data-node-key]")?.dataset.nodeKey;
+  const node = key
+    ? findNode(nodes.value, (n) => String(n.key) === key)
+    : undefined;
+  if (!item || !node) return;
+  event.preventDefault();
+  emit("node-menu", menuTarget(node), item);
+}
+
+async function refreshNode(key: string): Promise<void> {
+  const node = findNode(nodes.value, (n) => String(n.key) === key);
+  if (node && !node.leaf) await loadChildren(node, { force: true });
+}
+
+defineExpose({ refreshNode });
+
 watch(
   () => [props.selectedGroup, props.selectedUid] as const,
   ([group, uid]) => {
@@ -512,6 +563,7 @@ onMounted(loadBadges);
     @node-collapse="onNodeCollapse"
     @node-select="onNodeSelect"
     @node-unselect="onNodeSelect"
+    @keydown="onTreeKeydown"
   >
     <template #default="{ node }">
       <span
@@ -540,6 +592,8 @@ onMounted(loadBadges);
         v-else
         class="flex w-full cursor-pointer items-center gap-1.5"
         :title="String(node.label ?? '')"
+        :data-node-key="node.key"
+        @contextmenu.prevent="onNodeContextMenu(node as PVNode, $event)"
       >
         <AppIcon
           :icon="(node as PVNode).data.icon"

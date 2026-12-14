@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePanelLive } from "@/composables/panelLifecycle";
 import { exactNumber, numericError } from "@/lib/exactNumber";
 import { rowKey, rowLinks, rowRef, withRowRef } from "@/types/projection";
 import {
@@ -29,15 +30,17 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
-import { useColumnBindings } from "./columns/useColumnBindings";
+import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
 import {
   fetchPage,
   interpolate,
   runAction,
+  startStreamedExport,
   watch as watchResource,
   type ResolveContext,
+  type StreamedExportSpec,
 } from "@/api/dataSource";
 import { createDeleteTracker } from "./deletesDuringFetch";
 import type {
@@ -62,7 +65,7 @@ import {
   RowClickAction,
   TruncateMode,
 } from "@/types/projection";
-import type { PanelProps } from "../core/types";
+import type { PanelEmits, PanelProps } from "../core/types";
 import { useEmbedded } from "../core/embedded";
 import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
@@ -133,10 +136,13 @@ import ActionBar from "../shared/ActionBar.vue";
 import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
+import { actionsByIds } from "../shared/actionRules";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { targetOf } from "../shared/useActionRunner";
+import { recordIdentity } from "../shared/actionTarget";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
@@ -144,13 +150,13 @@ import { useAnnouncer } from "./selection/useAnnouncer";
 import GridBody from "./grid/GridBody.vue";
 import GridHead from "./grid/GridHead.vue";
 import { provideGrid } from "./grid/gridContext";
+import { useCellReveal } from "./cells/useCellReveal";
 import { useCellEditor } from "./grid/useCellEditor";
+import { parentIndex } from "./tree/flattenTree";
+import { useTreeRows } from "./tree/useTreeRows";
 
 const props = defineProps<PanelProps>();
-const emit = defineEmits<{
-  select: [row: Row];
-  actionDone: [action: Action, result?: Record<string, unknown>];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const toast = useToast();
 const announcer = useAnnouncer();
@@ -158,7 +164,8 @@ function countOf(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 const workspace = useWorkspaceStore();
-const { density, defaultPageSize, toggleDensity } = useTablePreferences();
+const { density, densityLocked, defaultPageSize, toggleDensity } =
+  useTablePreferences();
 
 // The grid's own row identity lives in the NUL-prefixed envelope space, so it
 // never shadows a user column.
@@ -177,6 +184,9 @@ function rowIdentity(row: Row): string | undefined {
   const cols = tableConfig.value?.rowKey;
   if (cols?.length && cols.every((c) => row[c] != null))
     return stableStringify(Object.fromEntries(cols.map((c) => [c, row[c]])));
+  const treeId = tableConfig.value?.tree?.idKey;
+  if (treeId && row[treeId] != null)
+    return stableStringify({ [treeId]: row[treeId] });
   return undefined;
 }
 
@@ -240,6 +250,84 @@ const resolveContext = (): ResolveContext => ({
   resource: props.resource,
   record: props.record,
 });
+
+// --- tree rows ---------------------------------------------------------------
+
+// A declared tree applies while its toggle (if any) is on; a search or column
+// filter lists the matches flat, as the route returns them.
+const activeTree = computed(() => {
+  const tree = tableConfig.value?.tree;
+  if (!tree || filterText.value || where.value.length) return null;
+  if (tree.whenParam && !liveSource.value?.params?.[tree.whenParam])
+    return null;
+  return tree;
+});
+const moreRows = new Map<string, Row>();
+function moreRow(parentId: string): Row {
+  let row = moreRows.get(parentId);
+  if (!row) {
+    row = { [RID]: `more:${parentId}` } as Row;
+    moreRows.set(parentId, row);
+  }
+  return row;
+}
+const tree = useTreeRows({
+  tree: () => activeTree.value,
+  source: () => liveSource.value,
+  roots: rows,
+  sort: () => (sort.value.length ? sort.value : undefined),
+  fetch: (source, page) =>
+    fetchPage<Row>(props.connectionId, source, resolveContext(), page),
+  prepare: assignRid,
+  moreRow,
+  rootsPaged: () => hasMore.value || first.value > 0,
+  onError: (message) =>
+    toast.add({
+      severity: "error",
+      summary: "Could not load child rows",
+      detail: message,
+      life: 6000,
+    }),
+});
+const treeItems = computed(() => (tree.active.value ? tree.items.value : null));
+// The rows the grid shows: the page itself, or the page as an expanded tree.
+const displayRows = computed(() =>
+  treeItems.value ? treeItems.value.map((i) => i.row) : rows.value,
+);
+function isMoreRow(row: Row): boolean {
+  return rid(row).startsWith("more:");
+}
+// The selection only holds rows the grid shows, so a bulk action never acts
+// on a row hidden under a collapsed parent or gone from a refreshed family.
+// Returns how many selected rows it dropped.
+function keepSelectionVisible(): number {
+  if (!selection.value.length) return 0;
+  const keep = new Set(selection.value.map(rid));
+  const visible = displayRows.value.filter(
+    (r) => keep.has(rid(r)) && !isMoreRow(r),
+  );
+  const dropped = selection.value.length - visible.length;
+  selection.value = visible;
+  return dropped;
+}
+function toggleTreeRow(row: Row): void {
+  const wasOpen = tree.isExpanded(row);
+  tree.toggle(row);
+  if (wasOpen) {
+    const dropped = keepSelectionVisible();
+    announcer.announce(
+      dropped
+        ? `Collapsed, ${countOf(dropped, "hidden row")} deselected`
+        : "Collapsed",
+    );
+  } else if (tree.isExpanded(row)) announcer.announce("Expanded");
+}
+// Load all and the row count speak of the roots while a tree is shown.
+const rowNoun = computed(() => (activeTree.value ? "top-level row" : "row"));
+vueWatch(
+  () => activeTree.value,
+  () => tree.reset(),
+);
 
 const stateKey = computed(() =>
   [
@@ -330,11 +418,23 @@ const menuActions = computed(() => {
   return [
     ...rowActions.value,
     ...resolveActions(tableConfig.value?.menuActionIds ?? []),
+    ...resolveActions(tableConfig.value?.inlineActionIds ?? []),
   ].filter(
     (a) =>
       a.routeId !== builtInDelete && !seen.has(a.id) && Boolean(seen.add(a.id)),
   );
 });
+const inlineActions = computed(() =>
+  resolveActions(tableConfig.value?.inlineActionIds ?? []),
+);
+// The row whose inline button started the running action, so only that row
+// shows it busy.
+const inlineRow = shallowRef<Row | null>(null);
+function sameRecord(a: Row, b: Row): boolean {
+  if (a === b) return true;
+  const id = recordIdentity(a);
+  return id !== null && id === recordIdentity(b);
+}
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
 const note = computed(() => tableConfig.value?.note ?? "");
 
@@ -383,7 +483,31 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
-function exportPageFetch(
+// Files and notifications carry the name the user sees for this view.
+const panelLive = usePanelLive();
+const exportName = computed(
+  () =>
+    panelLive.title.value ||
+    props.resource?.name ||
+    props.source?.routeId ||
+    "export",
+);
+function startExport(
+  spec: StreamedExportSpec,
+  onError: (message: string) => void,
+): Promise<string> {
+  const { filter, sort, where } = pageRequest(0);
+  return startStreamedExport(
+    props.connectionId,
+    liveSource.value!,
+    resolveContext(),
+    { filter, sort, where },
+    spec,
+    { onError: (e) => onError(e.message) },
+  );
+}
+
+function viewPageFetch(
   cursor: string,
   limit: number,
   signal: AbortSignal,
@@ -398,7 +522,7 @@ function exportPageFetch(
 }
 
 // "Load all" walks the whole view into the grid instead of one page.
-const loadAll = useLoadAll(exportPageFetch);
+const loadAll = useLoadAll(viewPageFetch);
 const canLoadAll = computed(
   () =>
     first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
@@ -914,13 +1038,15 @@ const colByKey = computed(
 // always replaced, never spliced, so tracking the ref is enough.
 const ridIndex = computed(() => {
   const index = new Map<string, number>();
-  toRaw(rows.value).forEach((r, i) => index.set(rid(r), i));
+  toRaw(displayRows.value).forEach((r, i) => {
+    if (!isMoreRow(r)) index.set(rid(r), i);
+  });
   return index;
 });
 const rowByRid = computed(() => ({
   get: (id: string): Row | undefined => {
     const i = ridIndex.value.get(id);
-    return i === undefined ? undefined : rows.value[i];
+    return i === undefined ? undefined : displayRows.value[i];
   },
 }));
 
@@ -963,11 +1089,17 @@ const bindings = useColumnBindings({
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActionWidths: computed(() =>
+    rows.value.length
+      ? inlineActions.value.map((a) => inlineActionPx(a.label, Boolean(a.icon)))
+      : [],
+  ),
 });
 const {
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   columnBindings,
 } = bindings;
@@ -992,13 +1124,22 @@ const cellEditor = useCellEditor({
 });
 
 const selectedIds = computed(() => new Set(selection.value.map(rid)));
+const selectableRows = computed(() =>
+  treeItems.value
+    ? displayRows.value.filter((r) => !isMoreRow(r))
+    : displayRows.value,
+);
 const allSelected = computed(
   () =>
-    rows.value.length > 0 &&
-    rows.value.every((r) => selectedIds.value.has(rid(r))),
+    selectableRows.value.length > 0 &&
+    selectableRows.value.every((r) => selectedIds.value.has(rid(r))),
 );
 function toggleAll(checked: boolean): void {
-  selection.value = checked ? [...rows.value] : [];
+  const all = selectableRows.value;
+  selection.value = checked ? [...all] : [];
+  announcer.announce(
+    checked ? `${countOf(all.length, "row")} selected` : "No rows selected",
+  );
 }
 
 provideGrid({
@@ -1006,11 +1147,21 @@ provideGrid({
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   selectable,
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActions,
+  inlineBusy: (row) =>
+    inlineRow.value && sameRecord(inlineRow.value, row)
+      ? rowMenu.runner.busyAction.value
+      : null,
+  runInline: (action, row) => {
+    inlineRow.value = row;
+    rowMenu.runner.run(action, [targetOf(row)]);
+  },
   staged,
   rid,
   rowClass,
@@ -1030,7 +1181,15 @@ provideGrid({
   },
   onRowMenuButton,
   toggleInSelection,
+  toggleTree: toggleTreeRow,
+  loadMoreTree: (parentId) => tree.loadMore(parentId),
   editor: cellEditor,
+  reveal: useCellReveal({
+    connectionId: () => props.connectionId,
+    context: resolveContext,
+    rid,
+    rows,
+  }),
 });
 
 const tableStyle = computed(() => ({
@@ -1052,14 +1211,18 @@ const gridStyle = computed(() => ({
 // Rows render as plain elements and only rows entering the window mount, so
 // any page past a screenful is windowed.
 const VIRTUAL_THRESHOLD = 100;
-const virtual = computed(() => rows.value.length > VIRTUAL_THRESHOLD);
+const virtual = computed(() => displayRows.value.length > VIRTUAL_THRESHOLD);
 const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const scroller = useTemplateRef<HTMLElement>("scroller");
 const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
+const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
+// Room under the last row for the "N more" chip, which floats over the rows;
+// the scroll padding keeps a cell focused by keyboard clear of it too.
+const SCROLL_HINT_CLEARANCE = "pb-10 scroll-pb-10";
 // Data columns whose middle lies past the right edge of the viewport.
 const hiddenRight = ref(0);
 
@@ -1209,7 +1372,19 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
     (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>("th") ??
     (event.currentTarget as HTMLElement);
   headerTarget.value = { col, anchor };
+  headerMenuByKey = (event as MouseEvent).detail === 0;
   headerMenu.value?.toggle(event);
+}
+
+// A menu opened from the keyboard starts on its first item (the APG menu
+// button pattern); PrimeVue's popup menu focuses the list with none active.
+let headerMenuByKey = false;
+function onHeaderMenuFocus(e: Event): void {
+  if (!headerMenuByKey) return;
+  headerMenuByKey = false;
+  e.target?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
+  );
 }
 
 const headerItems = computed<MenuItem[]>(() => {
@@ -1278,10 +1453,11 @@ async function load(targetFirst = first.value): Promise<void> {
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total === undefined ? undefined : page.total - pruned;
     first.value = targetFirst;
+    void tree.refresh();
     announcer.announce(
       page.total === undefined
-        ? `${countOf(page.items.length, "row")} shown`
-        : countOf(page.total, "row"),
+        ? `${countOf(page.items.length, rowNoun.value)} shown`
+        : countOf(page.total, rowNoun.value),
     );
   } catch (e) {
     if (seq === loadSeq) error.value = (e as Error).message;
@@ -1349,12 +1525,27 @@ const totalRecords = computed(
     total.value ??
     first.value + rows.value.length + (hasMore.value ? pageSize.value : 0),
 );
+// Row checkboxes and header controls are out of the Tab order, so the grid
+// tells a screen reader which keys reach them.
+const gridKeysHelp = computed(() =>
+  [
+    "Arrow keys move",
+    "Enter or F2 opens a cell or a column header's controls",
+    selectable.value ? "Space selects a row" : "",
+    "Shift+F10 opens actions",
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
 // The table is an interactive grid: one roving cell focus, cells selectable.
 // An unknown total reports -1, as WAI-ARIA asks.
+// A tree grid's row count depends on what is expanded, so it reports -1.
 const gridProps = computed(() => ({
-  role: "grid",
+  role: treeItems.value ? "treegrid" : "grid",
+  "aria-description": gridKeysHelp.value,
   "aria-multiselectable": true,
-  "aria-rowcount": total.value === undefined ? -1 : total.value + 1,
+  "aria-rowcount":
+    total.value === undefined || treeItems.value ? -1 : total.value + 1,
   "aria-colcount": bindings.colCount.value,
 }));
 
@@ -1393,9 +1584,13 @@ function toggleSelection(row: Row): void {
 
 function toggleInSelection(row: Row): void {
   const id = rid(row);
-  selection.value = selection.value.some((r) => rid(r) === id)
+  const was = selection.value.some((r) => rid(r) === id);
+  selection.value = was
     ? selection.value.filter((r) => rid(r) !== id)
     : [...selection.value, row];
+  announcer.announce(
+    `Row ${was ? "deselected" : "selected"}, ${countOf(selection.value.length, "row")} selected`,
+  );
 }
 
 function rowOfEvent(e: Event): Row | undefined {
@@ -1517,9 +1712,7 @@ const detailTitle = computed(() =>
 );
 
 function resolveActions(ids: string[]): Action[] {
-  return ids
-    .map((id) => props.actions?.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a));
+  return actionsByIds(props.actions, ids);
 }
 
 async function onActionDone(
@@ -1609,17 +1802,32 @@ function rangeText(range: CellRange): string {
 
 const keyboard = useGridKeyboard({
   root: () => gridRoot.value,
-  rows,
+  rows: displayRows,
   columns: visibleColumns,
   rid,
+  tree: () => {
+    const items = treeItems.value;
+    if (!items) return null;
+    return {
+      item: (i) => items[i],
+      toggle: (i) => {
+        const row = items[i]?.row;
+        if (row) toggleTreeRow(row);
+      },
+      expandSiblings: (i) => tree.expandSiblings(i),
+      parentIndex: (i) => parentIndex(items, i),
+    };
+  },
   onActivate: (row, col) => {
-    if (canJsonEditCell(col)) openJsonEdit(row, col);
+    const more = treeItems.value?.find((i) => i.row === row)?.moreOf;
+    if (more) tree.loadMore(more);
+    else if (canJsonEditCell(col)) openJsonEdit(row, col);
     else if (canInlineEditCell(col)) cellEditor.start(row, col);
     else if (rowClickable(row)) activateRow(row);
     else viewCell(row, col);
   },
   onToggleSelect: (row) => {
-    if (selectable.value) toggleInSelection(row);
+    if (selectable.value && !isMoreRow(row)) toggleInSelection(row);
   },
   onMenu: (cell, row, col) => {
     prepareMenu(row, col);
@@ -1640,6 +1848,7 @@ const keyboard = useGridKeyboard({
       `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
     ),
   scrollToRow: (index) => gridBody.value?.scrollToIndex(index),
+  onLeaveTop: (col) => gridHead.value?.focusCell(col),
 });
 
 function refocusCell(): void {
@@ -1963,7 +2172,8 @@ function canAutoRefresh(): boolean {
   // The edited cell can unmount without a complete/cancel event, so the flag is
   // only meaningful while its row is still on screen.
   const editing = cellEditor.editing.value;
-  if (editing && rows.value.some((r) => rid(r) === editing.rid)) return false;
+  if (editing && displayRows.value.some((r) => rid(r) === editing.rid))
+    return false;
   if (pendingCount.value > 0) return false;
   if (
     showInsert.value ||
@@ -2004,13 +2214,14 @@ async function refresh(): Promise<void> {
     );
     items.forEach(assignRid);
     rememberNextCursor(first.value, page);
-    const keep = new Set(selection.value.map(rid));
     flash.compare(rows.value, items);
     rows.value = items;
-    selection.value = keep.size ? items.filter((r) => keep.has(rid(r))) : [];
+    keepSelectionVisible();
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total === undefined ? undefined : page.total - pruned;
     error.value = null;
+    await tree.refresh();
+    keepSelectionVisible();
   } catch {
     return;
   } finally {
@@ -2070,6 +2281,7 @@ vueWatch(
     resetCursors();
     restoreTableState();
     layout.reload();
+    tree.reset();
     rows.value = [];
     total.value = undefined;
     hasMore.value = false;
@@ -2148,7 +2360,8 @@ onUnmounted(() => {
       v-if="toolbarNeeded"
       ref="toolbar"
       data-test="table-toolbar"
-      class="flex items-center gap-3 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      class="flex items-center gap-3 border-b border-surface-200 px-4 dark:border-surface-800"
+      :class="densityLocked ? 'py-1' : 'py-2'"
       :data-compact="compact || undefined"
     >
       <div v-if="!compact" class="max-w-72 min-w-36 flex-1">
@@ -2197,6 +2410,7 @@ onUnmounted(() => {
         <ActionBar
           v-if="globalActions.length"
           primary
+          label="Table actions"
           :connection-id="connectionId"
           :actions="globalActions"
           :resource="resource"
@@ -2212,15 +2426,17 @@ onUnmounted(() => {
         :layout="layout"
         :show-columns="columns.length > 1"
         :density="density"
+        :density-locked="densityLocked"
         :loading="loading"
         :exportable="canExport"
-        :export-name="source?.routeId ?? 'export'"
+        :export-name="exportName"
         :export-columns="visibleColumns.map((c) => c.key)"
         :rows="rows"
         :first="first"
         :total="total"
         :has-more="hasMore"
-        :fetch-page="exportPageFetch"
+        :connection-id="connectionId"
+        :start-export="startExport"
         :auto-refresh="
           autoRefresh.configured.value
             ? {
@@ -2312,6 +2528,7 @@ onUnmounted(() => {
         :records="selection"
         :panel="resource"
         :max-inline="2"
+        label="Selection actions"
         @done="onActionDone"
       />
     </div>
@@ -2398,7 +2615,7 @@ onUnmounted(() => {
           ref="scroller"
           :class="[
             gridClasses.tableContainer,
-            scrollRight && !compact && 'pb-10',
+            scrollRight && SCROLL_HINT_CLEARANCE,
           ]"
           :style="gridWidth ? { '--grid-view-w': `${gridWidth}px` } : undefined"
           data-test="grid-scroller"
@@ -2411,12 +2628,14 @@ onUnmounted(() => {
             :style="tableStyle"
           >
             <GridHead
+              ref="gridHead"
               :columns="visibleColumns"
               :sort="sort"
               :all-selected="allSelected"
               :some-selected="selection.length > 0"
               @sort="cycleSort"
               @toggle-all="toggleAll"
+              @enter-body="(col) => keyboard.focusCell({ row: 0, col })"
             >
               <template #header="{ col }">
                 <ColumnHeader
@@ -2443,7 +2662,8 @@ onUnmounted(() => {
             </GridHead>
             <GridBody
               ref="gridBody"
-              :rows="rows"
+              :rows="displayRows"
+              :tree="treeItems"
               :columns="visibleColumns"
               :first="first"
               :selected-ids="selectedIds"
@@ -2462,6 +2682,7 @@ onUnmounted(() => {
           :loaded="loadAll.loaded.value"
           :total="loadAll.total.value"
           :error="loadAll.error.value"
+          :noun="`${rowNoun}s`"
           @stop="loadAll.stop()"
           @reload="guardedLoad(0)"
           @pages="showPages"
@@ -2482,8 +2703,8 @@ onUnmounted(() => {
               size="small"
               variant="text"
               severity="secondary"
-              label="Load all"
-              title="Show every row of this view in one scrolling grid"
+              :label="activeTree ? 'Load all top-level rows' : 'Load all'"
+              :title="`Show every ${rowNoun} of this view in one scrolling grid`"
               data-test="table-load-all-start"
               @click="showAll"
             />
@@ -2515,6 +2736,7 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        data-bottom-dock
         :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(
@@ -2539,7 +2761,13 @@ onUnmounted(() => {
       @apply="applyFilter"
       @clear="clearFilter"
     />
-    <Menu ref="headerMenu" :model="headerItems" popup data-test="column-menu">
+    <Menu
+      ref="headerMenu"
+      :model="headerItems"
+      popup
+      data-test="column-menu"
+      @focus="onHeaderMenuFocus"
+    >
       <template #item="{ item, props: ip }">
         <a
           v-bind="ip.action"

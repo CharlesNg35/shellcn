@@ -53,17 +53,17 @@ func mapErr(err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	case errors.Is(err, pmox.ErrNotFound):
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotFound, err)
 	case errors.Is(err, pmox.ErrNotAuthorized):
-		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+		return fmt.Errorf("%w: %w", plugin.ErrForbidden, err)
 	case errors.Is(err, pmox.ErrTimeout):
 		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	case strings.HasPrefix(err.Error(), "bad request:"):
-		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	default:
 		// %v: a failed re-login carries ErrUnauthorized, which would answer
 		// 401 for an upstream credential the person cannot fix by signing in.
-		return fmt.Errorf("%w: proxmox api: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: proxmox api: %v", plugin.ErrUnavailable, err) //nolint:errorlint // mapErr default: an unclassified API failure is unavailable, not its cause's status
 	}
 }
 
@@ -157,3 +157,24 @@ func numInt(v any) int64 { return int64(numFloat(v)) }
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 func ptr[T any](v T) *T { return &v }
+
+// nextVMID is the cluster's next free VMID, or "" when the token may not ask:
+// it only adds a suggestion.
+func (s *Session) nextVMID(ctx context.Context) string {
+	if s.nextIDRefused.Load() {
+		return ""
+	}
+	var out any
+	if err := s.do(ctx, func(c *pmox.Client) error { return c.Get(ctx, "/cluster/nextid", &out) }); err != nil {
+		// do already retried with a fresh ticket, so a refusal now is the
+		// user's permissions, not an expired login.
+		if errors.Is(err, pmox.ErrNotAuthorized) {
+			s.nextIDRefused.Store(true)
+		}
+		return ""
+	}
+	if id := fmt.Sprint(out); validVMID(id) {
+		return id
+	}
+	return ""
+}

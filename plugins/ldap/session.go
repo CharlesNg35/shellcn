@@ -15,6 +15,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	conn   *ldapv3.Conn
 	opts   options
 	closed atomic.Bool
@@ -136,10 +137,6 @@ func (s *Session) HealthCheck(context.Context) error {
 		return fmt.Errorf("%w: LDAP health check: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

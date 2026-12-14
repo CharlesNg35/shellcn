@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The server''s spreadsheet-formula guard now skips a leading byte-order mark like the browser''s does; both are tested against one shared list of cases.'
+time: 2026-12-13T22:52:19.000000000Z

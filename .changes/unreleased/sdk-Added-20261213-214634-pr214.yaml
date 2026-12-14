@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Show-once secrets.** `Route.ShowOnce` lists the result paths of a created key or token. The renderer shows them once in a dialog with copy buttons and drops them; the route is never offered to the AI and its response is never cached. Only a write route may declare it, and its actions cannot be bulk.'
+time: 2026-12-13T21:46:34.000000000Z

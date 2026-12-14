@@ -79,10 +79,7 @@ func (s *Server) InvokeStream(ctx context.Context, user models.User, connID, rou
 	}
 
 	observer := newStreamObserver(sampleCtx, cancelSample, res.route.ID, stream, opts)
-	done := make(chan error, 1)
-	go func() {
-		done <- res.route.Stream(rc, observer)
-	}()
+	done := plugin.GoErr("stream sample "+res.route.ID, func() error { return res.route.Stream(rc, observer) })
 
 	var streamErr error
 	select {

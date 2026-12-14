@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	h("GET /version", JSON(`{"data":{"version":"8.1.0","release":"8","repoid":"fake"}}`))
 	h("POST /access/ticket", JSON(`{"data":{"ticket":"PVE:root@pam:FAKE::ticket","CSRFPreventionToken":"fake-csrf","username":"root@pam"}}`))
 	h("GET /cluster/resources", s.clusterResources)
+	h("GET /cluster/nextid", func(w http.ResponseWriter, _ *http.Request) { Write(w, itoa(nextID())) })
 	h("GET /cluster/tasks", func(w http.ResponseWriter, _ *http.Request) { Write(w, s.tasks()) })
 	h("GET /nodes", s.nodes)
 	h("GET /nodes/{node}/status", s.nodeStatus)
@@ -93,6 +94,20 @@ func (s *Server) routes() {
 	h("GET /nodes/{node}/{kind}/{vmid}/config", s.guestConfig)
 	h("GET /nodes/{node}/{kind}/{vmid}/snapshot", s.guestSnapshots)
 	h("GET /nodes/{node}/{kind}/{vmid}/rrddata", s.guestRRD)
+	s.termRoutes(h)
+}
+
+// nextID is the lowest free VMID from 100, as PVE answers /cluster/nextid.
+func nextID() int {
+	used := map[int]bool{}
+	for _, g := range guests {
+		used[g.vmid] = true
+	}
+	id := 100
+	for used[id] {
+		id++
+	}
+	return id
 }
 
 func (s *Server) clusterResources(w http.ResponseWriter, r *http.Request) {

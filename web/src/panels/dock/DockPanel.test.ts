@@ -1,18 +1,36 @@
 /* eslint-disable vue/one-component-per-file */
 import { beforeEach, describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick, onMounted, onUnmounted } from "vue";
-import { mount } from "@vue/test-utils";
+import { mount, type MountingOptions } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
+import DockItemsHost from "./DockItemsHost.vue";
 import type { Action } from "@/types/projection";
 import { useDockStore } from "@/stores/dock";
+import { BOTTOM_DOCK_ATTR } from "@/composables/useDockedBand";
 import ConfirmationEventBus from "primevue/confirmationeventbus";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
 import { provideCloseScope, useCloseGuard } from "@/panels/core/closeGuard";
 
+// The bottom dock as the workspace mounts it: the pane plus the host that
+// teleports each item's panel into it.
+function mountDock(options: {
+  props: { connectionId: string; actions?: Action[] };
+  global?: MountingOptions<unknown>["global"];
+}) {
+  const Harness = defineComponent({
+    setup: () => () => [
+      h(DockPanel, { connectionId: options.props.connectionId }),
+      h(DockItemsHost, options.props),
+    ],
+  });
+  return mount(Harness, { global: options.global, attachTo: document.body });
+}
+
 describe("DockPanel", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+    document.body.innerHTML = "";
   });
 
   it("asks before closing a dock tab whose form has unsaved changes", async () => {
@@ -42,7 +60,7 @@ describe("DockPanel", () => {
       source: { routeId: `x.${id}`, method: "GET" as const },
     });
     dock.open("c1", item("clean"));
-    const wrapper = mount(DockPanel, {
+    const wrapper = mountDock({
       props: { connectionId: "c1" },
       global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     });
@@ -97,12 +115,26 @@ describe("DockPanel", () => {
       panel: "table",
       source: { routeId: "res.prunable", method: "GET" },
     });
-    mount(DockPanel, {
+    mountDock({
       props: { connectionId: "c1", actions },
       global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     });
     await nextTick();
     expect(seen).toEqual([actions]);
+  });
+
+  it("marks itself bottom-docked so toasts clear its tab strip", () => {
+    useDockStore().open("c1", {
+      id: "logs",
+      title: "logs",
+      panel: "form",
+      source: { routeId: "x.logs", method: "GET" },
+    });
+    const wrapper = mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: true } },
+    });
+    expect(wrapper.attributes()).toHaveProperty(BOTTOM_DOCK_ATTR);
   });
 
   it("bounds long dock tab labels with a full title", () => {
@@ -115,7 +147,7 @@ describe("DockPanel", () => {
       source: { routeId: "x.logs", method: "WS" },
     });
 
-    const wrapper = mount(DockPanel, {
+    const wrapper = mountDock({
       props: { connectionId: "c1" },
       global: {
         stubs: {
@@ -154,10 +186,11 @@ describe("DockPanel", () => {
       source: { routeId: `x.${id}`, method: "WS" as const },
     });
     dock.open("c1", item("one"));
-    mount(DockPanel, {
+    mountDock({
       props: { connectionId: "c1" },
       global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     });
+    await nextTick();
     dock.open("c1", item("two"));
     await nextTick();
     expect(log).toEqual(["mount:one", "mount:two"]);
@@ -199,7 +232,7 @@ describe("DockPanel", () => {
         height: 280,
       },
     });
-    const w = mount(DockPanel, {
+    const w = mountDock({
       props: { connectionId: "c1" },
       global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     });

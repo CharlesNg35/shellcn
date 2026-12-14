@@ -310,6 +310,9 @@ func (s *Server) recordHealth(ctx context.Context, userID, protocol string, snap
 		health = models.ConnectionHealthOK
 	case session.StateError:
 		health, cause = models.ConnectionHealthError, snap.Cause
+		if snap.Trust != nil && snap.Trust.Mismatch {
+			cause = connerr.IdentityChanged
+		}
 	default:
 		return
 	}

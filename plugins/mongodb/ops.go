@@ -282,6 +282,13 @@ func anyMap(value any) map[string]any {
 			out[key] = item
 		}
 		return out
+	case bson.D:
+		// The v2 driver decodes nested documents as bson.D, even inside bson.M.
+		out := make(map[string]any, len(v))
+		for _, e := range v {
+			out[e.Key] = e.Value
+		}
+		return out
 	case map[string]any:
 		return v
 	default:

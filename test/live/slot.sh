@@ -10,6 +10,7 @@ base=$((20000 + slot * 100))
 export LIVE_SLOT=$slot
 export LIVE_SERVER_PORT=$((base + 81))
 export LIVE_PROXY_PORT=$((base + 82))
+export LIVE_METRICS_PORT=$((base + 83))
 export LIVE_SSH_PORT=$((base + 22))
 export LIVE_PG_PORT=$((base + 32))
 export LIVE_MYSQL_PORT=$((base + 33))
@@ -110,7 +111,7 @@ start_server() {
   (
     set -a; . "$envfile"; set +a
     cd "$dir"
-    SHELLCN_PROXY_ADDR="127.0.0.1:$LIVE_PROXY_PORT" exec setsid "$root/bin/shellcn" --addr "127.0.0.1:$LIVE_SERVER_PORT" --db "$dir/data/shellcn.db"
+    SHELLCN_PROXY_ADDR="127.0.0.1:$LIVE_PROXY_PORT" SHELLCN_SERVER_METRICS_ADDR="127.0.0.1:$LIVE_METRICS_PORT" exec setsid "$root/bin/shellcn" --addr "127.0.0.1:$LIVE_SERVER_PORT" --db "$dir/data/shellcn.db"
   ) </dev/null >"$dir/server.log" 2>&1 &
   local pid=$!
   echo "$pid" > "$dir/server.pid"

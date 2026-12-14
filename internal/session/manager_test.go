@@ -559,3 +559,84 @@ func TestSweepJustShortOfTheIntervalStillChecks(t *testing.T) {
 		t.Fatalf("health checks = %d, want a sweep a few ms early to still check", n)
 	}
 }
+
+// panickySession breaks, once told to, in every call the manager makes on a
+// plugin's behalf.
+type panickySession struct {
+	fakeSession
+	broken atomic.Bool
+}
+
+func (p *panickySession) HealthCheck(ctx context.Context) error {
+	if p.broken.Load() {
+		panic("health probe broke")
+	}
+	return p.fakeSession.HealthCheck(ctx)
+}
+
+func (p *panickySession) Close() error {
+	_ = p.fakeSession.Close()
+	panic("close broke")
+}
+
+func TestAPanickingHealthCheckFailsOnlyItsSession(t *testing.T) {
+	m := session.New(session.Options{HealthInterval: 5 * time.Millisecond, IdleTimeout: time.Hour})
+	defer m.Shutdown()
+	broken := &panickySession{}
+	brokenKey := session.Key{ConnectionID: "c-broken", ActorScope: "u1"}
+	if _, err := m.Acquire(context.Background(), brokenKey, "u1", connector(broken, nil)); err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	broken.broken.Store(true)
+	waitFor(t, "the session whose health check panicked to close", broken.isClosed)
+	if snap, ok := m.Status(brokenKey); !ok || snap.State != session.StateError {
+		t.Fatalf("want an error status for the panicked session, got %+v", snap)
+	}
+	healthy := &fakeSession{}
+	if _, err := m.Acquire(context.Background(), session.Key{ConnectionID: "c-ok", ActorScope: "u1"}, "u1", connector(healthy, nil)); err != nil {
+		t.Fatalf("acquire after a panic: %v", err)
+	}
+	waitFor(t, "the janitor to check the next session", func() bool { return healthy.healthChecks() > 1 })
+}
+
+// A connect or first health check that panics fails that acquire and leaves
+// the connection usable for the next one.
+func TestAPanickingConnectFailsOnlyThatAcquire(t *testing.T) {
+	m := session.New(session.Options{HealthInterval: time.Hour, IdleTimeout: time.Hour})
+	defer m.Shutdown()
+	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
+	_, err := m.Acquire(context.Background(), key, "u1", func(context.Context) (plugin.Session, error) { panic("connect broke") })
+	if !errors.Is(err, plugin.ErrPanicked) {
+		t.Fatalf("acquire with a panicking connect = %v, want ErrPanicked", err)
+	}
+	first := &panickySession{}
+	first.broken.Store(true)
+	if _, err = m.Acquire(context.Background(), key, "u1", connector(first, nil)); !errors.Is(err, plugin.ErrPanicked) {
+		t.Fatalf("acquire with a panicking health check = %v, want ErrPanicked", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Acquire(context.Background(), key, "u1", connector(&fakeSession{}, nil))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("acquire after the panics: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the connection stayed locked after a panic")
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for !cond() {
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for %s", what)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}

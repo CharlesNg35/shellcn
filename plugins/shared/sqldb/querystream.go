@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -70,7 +69,7 @@ type QueryStream struct {
 	ConfirmMessage string
 	Timeout        time.Duration
 	RowLimit       int
-	RedactPatterns []string
+	MaskedColumns  plugin.ColumnMask
 	Requests       *RequestRegistry
 	Open           func(ctx context.Context) (QueryConn, error)
 	// Locate finds where a driver error points inside the failed statement.
@@ -151,13 +150,13 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	sessionDone := q.Requests.done()
 	// Closing the client unblocks a write to a peer that stopped reading, so
 	// the connection and its transaction locks are released promptly.
-	go func() {
+	plugin.Go("sql stream close", func() {
 		select {
 		case <-sessionDone:
 			_ = client.Close()
 		case <-client.Context().Done():
 		}
-	}()
+	})
 	enc := json.NewEncoder(client)
 	info := StreamInfo{ReadOnly: q.ReadOnly, Transactions: q.Transactions && !q.ReadOnly, RowLimit: q.RowLimit}
 	if err := enc.Encode(QueryStreamInfo{Info: info}); err != nil {
@@ -287,7 +286,7 @@ type decodedRequest struct {
 // waiting for the next frame when the session closes.
 func readRequests(client plugin.ClientStream) <-chan decodedRequest {
 	out := make(chan decodedRequest)
-	go func() {
+	plugin.Go("sql stream requests", func() {
 		defer close(out)
 		dec := json.NewDecoder(client)
 		for {
@@ -309,7 +308,7 @@ func readRequests(client plugin.ClientStream) <-chan decodedRequest {
 				return
 			}
 		}
-	}()
+	})
 	return out
 }
 
@@ -388,20 +387,8 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	cancelled := false
-	var mu sync.Mutex
-	stop := func() {
-		mu.Lock()
-		cancelled = true
-		mu.Unlock()
-		cancel()
-	}
-	if q.Requests != nil {
-		q.Requests.Track(req.RequestID, stop)
-		defer q.Requests.Untrack(req.RequestID)
-	}
+	ctx, release := q.Requests.begin(parent, timeout, req.RequestID)
+	defer release()
 	run := func(st string) (StatementResult, error) {
 		if !scoped {
 			return conn.Run(ctx, st, q.RowLimit)
@@ -423,7 +410,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	results := make([]StatementResult, 0, len(statements))
 	if progress != nil {
 		ctx = WithDrainReporter(ctx, func(kept StatementResult, rowsRead int64) {
-			kept.Rows = RedactRows(kept.Columns, kept.Rows, q.RedactPatterns)
+			kept.Rows = q.MaskedColumns.MaskSourcedRows(kept.Columns, kept.SourceColumns, kept.Rows)
 			progress(QueryProgressFrame{
 				RequestID:  req.RequestID,
 				Progress:   true,
@@ -435,15 +422,13 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	for i, st := range statements {
 		res, err := run(st)
 		if err != nil {
-			mu.Lock()
-			wasCancelled := cancelled
-			mu.Unlock()
+			wasCancelled := errors.Is(context.Cause(ctx), plugin.ErrCancelled)
 			// A statement stopped while it was read past the row limit did not
 			// complete, but the rows already kept are still shown.
 			partial := res.Truncated && len(res.Rows) > 0
 			tail := ""
 			if partial {
-				res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+				res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
 				results = append(results, res)
 				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
 			}
@@ -455,7 +440,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			}
 			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
 		}
-		res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+		res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
 		results = append(results, res)
 	}
 	out := QueryResult{RequestID: req.RequestID, Statements: results}
@@ -523,67 +508,37 @@ func queryAuditResult(err error) plugin.AuditResult {
 }
 
 // RequestRegistry is a session's view of its query editors: it tracks running
-// requests, so a cancel can target one request instead of every query of the
-// connection, and ends every editor stream when the session closes.
+// requests by id, so a cancel can target one request instead of every query of
+// the connection, and ends every editor stream when the session closes.
 type RequestRegistry struct {
-	mu      sync.Mutex
-	running map[string]func()
-	closed  chan struct{}
+	running plugin.Running[string]
 }
 
-func NewRequestRegistry() *RequestRegistry {
-	return &RequestRegistry{running: map[string]func(){}, closed: make(chan struct{})}
-}
+func NewRequestRegistry() *RequestRegistry { return &RequestRegistry{} }
 
 // Close cancels every running request, ends every editor stream (each closes
 // its own connection) and refuses new connections. A session calls it from
 // its own Close.
-func (r *RequestRegistry) Close() {
-	r.mu.Lock()
-	if isClosed(r.closed) {
-		r.mu.Unlock()
-		return
-	}
-	close(r.closed)
-	fns := make([]func(), 0, len(r.running))
-	for id, fn := range r.running {
-		fns = append(fns, fn)
-		delete(r.running, id)
-	}
-	r.mu.Unlock()
-	for _, fn := range fns {
-		fn()
-	}
-}
+func (r *RequestRegistry) Close() { r.running.Close() }
 
 func (r *RequestRegistry) done() <-chan struct{} {
 	if r == nil {
 		return nil
 	}
-	return r.closed
+	return r.running.Done()
 }
 
 func (r *RequestRegistry) isClosed() bool {
-	return r != nil && isClosed(r.closed)
+	return r != nil && r.running.Closed()
 }
 
-// Track registers a running request. On a closed session it is cancelled at
-// once.
-func (r *RequestRegistry) Track(id string, cancel func()) {
-	r.mu.Lock()
-	if isClosed(r.closed) {
-		r.mu.Unlock()
-		cancel()
-		return
+// begin derives a request's context, bounded by timeout and tracked under id
+// until release; on a closed session it is cancelled at once.
+func (r *RequestRegistry) begin(parent context.Context, timeout time.Duration, id string) (context.Context, func()) {
+	if r == nil {
+		return context.WithTimeout(parent, timeout)
 	}
-	r.running[id] = cancel
-	r.mu.Unlock()
-}
-
-func (r *RequestRegistry) Untrack(id string) {
-	r.mu.Lock()
-	delete(r.running, id)
-	r.mu.Unlock()
+	return r.running.BeginWith(parent, timeout, id)
 }
 
 // Cancel stops the identified request. An empty id matches nothing.
@@ -591,14 +546,7 @@ func (r *RequestRegistry) Cancel(id string) bool {
 	if id == "" {
 		return false
 	}
-	r.mu.Lock()
-	fn, ok := r.running[id]
-	delete(r.running, id)
-	r.mu.Unlock()
-	if ok {
-		fn()
-	}
-	return ok
+	return len(r.running.Cancel(func(v string) bool { return v == id })) > 0
 }
 
 // CancelRequest is the body of a query cancel route.

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
@@ -34,8 +33,8 @@ func (s *Server) ProxyHandler() http.Handler { return s.proxyRouter }
 
 func (s *Server) proxyRoutes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(telemetry.RequestIDMiddleware)
+	r.Use(s.recoverPanics)
 	r.Use(s.withRemoteAddr)
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
@@ -118,29 +117,83 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		for _, c := range r.Cookies() {
-			if c.Name != auth.ProxyCookieName {
-				continue
-			}
-			grant, err := s.deps.ProxyAuth.ParseSession(c.Value, connID)
-			if err != nil {
-				continue
-			}
-			user, err := s.proxyGrantUser(r.Context(), grant)
-			if err != nil {
-				break
-			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, user)))
+		grant, ok := s.proxyGrantFromCookies(r, connID)
+		if !ok {
+			s.writeProxyAuthRequired(w)
 			return
 		}
-		s.writeProxyAuthRequired(w)
+		user, err := s.proxyGrantUser(r.Context(), grant)
+		if err != nil {
+			s.writeProxyAuthRequired(w)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, user)))
 	})
+}
+
+// proxyGrantFromCookies picks connID's proxy grant among every proxy cookie.
+// A proxied app on a shared proxy origin can plant its own user's cookie with
+// a narrower path, so grants for different users are refused rather than
+// guessed between. When the browser also sends app session cookies (port mode
+// shares cookies across ports) the grant must come from one of them, and
+// cookies that disagree on the user refuse the request: a page can plant a
+// second app session next to the victim's to make the binding ambiguous.
+func (s *Server) proxyGrantFromCookies(r *http.Request, connID string) (auth.ProxyGrant, bool) {
+	var found auth.ProxyGrant
+	ok := false
+	for _, c := range r.Cookies() {
+		if c.Name != auth.ProxyCookieName {
+			continue
+		}
+		grant, err := s.deps.ProxyAuth.ParseSession(c.Value, connID)
+		if err != nil {
+			continue
+		}
+		if ok && grant.UserID != found.UserID {
+			return auth.ProxyGrant{}, false
+		}
+		if !ok {
+			found, ok = grant, true
+		}
+	}
+	if !ok {
+		return auth.ProxyGrant{}, false
+	}
+	if !s.grantMatchesAppSessions(r, found) {
+		return auth.ProxyGrant{}, false
+	}
+	return found, true
+}
+
+// grantMatchesAppSessions reports whether g may be used beside the app session
+// cookies r carries: trivially when there are none (separate proxy origin),
+// otherwise only when every valid one belongs to g's user and one of them is
+// the session that minted g.
+func (s *Server) grantMatchesAppSessions(r *http.Request, g auth.ProxyGrant) bool {
+	present, minted := false, false
+	for _, c := range r.Cookies() {
+		if c.Name != auth.SessionCookieNameFor(true) && c.Name != auth.SessionCookieNameFor(false) {
+			continue
+		}
+		present = true
+		sess, valid := s.deps.SessionMgr.Get(c.Value)
+		if !valid {
+			continue
+		}
+		if sess.UserID != g.UserID {
+			return false
+		}
+		if auth.SessionDigest(sess.ID) == g.SessionDigest {
+			minted = true
+		}
+	}
+	return !present || minted
 }
 
 // proxyGrantUser re-checks the app session behind a proxy credential, so a
 // logout, a disabled account or a revoked session ends proxy access too.
 func (s *Server) proxyGrantUser(ctx context.Context, g auth.ProxyGrant) (models.User, error) {
-	if s.deps.SessionMgr.RevokedDigest(g.SessionDigest) {
+	if s.deps.SessionMgr.RevokedForRequest(ctx, g.SessionDigest) {
 		return models.User{}, plugin.ErrUnauthorized
 	}
 	user, err := s.deps.Store.Users.GetByID(ctx, g.UserID)

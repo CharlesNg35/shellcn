@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charlesng35/shellcn/internal/ai/engine"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -139,33 +139,23 @@ func (r *Registry) ensureRegistries(ctx context.Context) {
 	var wg sync.WaitGroup
 	if r.orURL != "" {
 		wg.Add(1)
-		go func() {
+		plugin.Go("model registry openrouter", func() {
 			defer wg.Done()
-			defer r.recoverFetch("openrouter")
 			if _, err := r.or.getOrFetch(func() ([]openRouterModel, error) { return r.fetchOpenRouter(ctx) }); err != nil {
 				r.logger.Warn("model registry fetch failed", "source", "openrouter", "err", err)
 			}
-		}()
+		})
 	}
 	if r.mdURL != "" {
 		wg.Add(1)
-		go func() {
+		plugin.Go("model registry models.dev", func() {
 			defer wg.Done()
-			defer r.recoverFetch("models.dev")
 			if _, err := r.md.getOrFetch(func() (map[string]Limits, error) { return r.fetchModelsDev(ctx) }); err != nil {
 				r.logger.Warn("model registry fetch failed", "source", "models.dev", "err", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
-}
-
-// recoverFetch keeps a registry fetch that panics on an unexpected response
-// from taking the server down; the limits fall back as if the fetch failed.
-func (r *Registry) recoverFetch(source string) {
-	if rec := recover(); rec != nil {
-		engine.LogPanic(r.logger, "model registry "+source, rec)
-	}
 }
 
 // ── OpenRouter ──

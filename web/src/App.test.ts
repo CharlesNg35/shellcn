@@ -8,12 +8,14 @@ import { useAuthStore } from "./stores/auth";
 import { ApiError, reportApiError } from "./api/client";
 import { useDesktopViewport } from "./test/viewport";
 import App from "./App.vue";
-import { scopeStorageKey } from "./stores/scope";
+import { chunkError } from "./lib/chunkErrors";
+import { scopeStorageKey, useScopeStore } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
+const removeToast = vi.hoisted(() => vi.fn());
 
 vi.mock("primevue/usetoast", () => ({
-  useToast: () => ({ add: addToast }),
+  useToast: () => ({ add: addToast, remove: removeToast }),
 }));
 
 const connections = [
@@ -127,6 +129,48 @@ describe("App shell", () => {
     expect(wrapper.findComponent({ name: "AppLogo" }).exists()).toBe(false);
   });
 
+  it("replaces the endless loader with an error and a retry when a chunk fails", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().ready = false;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } });
+
+    chunkError.value = new TypeError(
+      "Failed to fetch dynamically imported module: /assets/x.js",
+    );
+    await flushPromises();
+    const alert = wrapper.get('[data-test="chunk-load-error"]');
+    expect(alert.attributes("role")).toBe("alert");
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    await alert.get("button").trigger("click");
+    expect(reload).toHaveBeenCalled();
+    chunkError.value = null;
+    wrapper.unmount();
+  });
+
+  it("offers a retry instead of the login page when the session check cannot reach the server", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.ready = true;
+    auth.unreachable = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    const alert = wrapper.get('[data-test="chunk-load-error"]');
+    expect(alert.text()).toContain(
+      "did not answer while checking your session",
+    );
+    expect(alert.get("button").text()).toBe("Retry");
+    wrapper.unmount();
+  });
+
   it("renders the shell and the loaded connections", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -235,6 +279,43 @@ describe("App shell", () => {
     expect(addToast).toHaveBeenCalledTimes(2);
   });
 
+  it("shows each refusal of a burst once, keeps a different one, and clears them when the scope changes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    addToast.mockClear();
+    removeToast.mockClear();
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "op", roles: ["viewer"] };
+    auth.ready = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    for (const kind of ["pods", "namespaces", "pods", "namespaces"]) {
+      reportApiError(new ApiError(403, `${kind} is forbidden`));
+    }
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(2);
+    expect(addToast.mock.calls.map(([m]) => m.detail)).toEqual([
+      "pods is forbidden",
+      "namespaces is forbidden",
+    ]);
+
+    const scope = useScopeStore();
+    scope.configure("a", [{ param: "context" }]);
+    scope.set("a", "context", "prod");
+    await flushPromises();
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[0]![0]);
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[1]![0]);
+
+    reportApiError(new ApiError(403, "pods is forbidden"));
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(3);
+  });
+
   it("forgets saved scope filters when the session expires", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
@@ -259,5 +340,22 @@ describe("App shell", () => {
     expect(
       localStorage.getItem(userStorageKey("u", "files.bookmarks")),
     ).toBeNull();
+  });
+
+  it("leaves a signed-out visitor where the router put them on a 401", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.ready = true;
+
+    const router = testRouter();
+    router.push("/credentials");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    reportApiError(new ApiError(401, "unauthorized", true));
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("credentials");
   });
 });

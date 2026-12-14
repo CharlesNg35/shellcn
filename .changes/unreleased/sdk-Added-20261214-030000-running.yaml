@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`Running` cancels one entry and closes with the session.** `Running.Cancel(match)` cancels the entries whose value matches (a request id), `Close()` cancels everything and every later `Begin`, and `Closed()`/`Done()` report it. Work it cancels has `context.Cause` `plugin.ErrCancelled`, so a handler can tell a cancel from a timeout. The SQL query editors now track their requests with it.'
+time: 2026-12-14T03:00:00.000000000Z

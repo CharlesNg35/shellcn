@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'The terminal sends bare Ctrl chords to the shell; app shortcuts there use Ctrl+Shift (⌘ on macOS). Screen reader mode is opt-in, and output is no longer rewritten with convertEol.'
+time: 2026-12-14T02:00:00.000000000Z

@@ -60,11 +60,13 @@ func (rl *rateLimiter) allow(key string) bool {
 	return c.limiter.Allow()
 }
 
-// loginRateLimit throttles login attempts per source IP.
+// loginRateLimit throttles login attempts per client address. Password
+// guessing against one account is limited by loginLockout instead, whatever
+// address is claimed.
 func (s *Server) loginRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.loginLimiter != nil && !s.loginLimiter.allow(clientIP(r)) {
-			writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: "too many attempts; try again later"})
+			writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: tooManyAttempts})
 			return
 		}
 		next.ServeHTTP(w, r)

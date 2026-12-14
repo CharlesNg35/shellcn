@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,10 +71,15 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("policies", func(t *testing.T) { testPolicies(t, f.open(t)) })
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
+			t.Run("exactKeys", func(t *testing.T) { testExactKeys(t, f.open(t)) })
+			if f.name != "memory" {
+				t.Run("keyLengths", func(t *testing.T) { testKeyLengths(t, f.open(t)) })
+			}
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
 			t.Run("savedQueries", func(t *testing.T) { testSavedQueries(t, f.open(t)) })
+			t.Run("preferences", func(t *testing.T) { testPreferences(t, f.open(t)) })
 			t.Run("aiMessagesDeleteFrom", func(t *testing.T) { testAIMessagesDeleteFrom(t, f.open(t)) })
 		})
 	}
@@ -500,7 +507,7 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 		t.Fatalf("put second: %v", err)
 	}
 	specialPrefix := *item
-	specialPrefix.ItemKey = `prod/%_literal`
+	specialPrefix.ItemKey = `prod/%_!\literal`
 	specialPrefix.Value = []byte("literal wildcard")
 	specialPrefix.Metadata = map[string]string{"name": "Literal wildcard"}
 	specialPrefix.CreatedAt = baseTime.Add(4 * time.Hour)
@@ -517,7 +524,7 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(rows) != 3 || rows[0].ItemKey != `prod/%_literal` || rows[1].ItemKey != "prod/restart" || rows[2].ItemKey != "prod/status" {
+	if len(rows) != 3 || rows[0].ItemKey != `prod/%_!\literal` || rows[1].ItemKey != "prod/restart" || rows[2].ItemKey != "prod/status" {
 		t.Fatalf("unexpected filtered rows: %+v", rows)
 	}
 
@@ -556,12 +563,12 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 		Collection: scope.Collection,
 		Plugin:     scope.Plugin,
 		OwnerID:    scope.OwnerID,
-		KeyPrefix:  `prod/%_`,
+		KeyPrefix:  `prod/%_!\`,
 	})
 	if err != nil {
 		t.Fatalf("list literal prefix: %v", err)
 	}
-	if len(rows) != 1 || rows[0].ItemKey != `prod/%_literal` {
+	if len(rows) != 1 || rows[0].ItemKey != `prod/%_!\literal` {
 		t.Fatalf("prefix should be literal, got %+v", rows)
 	}
 
@@ -979,5 +986,140 @@ func testAIMessagesDeleteFrom(t *testing.T, s *store.Store) {
 	m := &models.AIMessage{ID: "m4", ConversationID: "cv", Seq: -1, Role: "assistant"}
 	if err := s.AIMessages.Append(ctx, m); err != nil || m.Seq != 3 {
 		t.Fatalf("next append seq = %d, %v; want 3", m.Seq, err)
+	}
+}
+
+// Keys compare exactly on every backend: MySQL's default collations would fold
+// case and accents and MariaDB's would ignore trailing spaces, so one user or
+// item could overwrite or answer for another.
+func testExactKeys(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	for i, name := range []string{"Alice", "alice", "émile", "emile"} {
+		u := &models.User{ID: fmt.Sprintf("exact-u%d", i), Username: name}
+		if err := s.Users.Create(ctx, u, "h"); err != nil {
+			t.Fatalf("create %q: %v", name, err)
+		}
+	}
+	if _, err := s.Users.GetByUsername(ctx, "ALICE"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ALICE must not find Alice, got %v", err)
+	}
+	if got, err := s.Users.GetByUsername(ctx, "emile"); err != nil || got.ID != "exact-u3" {
+		t.Fatalf("emile must find only emile: %+v %v", got, err)
+	}
+
+	keys := []string{"Key", "key", "é", "e", "a", "a "}
+	for _, k := range keys {
+		item := &models.PluginStorageItem{
+			Collection: "exact", Plugin: "ssh", ConnectionID: "c1", OwnerID: "u1",
+			ItemKey: k, Value: []byte(k),
+		}
+		if err := s.PluginStorage.Put(ctx, item); err != nil {
+			t.Fatalf("put %q: %v", k, err)
+		}
+	}
+	scope := store.PluginStorageFilter{Collection: "exact", Plugin: "ssh", ConnectionID: "c1", OwnerID: "u1"}
+	rows, err := s.PluginStorage.List(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(keys) {
+		t.Fatalf("want %d distinct items, got %d: %+v", len(keys), len(rows), rows)
+	}
+	for prefix, want := range map[string]string{"Ke": "Key", "ke": "key"} {
+		f := scope
+		f.KeyPrefix = prefix
+		got, err := s.PluginStorage.List(ctx, f)
+		if err != nil || len(got) != 1 || got[0].ItemKey != want {
+			t.Fatalf("prefix %q must match only %q, got %+v %v", prefix, want, got, err)
+		}
+	}
+	for _, k := range keys {
+		f := scope
+		f.Key = k
+		got, err := s.PluginStorage.Get(ctx, f)
+		if err != nil || got.ItemKey != k || string(got.Value) != k {
+			t.Fatalf("get %q: %q=%q %v", k, got.ItemKey, got.Value, err)
+		}
+	}
+}
+
+// A server left in a lax sql_mode would truncate an over-long value into a
+// key it shares with another; the store forces strict mode so it is refused.
+func TestMySQLRefusesOverLongValuesOnALaxServer(t *testing.T) {
+	dsn := os.Getenv("TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MYSQL_DSN not set")
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	s, err := store.Open(store.Config{Driver: store.DriverMySQL, DSN: dsn + sep + "sql_mode=%27%27"})
+	if err != nil {
+		t.Fatalf("open mysql: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	long := strings.Repeat("x", 300)
+	if err := s.Users.Create(context.Background(), &models.User{ID: "lax-u1", Username: long}, "h"); err == nil {
+		t.Fatal("a 300-character username must be refused, not truncated")
+	}
+}
+
+// A key-column value longer than its MySQL column is refused as invalid input
+// on every SQL backend, through struct writes and map updates alike.
+func testKeyLengths(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	long := strings.Repeat("n", 192)
+	p := &models.AIProviderConfig{ID: "kl-p1", OwnerID: "kl-owner", Kind: models.AIProviderOpenAI, Name: long}
+	if err := s.AIProviders.Create(ctx, p); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("create with a 192-character name: want invalid input, got %v", err)
+	}
+	p.Name = strings.Repeat("é", 191)
+	if err := s.AIProviders.Create(ctx, p); err != nil {
+		t.Fatalf("a name at the limit, counted in characters, must be stored: %v", err)
+	}
+	p.Name = long
+	if err := s.AIProviders.Update(ctx, p); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("update to a 192-character name: want invalid input, got %v", err)
+	}
+	if err := s.Preferences.Set(ctx, &models.Preference{UserID: "kl-user", Key: long, Value: "v"}); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("preference with a 192-character key: want invalid input, got %v", err)
+	}
+	if err := s.ConnectionPlacements.Set(ctx, &models.ConnectionPlacement{UserID: "kl-user", ConnectionID: "kl-c1", FolderID: "f1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConnectionPlacements.MoveFolder(ctx, "kl-user", "f1", long); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("map update to a 192-character folder: want invalid input, got %v", err)
+	}
+	testLegacyLongKeyStaysUpdatable(t, s)
+}
+
+func testLegacyLongKeyStaysUpdatable(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	raw := store.RawDB(s)
+	if raw.Name() == "mysql" {
+		return
+	}
+	if err := s.Users.Create(ctx, &models.User{ID: "kl-legacy", Username: "kl-legacy"}, "h"); err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Repeat("l", 200)
+	if err := raw.Exec("UPDATE users SET username = ? WHERE id = ?", legacy, "kl-legacy").Error; err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.Users.GetByID(ctx, "kl-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Disabled = true
+	if err := s.Users.Update(ctx, &u); err != nil {
+		t.Fatalf("disabling a user stored before the limit must work: %v", err)
+	}
+	if got, _ := s.Users.GetByID(ctx, "kl-legacy"); !got.Disabled || got.Username != legacy {
+		t.Fatalf("legacy user after update = %+v", got)
+	}
+	u.Username = strings.Repeat("m", 200)
+	if err := s.Users.Update(ctx, &u); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("renaming to a new over-long name: want invalid input, got %v", err)
 	}
 }

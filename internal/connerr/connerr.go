@@ -35,6 +35,10 @@ const (
 	// Untrusted means the server identity is not pinned yet. The client answers
 	// it with the trust prompt rather than as a failure.
 	Untrusted Cause = "untrusted"
+	// IdentityChanged is recorded as a connection's health when the server
+	// presented an identity other than the pinned one. The connect answer
+	// stays Untrusted, so the client still offers the trust prompt.
+	IdentityChanged Cause = "identity_changed"
 )
 
 // Classify inspects typed errors first: the transport, then a plugin's explicit

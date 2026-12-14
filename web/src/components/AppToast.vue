@@ -10,7 +10,7 @@ import {
 import ToastEventBus from "primevue/toasteventbus";
 import Button from "primevue/button";
 import AppIcon from "./AppIcon.vue";
-import { useToastLift } from "../composables/useToastClearance";
+import { useToastPlacement } from "../composables/useToastClearance";
 import { useNotificationsStore } from "../stores/notifications";
 import type { ToastAction } from "../composables/toastAction";
 import type { Icon } from "../types/projection";
@@ -35,6 +35,7 @@ interface Item {
   life: number;
   sticky: boolean;
   action?: ToastAction;
+  count: number;
   mounted: boolean;
   removing: boolean;
 }
@@ -109,7 +110,38 @@ function setCard(id: number, el: unknown): void {
   }
 }
 
+function sameToast(item: Item, msg: ToastMessage): boolean {
+  return (
+    !item.removing &&
+    item.severity === (msg.severity ?? "info") &&
+    item.summary === msg.summary &&
+    item.detail === msg.detail &&
+    item.action?.label === msg.action?.label
+  );
+}
+
+// A repeat of a toast still showing bumps its count and restarts its time,
+// keeping the card (and any focus inside it) instead of stacking a copy.
+function repeat(item: Item, msg: ToastMessage): void {
+  item.count++;
+  if (msg.action) item.action = msg.action;
+  const rec = timers.get(item.id);
+  if (!rec) return;
+  window.clearTimeout(rec.handle);
+  timers.delete(item.id);
+  if (expanded.value) {
+    timers.set(item.id, { start: Date.now(), remaining: item.life, handle: 0 });
+  } else {
+    startTimer(item.id, item.life);
+  }
+}
+
 function add(msg: ToastMessage): void {
+  const same = items.value.find((it) => sameToast(it, msg));
+  if (same) {
+    repeat(same, msg);
+    return;
+  }
   const id = ++seq;
   const item: Item = {
     id,
@@ -119,6 +151,7 @@ function add(msg: ToastMessage): void {
     life: msg.life ?? 3000,
     sticky: Boolean(msg.sticky),
     action: msg.action,
+    count: 1,
     mounted: false,
     removing: false,
   };
@@ -196,31 +229,56 @@ const totalHeight = computed(() => {
 const frontHeight = computed(() =>
   items.value[0] ? heightOf(items.value[0].id) : 0,
 );
-const lift = useToastLift(COLUMN);
+const { lift, flipped, top } = useToastPlacement(COLUMN, totalHeight, BOTTOM, {
+  hold: expanded,
+});
+// Cards stack away from the anchored edge: upward at the bottom, downward when
+// the toaster is flipped to the top.
+const away = computed(() => (flipped.value ? 1 : -1));
 const containerStyle = computed(() => ({
   height: `${expanded.value ? totalHeight.value : frontHeight.value}px`,
-  bottom: `${BOTTOM + lift.value}px`,
+  ...(flipped.value
+    ? { top: `${top.value}px` }
+    : { bottom: `${BOTTOM + lift.value}px` }),
 }));
 
 function cardStyle(item: Item, index: number): Record<string, string | number> {
   const zIndex = items.value.length - index;
+  const dir = away.value;
+  const transformOrigin = flipped.value ? "top center" : "bottom center";
   if (!item.mounted) {
-    return { transform: "translateY(28px) scale(0.9)", opacity: 0, zIndex };
+    return {
+      transform: `translateY(${-dir * 28}px) scale(0.9)`,
+      opacity: 0,
+      zIndex,
+      transformOrigin,
+    };
   }
   if (item.removing) {
     const y = expanded.value
-      ? -(offsetBefore(index) + index * GAP)
-      : -(index * PEEK);
-    return { transform: `translateY(${y}px) scale(0.9)`, opacity: 0, zIndex };
+      ? dir * (offsetBefore(index) + index * GAP)
+      : dir * index * PEEK;
+    return {
+      transform: `translateY(${y}px) scale(0.9)`,
+      opacity: 0,
+      zIndex,
+      transformOrigin,
+    };
   }
   if (expanded.value) {
-    const y = -(offsetBefore(index) + index * GAP);
-    return { transform: `translateY(${y}px) scale(1)`, opacity: 1, zIndex };
+    const y = dir * (offsetBefore(index) + index * GAP);
+    return {
+      transform: `translateY(${y}px) scale(1)`,
+      opacity: 1,
+      zIndex,
+      transformOrigin,
+    };
   }
   return {
-    transform: `translateY(${-(index * PEEK)}px) scale(${Math.max(0, 1 - index * SCALE_STEP)})`,
+    transform: `translateY(${dir * index * PEEK}px) scale(${Math.max(0, 1 - index * SCALE_STEP)})`,
     opacity: index < MAX_VISIBLE ? 1 : 0,
     zIndex,
+    transformOrigin,
   };
 }
 
@@ -260,6 +318,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="shell-toaster fixed right-4 z-[1200] w-89 max-w-[calc(100vw-2rem)]"
+    :data-placement="flipped ? 'top' : 'bottom'"
     :class="items.length ? 'pointer-events-auto' : 'pointer-events-none'"
     :style="containerStyle"
     @pointerenter="onExpand"
@@ -274,7 +333,8 @@ onBeforeUnmount(() => {
       :data-toast-id="item.id"
       :role="tone(item.severity).role"
       :aria-live="tone(item.severity).role === 'alert' ? 'assertive' : 'polite'"
-      class="shell-toast absolute inset-x-0 bottom-0 flex items-start gap-3 rounded-xl border border-surface-200 bg-surface-0 px-3.5 py-3 text-sm shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5"
+      class="shell-toast absolute inset-x-0 flex items-start gap-3 rounded-xl border border-surface-200 bg-surface-0 px-3.5 py-3 text-sm shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5"
+      :class="flipped ? 'top-0' : 'bottom-0'"
       :style="cardStyle(item, index)"
     >
       <AppIcon
@@ -289,12 +349,26 @@ onBeforeUnmount(() => {
           class="font-medium text-surface-900 dark:text-surface-0"
         >
           {{ item.summary }}
+          <span
+            v-if="item.count > 1"
+            aria-hidden="true"
+            data-test="toast-count"
+            class="ml-1 text-xs font-normal text-muted-color tabular-nums"
+            >×{{ item.count }}</span
+          >
         </p>
         <p
           v-if="item.detail"
           class="mt-0.5 wrap-break-word whitespace-pre-line text-muted-color"
         >
           {{ item.detail }}
+          <span
+            v-if="item.count > 1 && !item.summary"
+            aria-hidden="true"
+            data-test="toast-count"
+            class="ml-1 text-xs tabular-nums"
+            >×{{ item.count }}</span
+          >
         </p>
         <Button
           v-if="item.action"

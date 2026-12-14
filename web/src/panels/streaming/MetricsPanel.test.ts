@@ -32,7 +32,7 @@ const stubs = {
   GaugeChart: { template: '<div class="gauge" />' },
   TimeSeriesChart: {
     name: "TimeSeriesChart",
-    props: ["data", "hideTitle"],
+    props: ["data", "hideTitle", "lines"],
     template: '<div class="series" />',
   },
 };
@@ -158,6 +158,21 @@ describe("MetricsPanel", () => {
     expect(w.text()).toContain("agent down");
   });
 
+  it("charts a partial sample and says what is missing", async () => {
+    const w = mountPanel({ stats: [{ key: "cpu", label: "CPU" }] });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(
+      '{"ts":1765000003000,"cpu":42,"metricsPartial":true,"message":"node b did not answer"}',
+    );
+    await flushPromises();
+    expect(w.findAll(".stat")).toHaveLength(1);
+    expect(w.text()).toContain("node b did not answer");
+
+    vm.onFrame('{"ts":1765000004000,"cpu":43}');
+    await flushPromises();
+    expect(w.text()).not.toContain("node b did not answer");
+  });
+
   it("leaves the reason to the status bar once the stream has dropped", async () => {
     const w = mountPanel({ series: [{ key: "cpu", label: "CPU" }] });
     const vm = w.vm as unknown as { onFrame: (raw: string) => void };
@@ -264,6 +279,33 @@ describe("MetricsPanel", () => {
     expect(w.find('[data-test="metrics-collecting"]').text()).toMatch(
       /Collecting… 1s of (1m|5m|15m|1h)/,
     );
+  });
+
+  it("draws relative thresholds only once the sample carries their base, and follows it", async () => {
+    const w = mountPanel({
+      series: [
+        {
+          key: "used",
+          unit: "bytes",
+          warnAt: 80,
+          criticalAt: 95,
+          thresholdOf: "limit",
+        },
+      ],
+    });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    const line = async () => {
+      await nextAnimationFrame();
+      await flushPromises();
+      const chart = w.findComponent({ name: "TimeSeriesChart" });
+      return (chart.props("lines") as ChartLine[])[0];
+    };
+    vm.onFrame('{"ts":1765000001000,"used":10}');
+    expect(await line()).not.toHaveProperty("warnAt");
+    vm.onFrame('{"ts":1765000002000,"used":10,"limit":1000}');
+    expect(await line()).toMatchObject({ warnAt: 800, criticalAt: 950 });
+    vm.onFrame('{"ts":1765000003000,"used":10,"limit":2000}');
+    expect(await line()).toMatchObject({ warnAt: 1600, criticalAt: 1900 });
   });
 
   it("skips a sample that carries none of the charted series", async () => {

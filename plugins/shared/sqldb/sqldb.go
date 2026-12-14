@@ -10,19 +10,15 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
-
-const RedactedValue = "***"
 
 type QueryRequest struct {
 	Query     string `json:"query"`
@@ -61,13 +57,18 @@ type QueryResult struct {
 }
 
 type StatementResult struct {
-	Columns     []string `json:"columns"`
-	ColumnTypes []string `json:"columnTypes,omitempty"`
-	Rows        [][]any  `json:"rows"`
-	RowCount    int64    `json:"rowCount,omitempty"`
-	ElapsedMS   int64    `json:"elapsedMs"`
-	Statement   string   `json:"statement"`
-	CommandTag  string   `json:"commandTag,omitempty"`
+	Columns []string `json:"columns"`
+	// SourceColumns names, where the driver reports them, the table columns
+	// each result column reads (one for a column, all of them for a whole
+	// row), so a mask also covers an alias or a row value. It never leaves
+	// the server.
+	SourceColumns [][]string `json:"-"`
+	ColumnTypes   []string   `json:"columnTypes,omitempty"`
+	Rows          [][]any    `json:"rows"`
+	RowCount      int64      `json:"rowCount,omitempty"`
+	ElapsedMS     int64      `json:"elapsedMs"`
+	Statement     string     `json:"statement"`
+	CommandTag    string     `json:"commandTag,omitempty"`
 	// Truncated reports that the result had more than RowLimit rows and the
 	// rest was never transferred.
 	Truncated bool `json:"truncated,omitempty"`
@@ -146,8 +147,8 @@ func TableColumnEditor(databaseType string) plugin.ColumnEditor {
 
 // MarkRedactedColumn turns off sorting and filtering for a column whose values
 // the grid redacts, so the grid never offers a control the server refuses.
-func MarkRedactedColumn(row plugin.TableRow, patterns []string) {
-	if RedactColumn(fmt.Sprint(row["name"]), patterns) {
+func MarkRedactedColumn(row plugin.TableRow, mask plugin.ColumnMask) {
+	if mask.Masks(fmt.Sprint(row["name"])) {
 		row["sortable"] = false
 		row["filterable"] = false
 		row["redacted"] = true
@@ -453,86 +454,6 @@ func FirstKeyword(statement string) string {
 	return Classify(PostgresSyntax, statement).Keyword
 }
 
-func DefaultRedactColumnPatterns() []string {
-	return []string{
-		`(?i)password`,
-		`(?i)passwd`,
-		`(?i)secret`,
-		`(?i)token`,
-		`(?i)api[_-]?key`,
-		`(?i)private[_-]?key`,
-		`(?i)credential`,
-		`(?i)session$`,
-		`(?i)session[_-]?(id|key|token|data|hash)$`,
-		`(?i)sessid`,
-		`(?i)cookie`,
-	}
-}
-
-func ParsePatterns(raw string, fallback []string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return append([]string(nil), fallback...)
-	}
-	out := plugin.SplitList(raw)
-	if len(out) == 0 {
-		return append([]string(nil), fallback...)
-	}
-	return out
-}
-
-func RedactRows(columns []string, rows [][]any, patterns []string) [][]any {
-	if len(rows) == 0 || len(columns) == 0 || len(patterns) == 0 {
-		return rows
-	}
-	redact := make(map[int]bool)
-	for i, column := range columns {
-		if RedactColumn(column, patterns) {
-			redact[i] = true
-		}
-	}
-	if len(redact) == 0 {
-		return rows
-	}
-	out := make([][]any, len(rows))
-	for i, row := range rows {
-		next := make([]any, len(row))
-		copy(next, row)
-		for idx := range redact {
-			if idx < len(next) && next[idx] != nil {
-				next[idx] = RedactedValue
-			}
-		}
-		out[i] = next
-	}
-	return out
-}
-
-func RedactColumn(column string, patterns []string) bool {
-	for _, pattern := range patterns {
-		if re := compiledPattern(pattern); re != nil && re.MatchString(column) {
-			return true
-		}
-	}
-	return false
-}
-
-// Redaction runs per cell of every grid page, so patterns compile once.
-var patternCache sync.Map
-
-func compiledPattern(pattern string) *regexp.Regexp {
-	if cached, ok := patternCache.Load(pattern); ok {
-		return cached.(*regexp.Regexp)
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		patternCache.Store(pattern, (*regexp.Regexp)(nil))
-		return nil
-	}
-	patternCache.Store(pattern, re)
-	return re
-}
-
 func AuditParams(in QueryAudit) map[string]string {
 	params := map[string]string{
 		"query_sha256":    QueryHash(in.Query),
@@ -621,18 +542,6 @@ func ValidateRowKey(primaryKey []string, key map[string]any) error {
 		}
 	}
 	return nil
-}
-
-// AnyColumnRedacted reports whether any column matches a redaction pattern. Used
-// to refuse exposing a primary key whose own value is sensitive (api_key, token…)
-// — such tables stay read-only rather than leaking the raw key to the browser.
-func AnyColumnRedacted(columns, patterns []string) bool {
-	for _, c := range columns {
-		if RedactColumn(c, patterns) {
-			return true
-		}
-	}
-	return false
 }
 
 // Dialect builds parameterized single-row DML for one driver's quoting and

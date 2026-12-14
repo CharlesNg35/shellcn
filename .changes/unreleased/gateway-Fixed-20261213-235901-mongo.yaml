@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The MongoDB overview shows connections, network, operation counters and the replica set again: the server status''s nested documents, which the driver decodes as ordered documents, were being dropped.'
+time: 2026-12-13T23:39:41.000000000Z

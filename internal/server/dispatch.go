@@ -180,8 +180,12 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	// Proxying can reach internal services, so it is privileged.
-	res := resolved{user: user, conn: conn, route: proxyRoute}
+	// Proxying can reach internal services, so it is privileged. Each request
+	// is audited with the path it asks for; the query is left out, since apps
+	// carry tokens there.
+	res := resolved{user: user, conn: conn, route: proxyRoute, params: map[string]string{
+		"path": proxyAuditPath("/" + chi.URLParam(r, "*")),
+	}}
 	if err := s.authorize(ctx, user, conn, proxyRoute); err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		s.incAuthzFailure(err)
@@ -218,8 +222,18 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		rp = rp.WithContext(webproxy.WithPrefixMarker(rp.Context(), c.Value))
 	}
 	webproxy.StripGatewayCookies(rp.Header)
-	s.auditEvent(ctx, res, models.AuditAllowed, nil)
+	s.proxyAudit.request(ctx, res, rp)
 	proxier.ServeHTTPProxy(w, rp)
+}
+
+const proxyAuditPathMax = 512
+
+func proxyAuditPath(path string) string {
+	path = strings.ToValidUTF8(path, "?")
+	if r := []rune(path); len(r) > proxyAuditPathMax {
+		return string(r[:proxyAuditPathMax]) + "…"
+	}
+	return path
 }
 
 // checkProtocolAvailable blocks opening a session for a protocol an admin has
@@ -255,6 +269,7 @@ func (s *Server) acquireSession(ctx context.Context, res resolved) (*session.Han
 	if err != nil {
 		return nil, err
 	}
+	s.trackCredentialedSession(res)
 	if gate, ok := handle.Session().(plugin.RouteGate); ok {
 		if reason, blocked := gate.BlockedRoutes()[res.route.ID]; blocked {
 			return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, reason)
@@ -273,6 +288,19 @@ func (s *Server) auditEventParams(ctx context.Context, res resolved, result mode
 		RouteID: res.route.ID, Risk: string(res.route.Risk), Result: result,
 		Params: secrets.RedactParams(params, routeSecretKeys(res.route)), Err: err,
 	})
+}
+
+// withConfirmation records the confirmation a critical request ran with.
+func withConfirmation(params map[string]string, confirmed string) map[string]string {
+	if confirmed == "" {
+		return params
+	}
+	out := make(map[string]string, len(params)+1)
+	for k, v := range params {
+		out[k] = v
+	}
+	out[auditConfirmedKey] = confirmed
+	return out
 }
 
 // withAuditDetails layers a handler's audit detail over the path parameters;
@@ -368,6 +396,12 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved) {
 	ctx, cancel := routeContext(r.Context(), res.route)
 	defer cancel()
+	confirmation, err := requestConfirmation(r)
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditDenied, err)
+		writeError(w, s.deps.Logger, err)
+		return
+	}
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
@@ -383,7 +417,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 	}
 	defer cleanup()
 
-	result, herr := s.invoke(ctx, res, rc)
+	result, herr := s.invoke(ctx, res, rc, confirmation)
 	if herr != nil {
 		writeError(w, s.deps.Logger, herr)
 		return
@@ -392,16 +426,27 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 		s.writeDownload(w, r, dl)
 		return
 	}
-	if res.route.RevealsSecret || !res.route.Redaction().Empty() {
+	if res.route.RevealsSecret || len(res.route.ShowOnce) > 0 || !res.route.Redaction().Empty() {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
-// invoke is the shared validation, handler, metrics, and audit core.
-func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext) (any, error) {
+// invoke is the shared validation, confirmation, handler, metrics, and audit
+// core. confirmation is what the person typed to confirm a critical request.
+func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext, confirmation string) (any, error) {
 	if err := rc.ValidateSchema(res.route.Input); err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
+		return nil, err
+	}
+	need, err := res.route.RequestConfirmation(rc, res.conn.Name)
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditError, err)
+		return nil, err
+	}
+	confirmed, err := checkConfirmation(need, confirmation, actionLabel(res.plg, res.route.ID))
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditDenied, err)
 		return nil, err
 	}
 	if res.route.Method != plugin.MethodGet && plugin.EchoesRedactedValue(rc.Body(), plugin.RedactionOf(res.plg.Routes())) {
@@ -420,7 +465,7 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 		s.deps.Metrics.ObserveAction(string(res.route.Risk), label, time.Since(start))
 	}
 
-	params := withAuditDetails(res.params, rc.AuditDetails())
+	params := withConfirmation(withAuditDetails(res.params, rc.AuditDetails()), confirmed)
 	if herr != nil {
 		s.auditEventParams(ctx, res, auditResult(herr), params, herr)
 		return nil, herr
@@ -429,12 +474,21 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 	if _, isDownload := result.(*plugin.Download); isDownload {
 		return result, nil
 	}
-	return plugin.RedactResult(result, res.route.Redaction())
+	return maskRouteResult(res.route, result)
+}
+
+// maskRouteResult applies a route's response masking. Every path that hands a
+// route's result to a client goes through it, so an export masks exactly what
+// the list response does.
+func maskRouteResult(route plugin.Route, result any) (any, error) {
+	return plugin.RedactResult(result, route.Redaction())
 }
 
 // InvokeRoute runs one non-streaming plugin route as the given user through the
-// same authorization, validation, and audit path as HTTP dispatch.
-func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte) (any, error) {
+// same authorization, validation, confirmation, and audit path as HTTP
+// dispatch. confirmation is what the user typed to approve a critical call,
+// never anything the request itself carries.
+func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte, confirmation string) (any, error) {
 	res, err := s.resolveRoute(ctx, user, connID, routeID, params)
 	if err != nil {
 		if res.route.ID != "" {
@@ -458,7 +512,7 @@ func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, rout
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	return s.invoke(ctx, res, rc)
+	return s.invoke(ctx, res, rc, cleanConfirmation(confirmation))
 }
 
 func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugin.Download) {
@@ -781,6 +835,13 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	if s.settingsGeneration(res.conn.ID) != settings {
 		// The session may have dialed with the settings the save replaced.
 		s.deps.Sessions.Close(session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID})
+		// The save's own access check ran before this stream registered, so a
+		// user it took access from is told so here rather than told to retry.
+		if denied := s.accessVerdictAtOpen(ctx, res); denied != nil {
+			s.auditEvent(ctx, res, models.AuditDenied, denied)
+			_ = c.Close(accessEndedStatus, accessEndedReason)
+			return
+		}
 		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)
 		return
 	}
@@ -791,33 +852,43 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var accessEnded atomic.Bool
-	defer s.trackLiveStream(streamCtx, res, func() {
+	// The close frame goes out before the handler stops, or cancelling the
+	// stream's context would drop the socket without it.
+	closeWith := func(code websocket.StatusCode, reason string) func() {
+		return func() {
+			go func() {
+				_ = c.Close(code, reason)
+				cancel()
+			}()
+		}
+	}
+	endAccess := closeWith(accessEndedStatus, accessEndedReason)
+	defer s.trackLiveStream(streamCtx, res, settings, func() {
 		accessEnded.Store(true)
-		// The close frame goes out before the handler stops, or cancelling the
-		// stream's context would drop the socket without it.
-		go func() {
-			_ = c.Close(accessEndedStatus, accessEndedReason)
-			cancel()
-		}()
-	})()
+		endAccess()
+	}, closeWith(websocket.StatusServiceRestart, settingsChangedReason))()
+	terminal := s.streamKind(res) == plugin.StreamTerminal
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
 		// NetConn lifts the read limit; without one a single frame can be as
 		// large as the client likes and reach a plugin's recursive parser.
 		c.SetReadLimit(s.streamMessageLimit())
+		if terminal && typ == websocket.MessageText {
+			return newCreditConn(streamCtx, nc, terminalCreditWindow)
+		}
 		return nc
 	})
 	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
 		if keepAlive.controlReader {
-			go discardWebSocketReads(streamCtx, c, cancel)
+			plugin.Go("stream control reader", func() { discardWebSocketReads(streamCtx, c, cancel) })
 		}
-		go func() {
+		plugin.Go("stream keepalive", func() {
 			if err := transport.KeepAliveWebSocketWhenIdle(streamCtx, c, conn.LastActive); err != nil {
 				cancel()
 				_ = c.CloseNow()
 			}
-		}()
+		})
 	}
 	out, flushOut := s.streamOutput(res, conn)
 	out = s.withMetricsHistory(res, handle, out)
@@ -832,7 +903,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	err = res.route.Stream(rc, client)
+	err = plugin.Safely("stream "+res.route.ID, func() error { return res.route.Stream(rc, client) })
 	// The line framer's partial line goes out through the UTF-8 wire before
 	// the wire itself is flushed and the stream is closed.
 	flushOut()
@@ -989,7 +1060,7 @@ func (s *Server) prepareRecording(ctx context.Context, r *http.Request, res reso
 	stream, _ := manifest.StreamByRoute(res.route.ID)
 	return s.deps.Recording.Prepare(ctx, recording.StreamInfo{
 		User: res.user, Connection: res.conn, Manifest: manifest, Route: res.route,
-		StreamID: stream.ID, Params: res.params, RemoteAddr: r.RemoteAddr,
+		StreamID: stream.ID, Params: res.params, RemoteAddr: clientIP(r),
 	})
 }
 
