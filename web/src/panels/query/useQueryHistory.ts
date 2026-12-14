@@ -71,17 +71,29 @@ export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
     }
   }
 
-  async function loadMore(): Promise<void> {
+  // A failed page keeps the rows already shown and goes to onError, which
+  // tells the user; the app-wide toast stays out of it.
+  async function loadMore(onError: (e: Error) => void): Promise<void> {
     const last = history.value.at(-1);
     if (!last || !hasMore.value) return;
-    const page = await listHistory(connectionId, {
-      q: search.value,
-      scope: onlyHere.value ? scope : undefined,
-      limit: PAGE,
-      before: last.id,
-    });
-    history.value = [...history.value, ...page.items];
-    hasMore.value = page.hasMore;
+    const run = request;
+    try {
+      const page = await listHistory(
+        connectionId,
+        {
+          q: search.value,
+          scope: onlyHere.value ? scope : undefined,
+          limit: PAGE,
+          before: last.id,
+        },
+        { inlineErrors: true },
+      );
+      if (run !== request) return;
+      history.value = [...history.value, ...page.items];
+      hasMore.value = page.hasMore;
+    } catch (e) {
+      if (run === request) onError(e as Error);
+    }
   }
 
   async function record(run: Omit<RecordQueryRun, "scope">): Promise<void> {

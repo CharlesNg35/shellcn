@@ -106,6 +106,32 @@ describe("loaders that show their failure in place are not toasted again", () =>
     w.unmount();
   });
 
+  it("query history load more", async () => {
+    vi.unstubAllGlobals();
+    let calls = 0;
+    installFetch((url) => {
+      calls++;
+      if (url.includes("saved-queries")) return { body: [] };
+      return calls <= 2
+        ? {
+            body: {
+              items: [{ id: "h1", query: "select 1", status: "ok" }],
+              hasMore: true,
+            },
+          }
+        : { status: 500, body: { error: "upstream down" } };
+    });
+    const scope = effectScope();
+    const h = scope.run(() => useQueryHistory("c1", ref(true)))!;
+    await h.refresh();
+    const failures: string[] = [];
+    await h.loadMore((e) => failures.push(e.message));
+    expect(failures).toEqual(["upstream down"]);
+    expect(h.history.value).toHaveLength(1);
+    expect(reported).toEqual([]);
+    scope.stop();
+  });
+
   it("query history", async () => {
     const scope = effectScope();
     const h = scope.run(() => useQueryHistory("c1", ref(true)))!;
