@@ -7,8 +7,9 @@ import (
 )
 
 // Caps on what a completion catalog carries, so a schema with hundreds of
-// thousands of objects still answers in one small response. Past a cap the
-// catalog is marked truncated and the editor says completion is partial.
+// thousands of objects still answers in one small response. Past the column
+// cap the catalog keeps whole tables only and serves the rest's columns one
+// table at a time; past another cap it is marked truncated.
 const (
 	CatalogColumnCap   = 50000
 	CatalogTableCap    = 20000
@@ -27,6 +28,8 @@ type Catalog struct {
 	columns    int
 	tables     int
 	namespaces map[string]bool
+	lastParent string
+	lastStart  int
 }
 
 func NewCatalog(defaultNamespace string) *Catalog {
@@ -39,12 +42,16 @@ func NewCatalog(defaultNamespace string) *Catalog {
 }
 
 func (c *Catalog) add(item plugin.CompletionItem) {
-	key := string(item.Kind) + "\x00" + item.Parent + "\x00" + item.Label
+	key := itemKey(item)
 	if c.seen[key] {
 		return
 	}
 	c.seen[key] = true
 	c.out.Items = append(c.out.Items, item)
+}
+
+func itemKey(item plugin.CompletionItem) string {
+	return string(item.Kind) + "\x00" + item.Parent + "\x00" + item.Label
 }
 
 // Keywords adds multi-word keywords the dialect's own list lacks.
@@ -76,16 +83,41 @@ func (c *Catalog) Table(namespace, name string, view bool, comment string) {
 	c.add(plugin.CompletionItem{Label: name, Kind: kind, Detail: detail, Parent: namespace, Info: comment})
 }
 
-// Column adds a column of namespace.table with its type; past the cap the
-// catalog is marked truncated instead.
+// Column adds a column of namespace.table with its type. Columns arrive
+// grouped by table; past the cap the table being cut loses the columns it
+// already has, so every table is either whole or left to be asked for.
 func (c *Catalog) Column(namespace, table, name, typ string, notes ...string) {
-	if c.columns >= CatalogColumnCap {
-		c.out.Truncated = true
+	parent := namespace + "." + table
+	if c.out.ColumnsOnDemand {
 		return
+	}
+	if c.columns >= CatalogColumnCap {
+		c.out.ColumnsOnDemand = true
+		if parent == c.lastParent {
+			c.dropFrom(c.lastStart)
+		}
+		return
+	}
+	if parent != c.lastParent {
+		c.lastParent, c.lastStart = parent, len(c.out.Items)
 	}
 	c.columns++
 	info := strings.Join(append([]string{typ}, nonEmpty(notes)...), " · ")
-	c.add(plugin.CompletionItem{Label: name, Kind: plugin.CompletionColumn, Detail: typ, Info: info, Parent: namespace + "." + table})
+	c.add(plugin.CompletionItem{Label: name, Kind: plugin.CompletionColumn, Detail: typ, Info: info, Parent: parent})
+}
+
+func (c *Catalog) dropFrom(start int) {
+	for _, item := range c.out.Items[start:] {
+		delete(c.seen, itemKey(item))
+	}
+	c.out.Items = c.out.Items[:start]
+}
+
+// SplitRelation splits a column parent ("public.orders") into its namespace
+// and table at the first dot.
+func SplitRelation(parent string) (namespace, table string, ok bool) {
+	namespace, table, ok = strings.Cut(parent, ".")
+	return namespace, table, ok && namespace != "" && table != ""
 }
 
 // Function adds one overload; overloads of a name share an entry.

@@ -43,4 +43,32 @@ describe("completion catalog cache", () => {
     expect(keep).not.toHaveBeenCalled();
     forgetCatalogs();
   });
+
+  it("keeps per-table catalogs from pushing the main catalog out", async () => {
+    const main = catalogKey("user-a", "conn", "completions", {});
+    await cachedCatalog(main, () => Promise.resolve(catalog("main")));
+    for (let i = 0; i < 300; i++) {
+      const key = catalogKey("user-a", "conn", "completions", {
+        relation: `public.t${i}`,
+      });
+      await cachedCatalog(
+        key,
+        () => Promise.resolve(catalog(`t${i}`)),
+        Date.now(),
+        "relation",
+      );
+    }
+    const reload = vi.fn(() => Promise.resolve(catalog("main2")));
+    expect((await cachedCatalog(main, reload)).items[0]!.label).toBe("main");
+    expect(reload).not.toHaveBeenCalled();
+
+    forgetCatalogs("conn");
+    const relation = catalogKey("user-a", "conn", "completions", {
+      relation: "public.t299",
+    });
+    const again = vi.fn(() => Promise.resolve(catalog("t299b")));
+    await cachedCatalog(relation, again, Date.now(), "relation");
+    expect(again).toHaveBeenCalledOnce();
+    forgetCatalogs();
+  });
 });

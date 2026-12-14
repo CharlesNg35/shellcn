@@ -225,10 +225,144 @@ function statementColumnSource(
   };
 }
 
+const ALIAS_REF = new RegExp(
+  String.raw`\b(?:from|join|update)\s+(${IDENT}(?:\.${IDENT})?)\s+(?:as\s+)?([A-Za-z_][\w$]*)`,
+  "gi",
+);
+const NOT_ALIAS =
+  /^(where|on|using|join|left|right|inner|outer|full|cross|natural|set|group|order|limit|union|having|window|lateral)$/i;
+
+function statementAliases(statement: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of statement.matchAll(ALIAS_REF)) {
+    if (NOT_ALIAS.test(m[2])) continue;
+    out.set(m[2].toLowerCase(), m[1].split(".").map(unquote).join("."));
+  }
+  return out;
+}
+
+const DOTTED_REF = new RegExp(String.raw`(${IDENT}(?:\.${IDENT})?)\.[\w$]*`);
+
+// onDemandColumnSource completes the columns of tables a capped catalog left
+// out, asking for each table's columns the first time a completion needs
+// them: after `table.` or an alias, and for a bare word in a statement that
+// reads the table.
+// A table whose columns failed to load is not asked for again on every
+// keystroke; a denied or timing-out table would otherwise send a request each.
+export const ON_DEMAND_RETRY_MS = 30_000;
+
+export function onDemandColumnSource(
+  catalog: CompletionCatalog,
+  load: (relation: string) => Promise<CompletionCatalog>,
+): CompletionSource | null {
+  const withColumns = new Set<string>();
+  for (const item of catalog.items) {
+    if (item.type === "column" && item.parent) withColumns.add(item.parent);
+  }
+  const left = new Set<string>();
+  const byName = new Map<string, string[]>();
+  for (const item of catalog.items) {
+    if ((item.type !== "table" && item.type !== "view") || !item.parent) {
+      continue;
+    }
+    const key = `${item.parent}.${item.label}`;
+    if (withColumns.has(key)) continue;
+    left.add(key);
+    byName.set(item.label, [...(byName.get(item.label) ?? []), key]);
+  }
+  if (!left.size) return null;
+  const folded = new Map<string, string[]>();
+  for (const key of left) {
+    const lower = key.toLowerCase();
+    folded.set(lower, [...(folded.get(lower) ?? []), key]);
+  }
+  const exact = (ref: string): string[] => {
+    if (left.has(ref)) return [ref];
+    const own = `${catalog.defaultNamespace ?? ""}.${ref}`;
+    if (left.has(own)) return [own];
+    return ref.includes(".") ? [] : (byName.get(ref) ?? []);
+  };
+  // An unquoted name folds case on the server (to lower case on PostgreSQL,
+  // by lower_case_table_names on MySQL), so a ref that names no table as
+  // typed matches one that differs only in case.
+  const resolve = (ref: string): string[] => {
+    const hit = exact(ref);
+    if (hit.length) return hit;
+    const lower = ref.toLowerCase();
+    const own = `${catalog.defaultNamespace ?? ""}.${ref}`.toLowerCase();
+    const named = ref.includes(".")
+      ? []
+      : [...left].filter(
+          (k) => k.slice(k.lastIndexOf(".") + 1).toLowerCase() === lower,
+        );
+    const found = folded.get(lower) ?? folded.get(own) ?? named;
+    const asFolded = found.filter((k) => k === k.toLowerCase());
+    return asFolded.length ? asFolded : found;
+  };
+  const loaded = new Map<string, Promise<Completion[]>>();
+  const failedAt = new Map<string, number>();
+  const columnsOf = (key: string, boost?: number): Promise<Completion[]> => {
+    let hit = loaded.get(key);
+    if (!hit) {
+      const failed = failedAt.get(key);
+      if (failed !== undefined && Date.now() - failed < ON_DEMAND_RETRY_MS) {
+        return Promise.resolve([]);
+      }
+      hit = load(key).then(
+        (answer) => {
+          failedAt.delete(key);
+          return answer.items
+            .filter((i) => i.type === "column" && i.parent === key)
+            .map(toCompletion);
+        },
+        () => {
+          loaded.delete(key);
+          failedAt.set(key, Date.now());
+          return [];
+        },
+      );
+      loaded.set(key, hit);
+    }
+    return hit.then((list) =>
+      boost === undefined ? list : list.map((c) => ({ ...c, boost })),
+    );
+  };
+  const gather = async (keys: string[], boost?: number) =>
+    (await Promise.all(keys.map((k) => columnsOf(k, boost)))).flat();
+
+  return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
+    const dotted = ctx.matchBefore(DOTTED_REF);
+    if (dotted) {
+      const ref = dotted.text.slice(0, dotted.text.lastIndexOf("."));
+      const name = ref.split(".").map(unquote).join(".");
+      const alias = statementAliases(statementAround(ctx)).get(
+        name.toLowerCase(),
+      );
+      const keys = resolve(alias ?? name);
+      if (!keys.length) return null;
+      const options = await gather(keys);
+      if (!options.length) return null;
+      return {
+        from: dotted.from + dotted.text.lastIndexOf(".") + 1,
+        options,
+        validFor: /^[\w$]*$/,
+      };
+    }
+    const word = ctx.matchBefore(/[A-Za-z_][\w$]*/);
+    if (!word && !ctx.explicit) return null;
+    const keys = statementTables(statementAround(ctx)).flatMap(resolve);
+    if (!keys.length) return null;
+    const options = await gather(keys, 4);
+    if (!options.length) return null;
+    return { from: word?.from ?? ctx.pos, options, validFor: /^[\w$]*$/ };
+  };
+}
+
 export interface CompletionSetup {
   catalog: CompletionCatalog;
   dialect?: SQLDialect;
   sql: boolean;
+  loadColumns?: (relation: string) => Promise<CompletionCatalog>;
 }
 
 export function completionExtension(setup: CompletionSetup): Extension {
@@ -248,6 +382,11 @@ export function completionExtension(setup: CompletionSetup): Extension {
     }
     const columns = statementColumnSource(catalog);
     if (columns) sources.push(columns);
+    const onDemand =
+      catalog.columnsOnDemand && setup.loadColumns
+        ? onDemandColumnSource(catalog, setup.loadColumns)
+        : null;
+    if (onDemand) sources.push(onDemand);
     const loose = catalog.items
       .filter(
         (i) =>

@@ -54,13 +54,49 @@ func TestCatalogGroupsOverloadsAndTypesColumns(t *testing.T) {
 	}
 }
 
-func TestCatalogMarksTruncatedPastTheColumnCap(t *testing.T) {
-	cat := NewCatalog("")
-	for i := 0; i <= CatalogColumnCap; i++ {
-		cat.Column("s", "t", "c", "int")
+func TestCatalogPastTheColumnCapKeepsWholeTablesAndServesTheRestOnDemand(t *testing.T) {
+	cat := NewCatalog("public")
+	cat.Table("public", "wide", false, "")
+	cat.Table("public", "cut", false, "")
+	cat.Table("public", "later", false, "")
+	for i := 0; i < CatalogColumnCap-2; i++ {
+		cat.Column("public", "wide", fmt.Sprintf("c%d", i), "int")
 	}
-	if !cat.Result().Truncated {
-		t.Fatal("catalog past the cap is not marked truncated")
+	for _, name := range []string{"id", "name", "email"} {
+		cat.Column("public", "cut", name, "text")
+	}
+	cat.Column("public", "later", "id", "int")
+	cat.Function("round", []string{"numeric"}, "numeric", "")
+	got := cat.Result()
+
+	if !got.ColumnsOnDemand || got.Truncated {
+		t.Fatalf("columnsOnDemand=%v truncated=%v", got.ColumnsOnDemand, got.Truncated)
+	}
+	perTable := map[string]int{}
+	for _, item := range got.Items {
+		if item.Kind == plugin.CompletionColumn {
+			perTable[item.Parent]++
+		}
+	}
+	if perTable["public.wide"] != CatalogColumnCap-2 || perTable["public.cut"] != 0 || perTable["public.later"] != 0 {
+		t.Fatalf("columns per table = %v, want wide whole and the rest left out", perTable)
+	}
+	if last := got.Items[len(got.Items)-1]; last.Label != "round" {
+		t.Fatalf("items after the cut = %+v", last)
+	}
+}
+
+func TestSplitRelation(t *testing.T) {
+	for in, want := range map[string][2]string{"public.orders": {"public", "orders"}, "shop.a.b": {"shop", "a.b"}} {
+		ns, table, ok := SplitRelation(in)
+		if !ok || ns != want[0] || table != want[1] {
+			t.Fatalf("SplitRelation(%q) = %q %q %v", in, ns, table, ok)
+		}
+	}
+	for _, in := range []string{"", "orders", ".orders", "public."} {
+		if _, _, ok := SplitRelation(in); ok {
+			t.Fatalf("SplitRelation(%q) accepted", in)
+		}
 	}
 }
 

@@ -15,10 +15,15 @@ import type { DataSource, QueryEditorConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
-import { EMPTY_CATALOG, type CompletionCatalog } from "@/types/completion";
+import {
+  COMPLETION_RELATION_PARAM,
+  EMPTY_CATALOG,
+  type CompletionCatalog,
+} from "@/types/completion";
 import {
   cachedCatalog,
   catalogKey,
+  type CatalogBucket,
   changesSchema,
   forgetCatalogs,
 } from "../query/completionCache";
@@ -251,21 +256,37 @@ function completionParams(): Record<string, string> {
 
 const auth = useAuthStore();
 
+function fetchCatalog(
+  routeId: string,
+  params: Record<string, string>,
+  bucket: CatalogBucket = "catalog",
+): Promise<CompletionCatalog> {
+  return cachedCatalog(
+    catalogKey(auth.user?.id ?? "", props.connectionId, routeId, params),
+    () =>
+      fetchDoc<CompletionCatalog>(props.connectionId, { routeId, params }, ctx),
+    Date.now(),
+    bucket,
+  );
+}
+
 async function loadCompletions(): Promise<CompletionCatalog> {
   const routeId = queryConfig.value?.completionRouteId;
   if (!routeId) return EMPTY_CATALOG;
   const params = completionParams();
   try {
-    const catalog = await cachedCatalog(
-      catalogKey(auth.user?.id ?? "", props.connectionId, routeId, params),
-      () =>
-        fetchDoc<CompletionCatalog>(
-          props.connectionId,
-          { routeId, params },
-          ctx,
+    const catalog = await fetchCatalog(routeId, params);
+    if (!Array.isArray(catalog?.items)) return EMPTY_CATALOG;
+    if (!catalog.columnsOnDemand) return catalog;
+    return {
+      ...catalog,
+      loadColumns: (relation) =>
+        fetchCatalog(
+          routeId,
+          { ...params, [COMPLETION_RELATION_PARAM]: relation },
+          "relation",
         ),
-    );
-    return Array.isArray(catalog?.items) ? catalog : EMPTY_CATALOG;
+    };
   } catch {
     return EMPTY_CATALOG;
   }
