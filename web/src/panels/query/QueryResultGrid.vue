@@ -98,7 +98,7 @@ const FILLER_CELL = "border-b border-surface-100 dark:border-surface-800/60";
       data-test="query-result-omitted-sets"
       class="shrink-0 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
-      {{ result.omittedSets.toLocaleString() }} more result
+      At least {{ result.omittedSets.toLocaleString() }} more result
       {{ result.omittedSets === 1 ? "set" : "sets" }} not shown: one statement
       keeps a limited number of sets, within its row limit.
     </p>
