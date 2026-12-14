@@ -148,6 +148,7 @@ import { useAnnouncer } from "./selection/useAnnouncer";
 import GridBody from "./grid/GridBody.vue";
 import GridHead from "./grid/GridHead.vue";
 import { provideGrid } from "./grid/gridContext";
+import { useCellReveal } from "./cells/useCellReveal";
 import { useCellEditor } from "./grid/useCellEditor";
 import { parentIndex } from "./tree/flattenTree";
 import { useTreeRows } from "./tree/useTreeRows";
@@ -1126,7 +1127,11 @@ const allSelected = computed(
     selectableRows.value.every((r) => selectedIds.value.has(rid(r))),
 );
 function toggleAll(checked: boolean): void {
-  selection.value = checked ? [...selectableRows.value] : [];
+  const all = selectableRows.value;
+  selection.value = checked ? [...all] : [];
+  announcer.announce(
+    checked ? `${countOf(all.length, "row")} selected` : "No rows selected",
+  );
 }
 
 provideGrid({
@@ -1171,6 +1176,12 @@ provideGrid({
   toggleTree: toggleTreeRow,
   loadMoreTree: (parentId) => tree.loadMore(parentId),
   editor: cellEditor,
+  reveal: useCellReveal({
+    connectionId: () => props.connectionId,
+    context: resolveContext,
+    rid,
+    rows,
+  }),
 });
 
 const tableStyle = computed(() => ({
@@ -1198,6 +1209,7 @@ const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const scroller = useTemplateRef<HTMLElement>("scroller");
 const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
+const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
 // Data columns whose middle lies past the right edge of the viewport.
@@ -1349,7 +1361,19 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
     (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>("th") ??
     (event.currentTarget as HTMLElement);
   headerTarget.value = { col, anchor };
+  headerMenuByKey = (event as MouseEvent).detail === 0;
   headerMenu.value?.toggle(event);
+}
+
+// A menu opened from the keyboard starts on its first item (the APG menu
+// button pattern); PrimeVue's popup menu focuses the list with none active.
+let headerMenuByKey = false;
+function onHeaderMenuFocus(e: Event): void {
+  if (!headerMenuByKey) return;
+  headerMenuByKey = false;
+  e.target?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
+  );
 }
 
 const headerItems = computed<MenuItem[]>(() => {
@@ -1490,11 +1514,24 @@ const totalRecords = computed(
     total.value ??
     first.value + rows.value.length + (hasMore.value ? pageSize.value : 0),
 );
+// Row checkboxes and header controls are out of the Tab order, so the grid
+// tells a screen reader which keys reach them.
+const gridKeysHelp = computed(() =>
+  [
+    "Arrow keys move",
+    "Enter or F2 opens a cell or a column header's controls",
+    selectable.value ? "Space selects a row" : "",
+    "Shift+F10 opens actions",
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
 // The table is an interactive grid: one roving cell focus, cells selectable.
 // An unknown total reports -1, as WAI-ARIA asks.
 // A tree grid's row count depends on what is expanded, so it reports -1.
 const gridProps = computed(() => ({
   role: treeItems.value ? "treegrid" : "grid",
+  "aria-description": gridKeysHelp.value,
   "aria-multiselectable": true,
   "aria-rowcount":
     total.value === undefined || treeItems.value ? -1 : total.value + 1,
@@ -1536,9 +1573,13 @@ function toggleSelection(row: Row): void {
 
 function toggleInSelection(row: Row): void {
   const id = rid(row);
-  selection.value = selection.value.some((r) => rid(r) === id)
+  const was = selection.value.some((r) => rid(r) === id);
+  selection.value = was
     ? selection.value.filter((r) => rid(r) !== id)
     : [...selection.value, row];
+  announcer.announce(
+    `Row ${was ? "deselected" : "selected"}, ${countOf(selection.value.length, "row")} selected`,
+  );
 }
 
 function rowOfEvent(e: Event): Row | undefined {
@@ -1796,6 +1837,7 @@ const keyboard = useGridKeyboard({
       `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
     ),
   scrollToRow: (index) => gridBody.value?.scrollToIndex(index),
+  onLeaveTop: (col) => gridHead.value?.focusCell(col),
 });
 
 function refocusCell(): void {
@@ -2564,12 +2606,14 @@ onUnmounted(() => {
             :style="tableStyle"
           >
             <GridHead
+              ref="gridHead"
               :columns="visibleColumns"
               :sort="sort"
               :all-selected="allSelected"
               :some-selected="selection.length > 0"
               @sort="cycleSort"
               @toggle-all="toggleAll"
+              @enter-body="(col) => keyboard.focusCell({ row: 0, col })"
             >
               <template #header="{ col }">
                 <ColumnHeader
@@ -2695,7 +2739,13 @@ onUnmounted(() => {
       @apply="applyFilter"
       @clear="clearFilter"
     />
-    <Menu ref="headerMenu" :model="headerItems" popup data-test="column-menu">
+    <Menu
+      ref="headerMenu"
+      :model="headerItems"
+      popup
+      data-test="column-menu"
+      @focus="onHeaderMenuFocus"
+    >
       <template #item="{ item, props: ip }">
         <a
           v-bind="ip.action"

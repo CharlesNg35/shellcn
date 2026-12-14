@@ -79,6 +79,7 @@ const CELL = gridClasses.bodyCell;
     :aria-expanded="expandable ? Boolean(expanded) : undefined"
     :data-tree-more="moreOf"
     :data-p-selected="selected || undefined"
+    :aria-selected="g.selectable.value ? selected : undefined"
     :data-menu-open="menuOpen || undefined"
     :class="[
       gridClasses.bodyRow,
@@ -105,6 +106,7 @@ const CELL = gridClasses.bodyCell;
       <Checkbox
         v-else-if="!moreOf"
         binary
+        :tabindex="-1"
         :model-value="selected"
         aria-label="Select row"
         @update:model-value="g.toggleInSelection(row)"
@@ -184,6 +186,46 @@ const CELL = gridClasses.bodyCell;
           :icon="g.iconCell(row, col)!"
           :size="16"
         />
+        <template v-else-if="g.reveal.canReveal(row, col)">
+          <span
+            class="min-w-0 truncate font-mono"
+            data-cell-text
+            :aria-label="
+              g.reveal.revealedValue(row, col) === undefined
+                ? 'Hidden value'
+                : undefined
+            "
+            >{{ g.reveal.revealedValue(row, col) ?? g.fitText(row, col) }}</span
+          >
+          <Button
+            v-if="!bare"
+            type="button"
+            size="small"
+            text
+            rounded
+            severity="secondary"
+            :loading="g.reveal.revealing(row, col)"
+            :title="
+              g.reveal.revealedValue(row, col) === undefined ? 'Reveal' : 'Hide'
+            "
+            :aria-label="`${g.reveal.revealedValue(row, col) === undefined ? 'Reveal' : 'Hide'} ${col.label || col.key}`"
+            :aria-pressed="g.reveal.revealedValue(row, col) !== undefined"
+            data-test="cell-reveal"
+            :pt="ROW_ICON_PT"
+            @click.stop="g.reveal.toggle(row, col)"
+          >
+            <AppIcon
+              :icon="{
+                type: 'lucide',
+                value:
+                  g.reveal.revealedValue(row, col) === undefined
+                    ? 'eye'
+                    : 'eye-off',
+              }"
+              :size="13"
+            />
+          </Button>
+        </template>
         <span v-else class="min-w-0 truncate" data-cell-text>{{
           g.fitText(row, col)
         }}</span>
@@ -224,6 +266,7 @@ const CELL = gridClasses.bodyCell;
           g.staged.value && g.isDeleted(row) ? 'Undo delete' : 'Delete row'
         "
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.onDeleteClick(row)"
       >
         <AppIcon
@@ -253,6 +296,7 @@ const CELL = gridClasses.bodyCell;
         title="View details"
         aria-label="View details"
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.openDetail(row)"
       >
         <AppIcon
@@ -293,6 +337,7 @@ const CELL = gridClasses.bodyCell;
         title="Row actions"
         data-test="row-menu-button"
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.onRowMenuButton($event, row)"
       >
         <AppIcon

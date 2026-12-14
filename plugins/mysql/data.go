@@ -34,7 +34,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	where, args, err := rowsWhere(req, cols, s.opts.RedactPatterns)
+	where, args, err := rowsWhere(req, cols, s.opts.MaskedColumns)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
 	if err != nil {
 		return nil, err
 	}
@@ -62,24 +62,24 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	attachRowKeys(rows, pk, s.opts.RedactPatterns)
+	attachRowKeys(rows, pk, s.opts.MaskedColumns)
 	fks, err := foreignKeys(rc.Ctx, s, database, table)
 	if err != nil {
 		return nil, err
 	}
 	attachForeignKeys(rows, fks)
-	redactRows(rows, s.opts.RedactPatterns)
+	s.opts.MaskedColumns.MaskRecords(rows)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
 }
 
 // rowsWhere is the grid page's WHERE clause and its bound args. Sort and filter
 // fields must be real, non-redacted columns of cols, and the free-text search
 // reads only the non-redacted ones.
-func rowsWhere(req plugin.PageRequest, cols, patterns []string) (string, []any, error) {
-	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+func rowsWhere(req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (string, []any, error) {
+	if err := sqldb.CheckViewColumns(req, cols, mask); err != nil {
 		return "", nil, err
 	}
-	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
 	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
 	if err != nil {
 		return "", nil, err
@@ -251,8 +251,8 @@ ORDER BY ORDINAL_POSITION`, []any{database, table})
 // back for UPDATE/DELETE. The grid stays read-only when the table has no primary
 // key or when a key column is itself sensitive (so a redacted value is never
 // shipped raw inside _key).
-func attachRowKeys(rows []plugin.TableRow, pk, patterns []string) {
-	if len(pk) == 0 || sqldb.AnyColumnRedacted(pk, patterns) {
+func attachRowKeys(rows []plugin.TableRow, pk []string, mask plugin.ColumnMask) {
+	if len(pk) == 0 || mask.MasksAny(pk) {
 		return
 	}
 	for _, r := range rows {

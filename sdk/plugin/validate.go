@@ -576,6 +576,13 @@ func streamKindForClass(class RecordingClass) StreamKind {
 
 // validateLayout checks every DataSource RouteID and ActionID reference resolves.
 func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bool, add func(string, ...any)) {
+	// Only an action shows a show-once secret, in its own dialog; a panel
+	// reading or submitting to such a route would render it like any result.
+	showOnce := func(ctx, routeID string, rt Route) {
+		if len(rt.ShowOnce) > 0 {
+			add("%s references route %q, which shows a secret once; only an action may run it", ctx, routeID)
+		}
+	}
 	checkDataSource := func(ctx string, ds DataSource) (Route, bool) {
 		if ds.RouteID == "" {
 			add("%s is missing a RouteID", ctx)
@@ -592,6 +599,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if ds.Synced && rt.Method != MethodWS {
 			add("%s declares Synced but route %q is not a WS stream", ctx, ds.RouteID)
 		}
+		showOnce(ctx, ds.RouteID, rt)
 		return rt, true
 	}
 	checkReadSource := func(ctx string, ds DataSource) {
@@ -616,9 +624,12 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if routeID == "" {
 			return
 		}
-		if _, ok := routes[routeID]; !ok {
+		rt, ok := routes[routeID]
+		if !ok {
 			add("%s references unknown route %q", ctx, routeID)
+			return
 		}
+		showOnce(ctx, routeID, rt)
 	}
 	checkWriteRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
@@ -632,6 +643,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid write method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 	}
 	checkMultipartRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
@@ -645,6 +657,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.Method == MethodGet || rt.Method == MethodWS {
 			add("%s references route %q with invalid upload method %q", ctx, routeID, rt.Method)
 		}
+		showOnce(ctx, routeID, rt)
 		if rt.Input == nil || !rt.Input.HasFileField() {
 			add("%s references route %q without a file input schema", ctx, routeID)
 		}
@@ -762,6 +775,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.ColumnsSource != nil {
 			checkReadSource(fmt.Sprintf("resource %q columnsSource", rt.Kind), *rt.ColumnsSource)
 		}
+		checkRevealColumns(fmt.Sprintf("resource %q", rt.Kind), rt.Columns, routes, add)
 		checkActionIDs(fmt.Sprintf("resource %q toolbar", rt.Kind), rt.Actions.Toolbar)
 		checkActionIDs(fmt.Sprintf("resource %q row", rt.Kind), rt.Actions.Row)
 		checkActionIDs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Actions.Detail)
@@ -791,6 +805,9 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 // masked by its source route, so the value never reaches the browser, and its
 // reveal route to be a GET route.
 func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(string, ...any)) {
+	if table, ok := p.Config.(TableConfig); ok {
+		checkRevealColumns(ctx, table.Columns, routes, add)
+	}
 	cfg, ok := p.Config.(ObjectDetailConfig)
 	if !ok {
 		return
@@ -811,6 +828,25 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 			if p.Source == nil || !routes[p.Source.RouteID].Redaction().alwaysCovers(f.Key) {
 				add("%s field %q is redacted but its source route does not always redact it (a Redact path; a RedactWhen rule may leave it in clear)", ctx, f.Key)
 			}
+		}
+	}
+}
+
+// checkRevealColumns requires a column's reveal route to be a RevealsSecret
+// route, and the column to be one the backend masks.
+func checkRevealColumns(ctx string, cols []Column, routes map[string]Route, add func(string, ...any)) {
+	for _, col := range cols {
+		if col.Reveal == "" {
+			if len(col.RevealParams) > 0 {
+				add("%s column %q has revealParams but no reveal route", ctx, col.Key)
+			}
+			continue
+		}
+		if rt, ok := routes[col.Reveal]; !ok || !rt.RevealsSecret {
+			add("%s column %q reveal must reference a route marked RevealsSecret", ctx, col.Key)
+		}
+		if !col.Redacted {
+			add("%s column %q has a reveal route but is not redacted", ctx, col.Key)
 		}
 	}
 }

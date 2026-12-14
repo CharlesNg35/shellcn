@@ -618,6 +618,9 @@ func columnObject() PanelConfigProperty {
 			prop("dataType", stringProp()),
 			prop("primaryKey", boolProp()),
 			prop("foreignKey", stringProp()),
+			prop("redacted", boolProp()),
+			prop("reveal", stringProp()),
+			prop("revealParams", stringMap()),
 			prop("minWidth", stringProp()),
 			prop("maxWidth", stringProp()),
 			prop("priority", enum("high", "low")),
@@ -648,8 +651,6 @@ func wasmCapabilities() PanelConfigProperty {
 	return PanelConfigProperty{
 		Type: "object",
 		Properties: props(
-			prop("keyboard", boolProp()),
-			prop("pointer", boolProp()),
 			prop("audio", boolProp()),
 			prop("fullscreen", boolProp()),
 			prop("pointerLock", boolProp()),

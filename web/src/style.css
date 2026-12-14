@@ -109,6 +109,11 @@ th:focus-visible,
 [role="tabpanel"]:focus-visible {
   outline-offset: 4px;
 }
+
+/* A region that clips its overflow draws its focus outline inside. */
+[data-focus-inset]:focus-visible {
+  outline-offset: -2px;
+}
 input:focus-visible,
 textarea:focus-visible,
 [data-pc-name="select"]:focus-visible,

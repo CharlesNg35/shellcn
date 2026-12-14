@@ -116,7 +116,6 @@ function browseProtocols(): void {
             severity="secondary"
             variant="outlined"
             class="w-full justify-start gap-3 text-left"
-            :aria-label="`New ${p.title} connection`"
             @click="dialogs.openCreate(p.name)"
           >
             <span

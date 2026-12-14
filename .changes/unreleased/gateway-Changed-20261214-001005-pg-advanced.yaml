@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'The PostgreSQL connection form folds its query timeout, row limit, pool size and redacted columns under a collapsed "Advanced" section.'
+time: 2026-12-14T00:10:05.000000000Z

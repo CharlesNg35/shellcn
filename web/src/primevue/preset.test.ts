@@ -14,7 +14,12 @@ import InputText from "primevue/inputtext";
 import ContextMenu from "primevue/contextmenu";
 import TieredMenu from "primevue/tieredmenu";
 import { nextTick } from "vue";
-import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
+import {
+  dialogScrollRegion,
+  opsUsageCaption,
+  opsUsageRow,
+  primeVuePassthrough,
+} from "./preset";
 
 const treeToggle = () =>
   String(
@@ -248,6 +253,14 @@ describe("primeVuePassthrough", () => {
     expect(
       primeVuePassthrough.dialog.content["data-shell-dialog-content"],
     ).toBe("");
+    const region = dialogScrollRegion("Shortcut list");
+    expect(region).toMatchObject({
+      class: primeVuePassthrough.dialog.content.class,
+      tabindex: "0",
+      role: "region",
+      "aria-label": "Shortcut list",
+      "data-shell-dialog-content": "",
+    });
     expect(primeVuePassthrough.dialog.pcMaximizeButton.root).toContain(
       "rounded-md",
     );
@@ -544,14 +557,15 @@ describe("primeVuePassthrough", () => {
     wrapper.unmount();
   });
 
-  it("keeps aria-level off menu items, which ARIA does not allow on menuitem", async () => {
+  it("keeps aria-level off menu items and names them by their content", async () => {
     const model = [{ label: "Open" }, { label: "Rename" }];
     const tiered = mount(TieredMenu, { props: { model } });
     const tieredItems = tiered.findAll('[role="menuitem"]');
     expect(tieredItems).toHaveLength(2);
     for (const item of tieredItems) {
       expect(item.attributes("aria-level")).toBeUndefined();
-      expect(item.attributes("aria-label")).toBeDefined();
+      // A shown shortcut is then part of the name, as WCAG 2.5.3 needs.
+      expect(item.attributes("aria-label")).toBeUndefined();
     }
     tiered.unmount();
 

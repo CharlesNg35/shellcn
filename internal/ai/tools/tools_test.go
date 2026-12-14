@@ -133,6 +133,11 @@ func (demoPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cret"}, nil },
 		},
 		{
+			ID: "demo.key.create", Method: plugin.MethodPost, Risk: plugin.RiskWrite, Permission: "demo.write", AuditEvent: "demo.key.create",
+			Path: "/keys", ShowOnce: []string{"secret"},
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"secret": "k3y"}, nil },
+		},
+		{
 			ID: "demo.list", Method: plugin.MethodGet, Risk: plugin.RiskSafe, Permission: "demo.read", AuditEvent: "demo.list",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
@@ -769,6 +774,9 @@ func TestBuildNeverExposesSecretRevealRoutes(t *testing.T) {
 	}
 	if ts.Has("demo_token_reveal") {
 		t.Fatal("a route that reveals a secret must never become an AI tool")
+	}
+	if ts.Has("demo_key_create") {
+		t.Fatal("a route that shows a secret once must never become an AI tool")
 	}
 }
 

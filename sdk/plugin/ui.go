@@ -80,7 +80,8 @@ const (
 	StreamTerminal StreamKind = "terminal"
 	// StreamLogs carries newline-terminated lines, written with WriteLogLine
 	// so the viewer finds each line's source and timestamp. The core guards the
-	// stream (GuardLogStream): only WriteLogNotice can emit a notice line.
+	// stream (GuardLogStream): only WriteLogNotice can emit a notice line and
+	// only WriteLogCursor a resume cursor.
 	StreamLogs    StreamKind = "logs"
 	StreamQuery   StreamKind = "query"
 	StreamDesktop StreamKind = "desktop"
@@ -168,6 +169,12 @@ type Column struct {
 	// Redacted marks a column whose values the backend masks; copies emit no
 	// value for it.
 	Redacted bool `json:"redacted,omitempty"`
+	// Reveal names a RevealsSecret route returning {"value": ...} for one
+	// row, so a redacted cell offers a Reveal button that shows the value
+	// through an audited call. RevealParams are its params, interpolated
+	// against the row ("${record.name}").
+	Reveal       string            `json:"reveal,omitempty"`
+	RevealParams map[string]string `json:"revealParams,omitempty"`
 
 	// MinWidth and MaxWidth ("6rem", "240px") bound the width the grid picks
 	// from the content; Width stays the preferred width.
@@ -617,9 +624,10 @@ type WasmBoot struct {
 	Scripts []string `json:"scripts,omitempty"`
 }
 
+// WasmCapabilities are the browser features the app's frame may use beyond
+// keyboard and pointer input, which it always gets. Audio lets it start sound
+// without a click first (the frame's autoplay permission).
 type WasmCapabilities struct {
-	Keyboard    bool `json:"keyboard,omitempty"`
-	Pointer     bool `json:"pointer,omitempty"`
 	Audio       bool `json:"audio,omitempty"`
 	Fullscreen  bool `json:"fullscreen,omitempty"`
 	PointerLock bool `json:"pointerLock,omitempty"`
