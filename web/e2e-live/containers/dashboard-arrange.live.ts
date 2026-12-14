@@ -169,6 +169,13 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
     await expect(handle(page, start[0])).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(moveFirst).toBeVisible();
+    const activeId = await page
+      .getByRole("menu")
+      .getAttribute("aria-activedescendant");
+    expect(activeId).toBeTruthy();
+    await expect(page.locator(`[id="${activeId}"]`)).toContainText(
+      "Move first",
+    );
     await snapOverlay(page, "arrange-menu");
     await moveFirst.click();
     await expect.poll(() => order(page)).toEqual(start);
@@ -216,6 +223,7 @@ test("a dashboard is arranged by keyboard and mouse, kept across reloads, and re
     expect(layoutWrites).toBe(1);
     await reopen(page);
     await expect.poll(() => order(page)).toEqual(arranged);
+    expect(layoutWrites).toBe(1);
   });
 
   await test.step("reset restores the default and deletes the saved layout", async () => {
