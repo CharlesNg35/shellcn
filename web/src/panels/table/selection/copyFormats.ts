@@ -1,5 +1,7 @@
 import type { SQLCopy } from "@/types/projection";
 import { cellCopyText } from "../cells/cellFormat";
+import { stringify } from "lossless-json";
+import { cellJson, structuredCell } from "@/lib/jsonCell";
 
 // TSV escapes nothing in practice; tabs and newlines inside a value would break
 // the grid a spreadsheet pastes, so they become spaces.
@@ -22,9 +24,11 @@ export function toJSONText(
   rows: readonly Record<string, unknown>[],
 ): string {
   const objects = rows.map((r) =>
-    Object.fromEntries(keys.map((k) => [k, r[k] ?? null])),
+    Object.fromEntries(keys.map((k) => [k, structuredCell(r[k] ?? null)])),
   );
-  return JSON.stringify(objects.length === 1 ? objects[0] : objects, null, 2);
+  return (
+    stringify(objects.length === 1 ? objects[0] : objects, null, 2) ?? "null"
+  );
 }
 
 function quoteIdent(name: string, quote: SQLCopy["quote"]): string {
@@ -38,8 +42,7 @@ function sqlLiteral(value: unknown, quote: SQLCopy["quote"]): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   // Strings stay quoted even when numeric: the database casts them, and a
   // bigint or decimal keeps every digit.
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = typeof value === "object" ? cellJson(value) : String(value);
   const escaped = text.replace(/'/g, "''");
   // MySQL's default mode treats a backslash in a literal as an escape.
   return `'${quote === "backtick" ? escaped.replace(/\\/g, "\\\\") : escaped}'`;

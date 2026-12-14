@@ -7,6 +7,14 @@ import {
   formatPercent,
 } from "@/lib/format";
 import { formatDateTimeCell, nullCellText } from "../cellDisplay";
+import {
+  cellJson,
+  compactJsonText,
+  isJsonCell,
+  isLosslessNumber,
+  JSON_TEXT_KEY,
+  structuredCell,
+} from "@/lib/jsonCell";
 import { fullCellText, isStructuredValue } from "../cellEditing";
 import { listItems, listText } from "../../shared/listValue";
 
@@ -80,6 +88,7 @@ const PREVIEW_MAX = 120;
 // structuredPreview is a one-line, Compass-style rendering of a document or
 // array: keys and scalars inline, nested containers elided.
 export function structuredPreview(value: unknown, depth = 0): string {
+  if (isLosslessNumber(value)) return value.toString();
   if (Array.isArray(value)) {
     if (depth > 0) return `[${value.length}]`;
     const parts = value
@@ -151,7 +160,8 @@ export function cellText(row: Row, col: ColumnSpec, now: number): string {
         return formatDateTimeCell(v, { now: col.dataType ? undefined : now });
       break;
   }
-  if (isStructuredValue(v)) return structuredPreview(v);
+  if (isStructuredValue(v)) return structuredPreview(structuredCell(v));
+  if (isJsonCell(v)) return compactJsonText(v[JSON_TEXT_KEY]);
   return String(v);
 }
 
@@ -169,14 +179,16 @@ export function cellFullText(row: Row, col: ColumnSpec, now: number): string {
   ) {
     return v;
   }
-  return isStructuredValue(v) ? fullCellText(v) : cellText(row, col, now);
+  return isStructuredValue(v) || isJsonCell(v)
+    ? fullCellText(v)
+    : cellText(row, col, now);
 }
 
 // cellCopyText is what Ctrl+C puts on the clipboard: the raw value, not its
 // display form, so pasting into another tool keeps exact digits and ISO dates.
 export function cellCopyText(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return cellJson(value);
   return String(value);
 }
 

@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'PostgreSQL json/jsonb and MySQL JSON cells keep every digit (2^63+1, 1e400) in the grid, the query console, the JSON editor, copy and exports. A save that leaves a document unchanged writes nothing, an edit is written as typed, and a JSON `null` no longer shows as SQL NULL.'
+time: 2026-12-14T12:00:01.000000000Z

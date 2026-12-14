@@ -4,6 +4,7 @@ import type {
   FilterOp as FilterOpValue,
 } from "@/types/projection";
 import { ColumnType, FilterOp } from "@/types/projection";
+import { cellJson } from "@/lib/jsonCell";
 
 export const FILTER_OP_LABELS: Record<FilterOpValue, string> = {
   [FilterOp.Contains]: "contains",
@@ -83,8 +84,7 @@ export function valueFilter(
 ): ColumnFilter {
   if (value === null || value === undefined || value === "")
     return { field: col.key, op: exclude ? FilterOp.NotNull : FilterOp.Null };
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = typeof value === "object" ? cellJson(value) : String(value);
   return {
     field: col.key,
     op: exclude ? FilterOp.Ne : FilterOp.Eq,

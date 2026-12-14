@@ -130,6 +130,9 @@ func classify(v any) sortCell {
 	case string:
 		return textCell(n)
 	}
+	if text, ok := AsJSONText(v); ok {
+		return textCell(text)
+	}
 	return textCell(fmt.Sprint(v))
 }
 

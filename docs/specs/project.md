@@ -1062,6 +1062,16 @@ plugins push it into `ORDER BY`; in-memory plugins use `plugin.FilterRows` /
 numerically) so every `Sortable` column actually sorts (a column may sort by an
 underlying field, e.g. "age" by its `createdAt`).
 
+**Cell values** must survive a browser's `JSON.parse`: integers beyond ±2^53 and
+decimals travel as exact text (`sqldb.DisplayValue`). A JSON document cell (a
+json/jsonb column) travels as `{"$json": "<exact text>"}` (`plugin.JSONText`,
+`sdk/plugin/json_text.go`), so its numbers keep every digit and a JSON `null`
+stays distinct from a missing value (a `null` cell). The renderer parses it
+losslessly (`web/src/lib/jsonCell.ts`), saves an edit as the same marker
+holding the typed text (bound to the column as text, never re-encoded), and
+exports the text itself. A plugin outside this repo that sends JSON documents
+should send this shape; an object with only a string `$json` key is read as one.
+
 ### 7.3 Live updates (no blind polling)
 
 **Type:** `sdk/plugin/ui.go` (`ResourceEvent`, `EventType`). A list may declare a

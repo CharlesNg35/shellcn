@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -52,6 +53,11 @@ func mustRun(t *testing.T, editor *plugintest.StreamClient, query string) map[st
 		t.Fatalf("query %q: %v", query, frame["error"])
 	}
 	return frame
+}
+
+// jsonCell is a JSON document cell as it arrives over the wire.
+func jsonCell(text string) map[string]any {
+	return map[string]any{plugin.JSONTextKey: text}
 }
 
 func firstCell(frame map[string]any) any {
@@ -121,6 +127,73 @@ INSERT INTO public.%[1]s VALUES
 			if !strings.Contains(types, typ) {
 				t.Errorf("columnTypes %s missing %s", types, typ)
 			}
+		}
+	})
+
+	t.Run("json documents keep their exact text", func(t *testing.T) {
+		docs := "it_json_" + suffix
+		doc := `{"big": 9223372036854775809, "huge": 1e400, "n": null, "list": [null, {"x": null}]}`
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE TABLE public.%s (id int PRIMARY KEY, j json, jb jsonb);
+INSERT INTO public.%[1]s VALUES (1, '%s', '%[2]s'), (2, 'null', 'null'), (3, NULL, NULL);`, docs, doc))
+		t.Cleanup(func() {
+			pool, _ := s.poolFor(context.Background(), "")
+			_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS public."+docs)
+		})
+		server := runEditorQuery(ctx, t, s, "", "SELECT j::text, jb::text FROM public."+docs+" WHERE id = 1")["rows"].([]any)[0].([]any)
+		want := map[int][2]any{
+			1: {jsonCell(server[0].(string)), jsonCell(server[1].(string))},
+			2: {jsonCell("null"), jsonCell("null")},
+			3: {nil, nil},
+		}
+		if server[0] != doc {
+			t.Fatalf("json text = %q, want it as written", server[0])
+		}
+
+		frame := runEditorQuery(ctx, t, s, "", "SELECT id, j, jb FROM public."+docs+" ORDER BY id")
+		for _, r := range frame["rows"].([]any) {
+			row := r.([]any)
+			w := want[int(row[0].(float64))]
+			if fmt.Sprint(row[1:]) != fmt.Sprint(w[:]) {
+				t.Errorf("console row %v = %#v, want %#v", row[0], row[1:], w)
+			}
+		}
+
+		params := map[string]string{"schema": "public", "table": docs}
+		res, err := tableRows(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		grid, _ := json.Marshal(res)
+		var page struct {
+			Items []map[string]any `json:"items"`
+		}
+		if err := json.Unmarshal(grid, &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range page.Items {
+			w := want[int(row["id"].(float64))]
+			if fmt.Sprint(row["j"], row["jb"]) != fmt.Sprint(w[0], w[1]) {
+				t.Errorf("grid row %v = %#v %#v, want %#v", row["id"], row["j"], row["jb"], w)
+			}
+		}
+
+		key := map[string]any{"id": 1}
+		same := map[string]any{"j": jsonCell(doc), "jb": want[1][1]}
+		if _, err := updateRow(rowMutationRC(ctx, s, params, map[string]any{"key": key, "values": same})); err != nil {
+			t.Fatalf("unchanged save: %v", err)
+		}
+		again := runEditorQuery(ctx, t, s, "", "SELECT j::text, jb::text FROM public."+docs+" WHERE id = 1")["rows"].([]any)[0].([]any)
+		if fmt.Sprint(again) != fmt.Sprint(server) {
+			t.Fatalf("an unchanged save rewrote the documents: %v, was %v", again, server)
+		}
+
+		edited := map[string]any{"jb": jsonCell(`{"big": 9223372036854775811, "n": null}`)}
+		if _, err := updateRow(rowMutationRC(ctx, s, params, map[string]any{"key": key, "values": edited})); err != nil {
+			t.Fatalf("edit: %v", err)
+		}
+		got := runEditorQuery(ctx, t, s, "", "SELECT jb->>'big', jb->'n' IS NOT NULL, jsonb_typeof(jb->'n') FROM public."+docs+" WHERE id = 1")["rows"].([]any)[0]
+		if fmt.Sprint(got) != "[9223372036854775811 true null]" {
+			t.Fatalf("edited document = %v", got)
 		}
 	})
 

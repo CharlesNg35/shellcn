@@ -1,3 +1,5 @@
+import { cellJson } from "@/lib/jsonCell";
+
 export interface TextRange {
   from: number;
   to: number;
@@ -146,8 +148,7 @@ const DISPLAY_CAP = 2000;
 
 export function cellText(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = typeof value === "object" ? cellJson(value) : String(value);
   return text.length > DISPLAY_CAP
     ? `${text.slice(0, DISPLAY_CAP)}… (${text.length} chars)`
     : text;
@@ -156,8 +157,7 @@ export function cellText(value: unknown): string {
 export function cellTitle(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
   if (value === "") return "Empty string";
-  const text =
-    typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
+  const text = typeof value === "object" ? cellJson(value, 2) : String(value);
   return text.length > DISPLAY_CAP * 5
     ? `${text.slice(0, DISPLAY_CAP * 5)}…`
     : text;

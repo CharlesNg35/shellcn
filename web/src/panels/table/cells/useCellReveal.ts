@@ -2,6 +2,7 @@ import { ref, watch, type Ref } from "vue";
 import { useToast } from "primevue/usetoast";
 import { fetchDoc, type ResolveContext } from "@/api/dataSource";
 import type { Column, Row } from "@/types/projection";
+import { cellJson } from "@/lib/jsonCell";
 
 // REDACTED_VALUE is the mask the gateway puts in place of a secret.
 export const REDACTED_VALUE = "********";
@@ -15,7 +16,7 @@ export interface CellRevealOptions {
 
 function shown(value: unknown): string {
   if (value === null || value === undefined) return "";
-  return typeof value === "string" ? value : JSON.stringify(value);
+  return typeof value === "string" ? value : cellJson(value);
 }
 
 // useCellReveal shows a redacted cell through its column's audited reveal

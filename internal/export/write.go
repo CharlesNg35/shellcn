@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // A row's envelope keys (ref, key, links) start with NUL; they address the
@@ -123,6 +125,9 @@ func looksLikeFormula(s string) bool {
 // cellText renders one value for a CSV cell and reports whether it is a
 // number; exact numbers (json.Number) keep every digit.
 func cellText(v any) (string, bool) {
+	if text, ok := plugin.AsJSONText(v); ok {
+		return text, false
+	}
 	switch x := v.(type) {
 	case nil:
 		return "", false
@@ -149,6 +154,19 @@ func cellText(v any) (string, bool) {
 		}
 		return string(b), false
 	}
+}
+
+// jsonValue writes a JSON document cell inline as the document itself, on one
+// line with its numbers and keys untouched; text that is not valid JSON is
+// written as a string.
+func jsonValue(v any) ([]byte, error) {
+	if text, ok := plugin.AsJSONText(v); ok {
+		if doc, valid := plugin.CompactJSONText(text); valid {
+			return doc, nil
+		}
+		return marshal(text)
+	}
+	return marshal(v)
 }
 
 func marshal(v any) ([]byte, error) {
@@ -193,7 +211,7 @@ func (j *jsonWriter) row(row map[string]any) error {
 		if err != nil {
 			return err
 		}
-		v, err := marshal(row[col])
+		v, err := jsonValue(row[col])
 		if err != nil {
 			v = []byte("null")
 		}

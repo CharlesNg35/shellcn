@@ -1,4 +1,12 @@
 import { exactNumber, isNumericText } from "@/lib/exactNumber";
+import {
+  cellJson,
+  compactJsonText,
+  isJsonCell,
+  isLosslessNumber,
+  JSON_TEXT_KEY,
+  structuredCell,
+} from "@/lib/jsonCell";
 import type {
   Column as ColumnSpec,
   ColumnEditor as ColumnEditorValue,
@@ -23,7 +31,7 @@ function isBlank(value: unknown): boolean {
 function serialize(value: unknown): string {
   if (typeof value !== "object") return String(value);
   try {
-    return JSON.stringify(value, null, 2);
+    return cellJson(value, 2);
   } catch {
     return String(value);
   }
@@ -40,14 +48,37 @@ export function jsonEditorText(value: unknown): string {
 }
 
 export function structuredSummary(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.length} items]`;
-  if (value && typeof value === "object")
-    return `{${Object.keys(value as Record<string, unknown>).length} keys}`;
+  const doc = structuredCell(value);
+  if (Array.isArray(doc)) return `[${doc.length} items]`;
+  if (isStructuredValue(doc))
+    return `{${Object.keys(doc as Record<string, unknown>).length} keys}`;
+  if (isJsonCell(value)) return compactJsonText(value[JSON_TEXT_KEY]);
   return fullCellText(value);
 }
 
+// A document or array; a JSON document cell counts when it holds one, while a
+// JSON scalar (null included) reads as its text.
 export function isStructuredValue(value: unknown): boolean {
-  return value !== null && typeof value === "object";
+  const doc = structuredCell(value);
+  return doc !== null && typeof doc === "object" && !isLosslessNumber(doc);
+}
+
+// sameJsonText is true when two JSON document cells hold the same document
+// as written, whitespace aside.
+function sameJsonText(a: unknown, b: unknown): boolean {
+  return (
+    isJsonCell(a) &&
+    isJsonCell(b) &&
+    compactJsonText(a[JSON_TEXT_KEY]) === compactJsonText(b[JSON_TEXT_KEY])
+  );
+}
+
+// A column that takes its JSON as exact text: it sent a JSON document cell, or
+// its database type is json/jsonb.
+export function savesJsonText(col: ColumnSpec, prev: unknown): boolean {
+  return (
+    isJsonCell(prev) || defaultColumnType(col.dataType) === ColumnType.Json
+  );
 }
 
 export function isCellEditable(col: ColumnSpec): boolean {
@@ -157,6 +188,7 @@ export function defaultColumnEditor(rawType: unknown): ColumnEditorValue {
 
 export function cellValueEquals(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
+  if (isJsonCell(a) || isJsonCell(b)) return sameJsonText(a, b);
   if (!isStructuredValue(a) || !isStructuredValue(b)) return false;
   return stableStringify(a) === stableStringify(b);
 }

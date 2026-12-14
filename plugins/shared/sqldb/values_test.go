@@ -84,3 +84,21 @@ func TestTableColumnTypeUsesExactFamilies(t *testing.T) {
 		t.Fatalf("binary column must be read-only: %#v", row)
 	}
 }
+
+func TestJSONDocumentsAreSentAndBoundAsTheirText(t *testing.T) {
+	doc := `{"big": 9223372036854775809, "huge": 1e400}`
+	if got := DisplayValue("doc", json.RawMessage(doc)); got != plugin.JSONText(doc) {
+		t.Fatalf("DisplayValue = %#v", got)
+	}
+	wire := map[string]any{plugin.JSONTextKey: doc}
+	if got := normalizeArg(wire); got != doc {
+		t.Fatalf("normalizeArg = %#v, want the exact text", got)
+	}
+	raw, err := NormalizeJSONValue(wire)
+	if err != nil || string(raw) != doc {
+		t.Fatalf("NormalizeJSONValue = %s, %v", raw, err)
+	}
+	if got := normalizeArg(map[string]any{"a": 1}); !reflect.DeepEqual(got, map[string]any{"a": 1}) {
+		t.Fatalf("a plain object changed: %#v", got)
+	}
+}

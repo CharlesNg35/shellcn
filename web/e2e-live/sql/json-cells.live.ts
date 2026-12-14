@@ -1,0 +1,182 @@
+import type { Locator, Page } from "@playwright/test";
+import { uniqueName } from "../fixtures";
+import { docker, targetContainer } from "../docker";
+import { snap, snapOverlay } from "../snap";
+import {
+  expandTree,
+  expect,
+  grid,
+  main,
+  openTreeItem,
+  sqlClient,
+  test,
+} from "../smoke";
+
+// JSON documents keep every digit from the database to the screen, the editor,
+// a save and an export; a JSON null reads as a value, SQL NULL as NULL.
+const BIG = "9223372036854775809";
+const EDITED = "9223372036854775811";
+const PG_DOC = `{"big": ${BIG}, "huge": 1e400, "n": null, "list": [null, {"x": null}]}`;
+// MySQL refuses numbers a double cannot hold, so its document stops at 2^64.
+const MY_DOC = `{"big": ${BIG}, "max": 18446744073709551615, "n": null, "list": [null, {"x": null}]}`;
+
+function seed(engine: "postgres" | "mysql", sql: string): string {
+  return docker("exec", targetContainer(engine), ...sqlClient(engine, sql));
+}
+
+function docCell(page: Page, row: number, col: string): Locator {
+  return grid(page)
+    .locator(`tbody tr >> nth=${row}`)
+    .locator(`td[data-col="${col}"]`);
+}
+
+async function editJson(page: Page, cell: Locator, text?: string) {
+  await cell.hover();
+  await cell.getByRole("button", { name: "Edit JSON" }).click();
+  const dialog = page.getByRole("dialog");
+  const editor = dialog.getByRole("textbox", { name: "JSON cell value" });
+  await expect(editor).toBeVisible();
+  if (text !== undefined) {
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(text);
+  }
+  return dialog;
+}
+
+async function expectGridShowsDocuments(page: Page, col: string) {
+  await expect(docCell(page, 0, col)).toContainText(`big: ${BIG}`);
+  const jsonNull = docCell(page, 1, col);
+  await expect(jsonNull).toHaveText("null");
+  await expect(jsonNull.locator(".font-mono")).toHaveCount(1);
+  await expect(jsonNull.locator(".italic")).toHaveCount(0);
+  await expect(docCell(page, 2, col).locator(".italic")).toHaveText("NULL");
+}
+
+async function saveAndClose(dialog: Locator) {
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+function pending(page: Page): Locator {
+  return main(page).getByText(/^\d+ unsaved changes?$/);
+}
+
+// An edit is staged on the grid; Commit writes it.
+async function commit(page: Page) {
+  await expect(pending(page)).toHaveText("1 unsaved change");
+  await main(page).getByRole("button", { name: "Commit" }).click();
+  await expect(pending(page)).toBeHidden();
+}
+
+async function exportLoadedCsv(page: Page): Promise<string> {
+  await main(page).locator('[data-test="table-export"]').click();
+  const menu = page.locator('[data-test="table-export-menu"]');
+  const download = page.waitForEvent("download");
+  await menu.getByRole("menuitem", { name: /^Export rows .* as CSV$/ }).click();
+  const file = await download;
+  const chunks = await (await file.createReadStream()).toArray();
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+test("json cells: PostgreSQL json and jsonb keep every digit", async ({
+  page,
+  connectLive,
+  sqlTables,
+}) => {
+  const table = uniqueName("json_cells").replace(/-/g, "_");
+  sqlTables("postgres", table);
+  seed(
+    "postgres",
+    `CREATE TABLE public.${table} (id int PRIMARY KEY, j json, jb jsonb);
+     INSERT INTO public.${table} VALUES (1, '${PG_DOC}', '${PG_DOC}'), (2, 'null', 'null'), (3, NULL, NULL);`,
+  );
+  await connectLive("postgresql-writable");
+  await expandTree(page, ["Databases", "shop", "public"]);
+  await openTreeItem(page, table);
+
+  await expectGridShowsDocuments(page, "j");
+  await expectGridShowsDocuments(page, "jb");
+  await expect(docCell(page, 0, "j")).toContainText("huge: 1e400");
+  await snap(page, "pg-json-cells");
+
+  // The editor opens with the stored digits; saving it unchanged writes nothing.
+  let dialog = await editJson(page, docCell(page, 0, "j"));
+  await expect(dialog).toContainText(`"big": ${BIG}`);
+  await expect(dialog).toContainText('"huge": 1e400');
+  await snapOverlay(page, "pg-json-editor");
+  await saveAndClose(dialog);
+  await expect(pending(page)).toBeHidden();
+  expect(
+    seed("postgres", `SELECT j::text FROM public.${table} WHERE id = 1`),
+  ).toContain(PG_DOC);
+
+  dialog = await editJson(
+    page,
+    docCell(page, 0, "jb"),
+    `{"big": ${EDITED}, "n": null}`,
+  );
+  await saveAndClose(dialog);
+  await commit(page);
+  expect(
+    seed("postgres", `SELECT jb->>'big' FROM public.${table} WHERE id = 1`),
+  ).toContain(EDITED);
+
+  const csv = await exportLoadedCsv(page);
+  // The loaded rows export in the browser, each document as its exact text.
+  expect(csv).toContain(`""big"":${BIG},""huge"":1e400`);
+  expect(csv).toMatch(/\r\n2,null,null\r\n3,,(\r\n)?$/);
+
+  await main(page).getByRole("tab", { name: "SQL" }).click();
+  await main(page).getByRole("textbox", { name: "SQL editor" }).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    `SELECT id, j FROM public.${table} ORDER BY id`,
+  );
+  await page.keyboard.press("Escape");
+  await main(page).getByRole("button", { name: "Run query" }).click();
+  const results = main(page).getByRole("table").last();
+  await expect(results).toContainText(`"big":${BIG},"huge":1e400`);
+  await expect(
+    results.getByRole("cell", { name: "null", exact: true }),
+  ).toBeVisible();
+  await expect(results.locator('[data-test="query-cell-null"]')).toHaveCount(1);
+  await snap(page, "pg-json-console");
+});
+
+test("json cells: MySQL JSON keeps every digit", async ({
+  page,
+  connectLive,
+  sqlTables,
+}) => {
+  const table = uniqueName("json_cells").replace(/-/g, "_");
+  sqlTables("mysql", table);
+  seed(
+    "mysql",
+    `CREATE TABLE ${table} (id INT PRIMARY KEY, j JSON); INSERT INTO ${table} VALUES (1, '${MY_DOC}'), (2, 'null'), (3, NULL);`,
+  );
+  await connectLive("mysql-writable");
+  await expandTree(page, ["Databases", "shop"]);
+  await openTreeItem(page, table);
+
+  await expectGridShowsDocuments(page, "j");
+  await expect(docCell(page, 0, "j")).toContainText(
+    "max: 18446744073709551615",
+  );
+  await snap(page, "mysql-json-cells");
+
+  const dialog = await editJson(
+    page,
+    docCell(page, 0, "j"),
+    `{"big": ${EDITED}, "n": null}`,
+  );
+  await saveAndClose(dialog);
+  await commit(page);
+  expect(
+    seed(
+      "mysql",
+      `SELECT CAST(JSON_EXTRACT(j, '$.big') AS CHAR) FROM ${table} WHERE id = 1`,
+    ),
+  ).toContain(EDITED);
+  await expect(docCell(page, 0, "j")).toContainText(`big: ${EDITED}`);
+});

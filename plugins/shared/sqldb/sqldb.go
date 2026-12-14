@@ -264,6 +264,9 @@ func NormalizeJSONValue(value any) ([]byte, error) {
 	case json.RawMessage:
 		return v, nil
 	default:
+		if text, ok := plugin.AsJSONText(v); ok {
+			return []byte(text), nil
+		}
 		raw, err := json.Marshal(v)
 		if err != nil {
 			return nil, fmt.Errorf("%w: invalid JSON value", plugin.ErrInvalidInput)
@@ -297,7 +300,7 @@ func DisplayValue(column string, value any) any {
 	case []byte:
 		return DisplayBytes(column, v)
 	case json.RawMessage:
-		return v
+		return plugin.JSONText(v)
 	case time.Time:
 		return v.Format(time.RFC3339Nano)
 	case int64:
@@ -782,8 +785,12 @@ func sortedKeys(m map[string]any) []string {
 
 // normalizeArg binds JSON numbers exactly: integers as int64, anything else
 // (decimals, integers beyond int64) as their literal text, which every driver
-// casts to the column type without a float round-trip.
+// casts to the column type without a float round-trip. A JSON document cell is
+// bound as its exact text, which the drivers write to a JSON column unparsed.
 func normalizeArg(v any) any {
+	if text, ok := plugin.AsJSONText(v); ok {
+		return text
+	}
 	switch n := v.(type) {
 	case json.Number:
 		if i, err := n.Int64(); err == nil {
