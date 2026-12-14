@@ -443,7 +443,12 @@ describe("TablePanel", () => {
       return {
         body: {
           items: [
-            { [ROW_KEY]: { id: 1 }, id: 1, doc: { $json: doc } },
+            {
+              [ROW_KEY]: { id: 1 },
+              id: 1,
+              doc: { $json: doc },
+              labels: { $json: "x" },
+            },
             { [ROW_KEY]: { id: 2 }, id: 2, doc: { $json: "null" } },
             { [ROW_KEY]: { id: 3 }, id: 3, doc: null },
           ],
@@ -469,6 +474,7 @@ describe("TablePanel", () => {
               editable: true,
               editor: "json",
             },
+            { key: "labels", label: "Labels", type: "json", readOnly: true },
           ],
           editable: true,
           update: { routeId: "db.row.update", method: "POST" },
@@ -485,6 +491,11 @@ describe("TablePanel", () => {
     expect(cell(2).find(".italic").exists()).toBe(false);
     expect(cell(2).find(".font-mono").exists()).toBe(true);
     expect(cell(3).find(".italic").text()).toBe("NULL");
+    // A column whose source type is not json/jsonb keeps the marker's shape
+    // as its data.
+    expect(
+      w.get('tbody tr:nth-child(1) td[data-col="labels"]').text(),
+    ).toContain("$json");
 
     const openEdit = async () => {
       (

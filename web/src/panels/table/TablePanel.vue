@@ -74,7 +74,13 @@ import { cn } from "@/utils/cn";
 import { insertMutation, updateMutation, type RowMutation } from "./mutation";
 import { deleteMutation } from "./mutation";
 import RowDetailDialog, { type DetailItem } from "./RowDetailDialog.vue";
-import { isJsonCell, jsonCell, jsonTextError } from "@/lib/jsonCell";
+import {
+  decodeJsonCells,
+  isJsonCell,
+  isJsonDataType,
+  jsonCell,
+  jsonTextError,
+} from "@/lib/jsonCell";
 import JsonCellDialog from "./JsonCellDialog.vue";
 import DeleteRowDialog from "./DeleteRowDialog.vue";
 import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
@@ -196,6 +202,7 @@ function rowIdentity(row: Row): string | undefined {
 
 function assignRid(row: Row): void {
   const r = row as Record<string, unknown>;
+  decodeJsonCells(r, jsonKeys.value);
   if (r[RID]) return;
   const identity = rowIdentity(row);
   r[RID] = identity ? `k:${identity}` : String(++ridSeq);
@@ -459,6 +466,11 @@ const {
   context: resolveContext,
 });
 
+// Only columns whose source type is json/jsonb carry document cells.
+const jsonKeys = computed(() =>
+  columns.value.filter((c) => isJsonDataType(c.dataType)).map((c) => c.key),
+);
+
 const relativeNow = ref(Date.now());
 const hasRelativeTimeColumn = computed(() =>
   columns.value.some((col) => col.type === ColumnType.RelativeTime),
@@ -506,7 +518,10 @@ function startExport(
     liveSource.value!,
     resolveContext(),
     { filter, sort, where },
-    spec,
+    {
+      ...spec,
+      jsonColumns: jsonKeys.value.filter((k) => spec.columns.includes(k)),
+    },
     { onError: (e) => onError(e.message) },
   );
 }

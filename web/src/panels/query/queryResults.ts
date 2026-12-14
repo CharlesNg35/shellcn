@@ -1,4 +1,4 @@
-import { cellJson } from "@/lib/jsonCell";
+import { cellJson, decodeJsonCells, isJsonDataType } from "@/lib/jsonCell";
 
 export interface TextRange {
   from: number;
@@ -82,10 +82,12 @@ export function answersRequest(
 
 export function statementResults(frame: QueryFrame): StatementResult[] {
   if (frame.statements?.length) {
-    return frame.statements.map((s) => ({ ...s, rows: s.rows ?? [] }));
+    return frame.statements.map((s) =>
+      withJsonCells({ ...s, rows: s.rows ?? [] }),
+    );
   }
   return [
-    {
+    withJsonCells({
       columns: frame.columns ?? [],
       columnTypes: frame.columnTypes,
       rows: frame.rows ?? [],
@@ -96,8 +98,18 @@ export function statementResults(frame: QueryFrame): StatementResult[] {
       truncated: frame.truncated,
       rowLimit: frame.rowLimit,
       range: frame.range,
-    },
+    }),
   ];
+}
+
+function withJsonCells(result: StatementResult): StatementResult {
+  const docs = (result.columnTypes ?? []).flatMap((t, i) =>
+    isJsonDataType(t) ? [i] : [],
+  );
+  if (docs.length) {
+    for (const row of result.rows) decodeJsonCells(row, docs);
+  }
+  return result;
 }
 
 const WRITE_TAG =

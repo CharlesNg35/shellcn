@@ -264,9 +264,6 @@ func NormalizeJSONValue(value any) ([]byte, error) {
 	case json.RawMessage:
 		return v, nil
 	default:
-		if text, ok := plugin.AsJSONText(v); ok {
-			return []byte(text), nil
-		}
 		raw, err := json.Marshal(v)
 		if err != nil {
 			return nil, fmt.Errorf("%w: invalid JSON value", plugin.ErrInvalidInput)
@@ -554,6 +551,23 @@ type Dialect struct {
 	QuoteIdent  func(string) string
 	Placeholder Placeholder
 	Identifiers Identifiers
+	// JSONEqual compares a JSON column with a bound document as JSON, so
+	// whitespace and key order do not matter.
+	JSONEqual func(col, placeholder string) string
+	// JSONText is a JSON column's text as the grid compares it: lowercased,
+	// in code point order, as the cells sort in memory.
+	JSONText func(col string) string
+	json     JSONColumns
+}
+
+// JSONColumns names a table's JSON document columns (json, jsonb). Only these
+// columns read a {"$json": text} value as a document.
+type JSONColumns map[string]bool
+
+// WithJSON is the dialect for a table whose JSON document columns are cols.
+func (d Dialect) WithJSON(cols JSONColumns) Dialect {
+	d.json = cols
+	return d
 }
 
 // Insert builds an INSERT for the given column values. Column order is stable
@@ -573,7 +587,9 @@ func (d Dialect) Insert(table string, values map[string]any) (string, []any, err
 		}
 		quoted[i] = d.quote(col)
 		placeholders[i] = d.Placeholder(i + 1)
-		args[i] = normalizeArg(values[c])
+		if args[i], err = d.arg(c, values[c]); err != nil {
+			return "", nil, err
+		}
 	}
 	stmt := "INSERT INTO " + table + " (" + strings.Join(quoted, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
 	return stmt, args, nil
@@ -599,7 +615,11 @@ func (d Dialect) Update(table string, key, values map[string]any) (string, []any
 		}
 		n++
 		set[i] = d.quote(col) + " = " + d.Placeholder(n)
-		args = append(args, normalizeArg(values[c]))
+		arg, err := d.arg(c, values[c])
+		if err != nil {
+			return "", nil, err
+		}
+		args = append(args, arg)
 	}
 	where, whereArgs, err := d.matchClause(key, &n)
 	if err != nil {
@@ -641,7 +661,9 @@ func (d Dialect) matchClause(key map[string]any, n *int) (string, []any, error) 
 			continue
 		}
 		parts[i] = d.quote(col) + " = " + d.Placeholder(*n)
-		args[i] = normalizeArg(key[c])
+		if args[i], err = d.arg(c, key[c]); err != nil {
+			return "", nil, err
+		}
 	}
 	// Drop the placeholder-less NULL matches from the argument list while
 	// preserving order for the bound comparisons.
@@ -724,10 +746,21 @@ func (d Dialect) WhereClause(textType string, filters []plugin.ColumnFilter, sta
 			}
 			parts = append(parts, like)
 			args = append(args, plugin.LikePattern(f.Op, f.Value, likeEscape))
-		case plugin.FilterNe:
-			parts = append(parts, "("+col+" <> "+ph+" OR "+col+" IS NULL)")
+		case plugin.FilterEq, plugin.FilterNe:
+			eq, ne := col+" = "+ph, col+" <> "+ph
+			if d.json[name] {
+				eq = d.jsonEqual(col, ph, textType, f.Value)
+				ne = "NOT (" + eq + ")"
+			}
+			if f.Op == plugin.FilterNe {
+				eq = "(" + ne + " OR " + col + " IS NULL)"
+			}
+			parts = append(parts, eq)
 			args = append(args, f.Value)
 		default:
+			if d.json[name] {
+				col = "CAST(" + col + " AS " + textType + ")"
+			}
 			parts = append(parts, col+" "+comparison[f.Op]+" "+ph)
 			args = append(args, f.Value)
 		}
@@ -754,7 +787,11 @@ func (d Dialect) OrderBy(keys []plugin.SortKey, tieBreak []string) (string, erro
 		if k.Desc {
 			dir = " DESC"
 		}
-		terms = append(terms, d.quote(name)+dir)
+		term := d.quote(name)
+		if d.json[name] && d.JSONText != nil {
+			term = d.JSONText(term)
+		}
+		terms = append(terms, term+dir)
 	}
 	for _, c := range tieBreak {
 		if !seen[c] {
@@ -765,6 +802,15 @@ func (d Dialect) OrderBy(keys []plugin.SortKey, tieBreak []string) (string, erro
 		return "", nil
 	}
 	return " ORDER BY " + strings.Join(terms, ", "), nil
+}
+
+// jsonEqual matches a JSON column against a filter value: as a document when
+// the value is one, else as the column's text.
+func (d Dialect) jsonEqual(col, ph, textType, value string) string {
+	if d.JSONEqual != nil && json.Valid([]byte(value)) {
+		return d.JSONEqual(col, ph)
+	}
+	return "CAST(" + col + " AS " + textType + ") = " + ph
 }
 
 func (d Dialect) quote(col string) string {
@@ -783,14 +829,27 @@ func sortedKeys(m map[string]any) []string {
 	return out
 }
 
+// arg binds a value for column col. A JSON column's document cell is bound
+// as its exact text, which the drivers write unparsed, once it is checked to
+// be valid JSON.
+func (d Dialect) arg(col string, v any) (any, error) {
+	if !d.json[col] {
+		return normalizeArg(v), nil
+	}
+	text, ok := plugin.AsJSONText(v)
+	if !ok {
+		return normalizeArg(v), nil
+	}
+	if !json.Valid([]byte(text)) {
+		return nil, fmt.Errorf("%w: %s is not valid JSON", plugin.ErrInvalidInput, col)
+	}
+	return text, nil
+}
+
 // normalizeArg binds JSON numbers exactly: integers as int64, anything else
 // (decimals, integers beyond int64) as their literal text, which every driver
-// casts to the column type without a float round-trip. A JSON document cell is
-// bound as its exact text, which the drivers write to a JSON column unparsed.
+// casts to the column type without a float round-trip.
 func normalizeArg(v any) any {
-	if text, ok := plugin.AsJSONText(v); ok {
-		return text
-	}
 	switch n := v.(type) {
 	case json.Number:
 		if i, err := n.Int64(); err == nil {

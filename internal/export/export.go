@@ -51,8 +51,11 @@ var (
 type Spec struct {
 	Format  Format   `json:"format"`
 	Columns []string `json:"columns,omitempty"`
-	MaxRows int      `json:"maxRows,omitempty"`
-	Name    string   `json:"name,omitempty"`
+	// JSONColumns are the columns holding JSON documents: only there is a
+	// {"$json": text} cell written as its document.
+	JSONColumns []string `json:"jsonColumns,omitempty"`
+	MaxRows     int      `json:"maxRows,omitempty"`
+	Name        string   `json:"name,omitempty"`
 }
 
 // Normalize checks the spec and fills its defaults.
@@ -62,7 +65,7 @@ func (s Spec) Normalize() (Spec, error) {
 	default:
 		return s, fmt.Errorf("%w: format must be csv, ndjson or json", ErrInvalid)
 	}
-	if len(s.Columns) > maxColumns {
+	if len(s.Columns) > maxColumns || len(s.JSONColumns) > maxColumns {
 		return s, fmt.Errorf("%w: at most %d columns", ErrInvalid, maxColumns)
 	}
 	for _, c := range s.Columns {

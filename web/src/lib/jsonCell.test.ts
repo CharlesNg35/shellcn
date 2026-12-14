@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { toCSV, toJSON } from "@/panels/shared/exportData";
-import { cellText, cellTitle } from "@/panels/query/queryResults";
+import {
+  cellText,
+  cellTitle,
+  statementResults,
+} from "@/panels/query/queryResults";
 import {
   toJSONText,
   toSQLInsert,
@@ -10,7 +14,9 @@ import { compareCells } from "./compareCells";
 import {
   cellJson,
   compactJsonText,
+  decodeJsonCells,
   isJsonCell,
+  isJsonDataType,
   jsonCell,
   jsonTextError,
   prettyJsonText,
@@ -25,10 +31,22 @@ const compact =
 describe("jsonCell", () => {
   it("knows the wire marker and nothing else", () => {
     expect(isJsonCell(jsonCell("null"))).toBe(true);
+    expect(isJsonCell({ $json: "1" })).toBe(false);
     expect(isJsonCell({ $json: "1", x: 1 })).toBe(false);
     expect(isJsonCell({ $json: 1 })).toBe(false);
     expect(isJsonCell(null)).toBe(false);
     expect(isJsonCell(["$json"])).toBe(false);
+  });
+
+  it("decodes the marker only in document columns", () => {
+    const row = { doc: { $json: "[1]" }, labels: { $json: "x" }, n: null };
+    decodeJsonCells(row, ["doc", "n"]);
+    expect(isJsonCell(row.doc)).toBe(true);
+    expect(row.labels).toEqual({ $json: "x" });
+    expect(row.n).toBeNull();
+    expect(JSON.stringify(row.doc)).toBe('{"$json":"[1]"}');
+    expect(["json", "JSONB", " jsonb "].every(isJsonDataType)).toBe(true);
+    expect(["jsonpath", "text", undefined].some(isJsonDataType)).toBe(false);
   });
 
   it("compacts and indents without changing a number, escape or key", () => {
@@ -84,5 +102,21 @@ describe("jsonCell", () => {
     expect(compareCells(jsonCell('{"a":1}'), jsonCell('{"b":1}'))).toBeLessThan(
       0,
     );
+    // As stored, as the server sorts: {"a": 1} before {"a":0}.
+    expect(
+      compareCells(jsonCell('{"a": 1}'), jsonCell('{"a":0}')),
+    ).toBeLessThan(0);
+  });
+});
+
+describe("console results", () => {
+  it("read document cells only in json/jsonb columns", () => {
+    const [result] = statementResults({
+      columns: ["doc", "labels"],
+      columnTypes: ["JSONB", "text"],
+      rows: [[{ $json: '{"a": 1}' }, { $json: "x" }]],
+    });
+    expect(isJsonCell(result!.rows[0]![0])).toBe(true);
+    expect(result!.rows[0]![1]).toEqual({ $json: "x" });
   });
 });

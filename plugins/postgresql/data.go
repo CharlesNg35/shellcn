@@ -31,13 +31,16 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var cols []string
+	d := dialect
 	if sqldb.NeedsViewColumns(req) {
-		if cols, err = relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table); err != nil {
+		var docs sqldb.JSONColumns
+		if cols, docs, err = relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table); err != nil {
 			return nil, err
 		}
+		d = dialect.WithJSON(docs)
 	}
 	qualified := sqldb.Qualified(schema, table)
-	where, args, next, err := rowsWhere(req, cols, s.opts.MaskedColumns)
+	where, args, next, err := rowsWhere(d, req, cols, s.opts.MaskedColumns)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +58,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
+	orderBy, err := d.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
 	if err != nil {
 		return nil, err
 	}
@@ -81,16 +84,16 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 // $1; next is the first free placeholder. Sort and filter fields must be real,
 // non-redacted columns of cols, and the free-text search reads only the
 // non-redacted ones.
-func rowsWhere(req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (where string, args []any, next int, err error) {
+func rowsWhere(d sqldb.Dialect, req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (where string, args []any, next int, err error) {
 	if err := sqldb.CheckViewColumns(req, cols, mask); err != nil {
 		return "", nil, 0, err
 	}
 	conds := []string{}
-	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
+	search, args := d.SearchClause("TEXT", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
 	if search != "" {
 		conds = append(conds, search)
 	}
-	colWhere, colArgs, next, err := dialect.WhereClause("TEXT", req.Where, len(args)+1)
+	colWhere, colArgs, next, err := d.WhereClause("TEXT", req.Where, len(args)+1)
 	if err != nil {
 		return "", nil, 0, err
 	}
@@ -156,22 +159,39 @@ func attachRowKeys(rows []plugin.TableRow, pk []string, mask plugin.ColumnMask) 
 
 // relationColumns returns a table's or view's column names in order: the only
 // fields a grid page may sort, filter or search on.
-func relationColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, error) {
+func relationColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, sqldb.JSONColumns, error) {
 	rows, err := queryRows(ctx, pool, timeout, `
-SELECT a.attname AS name
+SELECT a.attname AS name,
+  COALESCE(NULLIF(t.typbasetype, 0), t.oid) IN ('json'::regtype, 'jsonb'::regtype) AS doc
 FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_type t ON t.oid = a.atttypid
 WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum`, []any{schema, table})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]string, 0, len(rows))
+	docs := sqldb.JSONColumns{}
 	for _, r := range rows {
-		out = append(out, fmt.Sprint(r["name"]))
+		name := fmt.Sprint(r["name"])
+		out = append(out, name)
+		if r["doc"] == true {
+			docs[name] = true
+		}
 	}
-	return out, nil
+	return out, docs, nil
+}
+
+// tableDialect is the dialect for writing rows of one table, knowing its
+// JSON document columns.
+func tableDialect(rc *plugin.RequestContext, pool *pgxpool.Pool, s *Session, schema, table string) (sqldb.Dialect, error) {
+	_, docs, err := relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
+	if err != nil {
+		return dialect, err
+	}
+	return dialect.WithJSON(docs), nil
 }
 
 func primaryKeyColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, error) {
@@ -209,7 +229,11 @@ func insertRow(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&m); err != nil {
 		return nil, err
 	}
-	stmt, args, err := dialect.Insert(sqldb.Qualified(schema, table), m.Values)
+	d, err := tableDialect(rc, pool, s, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	stmt, args, err := d.Insert(sqldb.Qualified(schema, table), m.Values)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +262,11 @@ func updateRow(rc *plugin.RequestContext) (any, error) {
 	if err := validateRowKey(rc, pool, s, schema, table, m.Key); err != nil {
 		return nil, err
 	}
-	stmt, args, err := dialect.Update(sqldb.Qualified(schema, table), m.Key, m.Values)
+	d, err := tableDialect(rc, pool, s, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	stmt, args, err := d.Update(sqldb.Qualified(schema, table), m.Key, m.Values)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +296,11 @@ func deleteRow(rc *plugin.RequestContext) (any, error) {
 	if err := validateRowKey(rc, pool, s, schema, table, m.Key); err != nil {
 		return nil, err
 	}
-	stmt, args, err := dialect.Delete(sqldb.Qualified(schema, table), m.Key)
+	d, err := tableDialect(rc, pool, s, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	stmt, args, err := d.Delete(sqldb.Qualified(schema, table), m.Key)
 	if err != nil {
 		return nil, err
 	}

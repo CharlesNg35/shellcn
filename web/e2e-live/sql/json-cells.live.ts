@@ -180,3 +180,71 @@ test("json cells: MySQL JSON keeps every digit", async ({
   ).toContain(EDITED);
   await expect(docCell(page, 0, "j")).toContainText(`big: ${EDITED}`);
 });
+
+async function gridIds(page: Page): Promise<string[]> {
+  return grid(page).locator('tbody td[data-col="id"]').allInnerTexts();
+}
+
+test("json cells: filter by value matches the document, and sorts agree on both sides", async ({
+  page,
+  connectLive,
+  sqlTables,
+}) => {
+  const table = uniqueName("json_order").replace(/-/g, "_");
+  sqlTables("postgres", table);
+  // json keeps the whitespace it was written with; jsonb prints its own.
+  seed(
+    "postgres",
+    `CREATE TABLE public.${table} (id int PRIMARY KEY, j json, jb jsonb);
+     INSERT INTO public.${table} VALUES (1, '{"a": 1}', '{"a": 1}'), (2, '{"a":0}', '{"a":0}'), (3, '{"A": 2}', '{"A": 2}'), (4, '[3]', '[3]');`,
+  );
+  await connectLive("postgresql-writable");
+  await expandTree(page, ["Databases", "shop", "public"]);
+  await openTreeItem(page, table);
+  await expect(docCell(page, 3, "jb")).toBeVisible();
+
+  // The grid sends the compact text {"a":1}; jsonb stores {"a": 1}.
+  await docCell(page, 0, "jb").click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Filter: jb = / }).click();
+  await expect.poll(() => gridIds(page)).toEqual(["1"]);
+  await snap(page, "pg-json-filter-by-value");
+  await main(page).locator('[data-test="remove-filter"]').click();
+  await expect.poll(() => gridIds(page)).toHaveLength(4);
+
+  const server: Record<string, string[]> = {};
+  for (const col of ["j", "jb"]) {
+    await grid(page).locator(`thead th[data-col-head="${col}"]`).click();
+    await expect(
+      grid(page).locator(`thead th[data-col-head="${col}"]`),
+    ).toHaveAttribute("aria-sort", "ascending");
+    await expect.poll(() => gridIds(page)).toHaveLength(4);
+    server[col] = await gridIds(page);
+  }
+  expect(server.j).toEqual(["4", "1", "3", "2"]);
+  expect(server.jb).toEqual(["4", "2", "1", "3"]);
+
+  await main(page).getByRole("tab", { name: "SQL" }).click();
+  await main(page).getByRole("textbox", { name: "SQL editor" }).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(`SELECT id, j, jb FROM public.${table}`);
+  await page.keyboard.press("Escape");
+  await main(page).getByRole("button", { name: "Run query" }).click();
+  const results = main(page).getByRole("table").last();
+  await expect(results.locator("tbody tr[aria-rowindex]")).toHaveCount(4);
+  for (const [i, col] of ["j", "jb"].entries()) {
+    const head = results.locator(`thead th[data-col-index="${i + 1}"]`);
+    await head.click();
+    if ((await head.getAttribute("aria-sort")) !== "ascending") {
+      await head.click();
+    }
+    await expect(head).toHaveAttribute("aria-sort", "ascending");
+    const ids = await results
+      .locator("tbody tr[aria-rowindex] td:first-child")
+      .allInnerTexts();
+    expect(
+      ids.map((t) => t.trim()),
+      `client sort on ${col}`,
+    ).toEqual(server[col]);
+  }
+  await snap(page, "pg-json-console-sort");
+});

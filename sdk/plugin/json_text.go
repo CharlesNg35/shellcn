@@ -20,7 +20,9 @@ func (t JSONText) MarshalJSON() ([]byte, error) {
 }
 
 // AsJSONText reports whether v is a JSON document cell, whether still typed or
-// already decoded into its wire object, and returns its exact text.
+// already decoded into its wire object, and returns its exact text. Apply it
+// only to a column known to hold documents: elsewhere an object of the same
+// shape, such as a label map, is ordinary data.
 func AsJSONText(v any) (string, bool) {
 	switch x := v.(type) {
 	case JSONText:

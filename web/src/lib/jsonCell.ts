@@ -3,25 +3,56 @@ import { isLosslessNumber, parse, stringify } from "lossless-json";
 // A JSON document cell (a json/jsonb column) arrives as {"$json": "<text>"}: its
 // exact text, so numbers beyond 2^53 or a double's range keep every digit and
 // a JSON null stays distinct from SQL NULL (a null cell). The server binds the
-// same shape back as text when it is saved.
+// same shape back as text when it is saved. Only a column whose source type is
+// json/jsonb is read this way (decodeJsonCells); anywhere else an object of
+// that shape, such as a label map, is ordinary data.
 export const JSON_TEXT_KEY = "$json";
 
-export interface JsonCell {
-  [JSON_TEXT_KEY]: string;
+export class JsonCell {
+  readonly [JSON_TEXT_KEY]: string;
+  constructor(text: string) {
+    this[JSON_TEXT_KEY] = text;
+  }
 }
 
 export function isJsonCell(value: unknown): value is JsonCell {
+  return value instanceof JsonCell;
+}
+
+export function jsonCell(text: string): JsonCell {
+  return new JsonCell(text);
+}
+
+function isWireJsonCell(value: unknown): value is { [JSON_TEXT_KEY]: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const keys = Object.keys(value);
   return (
     keys.length === 1 &&
     keys[0] === JSON_TEXT_KEY &&
-    typeof (value as JsonCell)[JSON_TEXT_KEY] === "string"
+    typeof (value as Record<string, unknown>)[JSON_TEXT_KEY] === "string"
   );
 }
 
-export function jsonCell(text: string): JsonCell {
-  return { [JSON_TEXT_KEY]: text };
+// isJsonDataType reports whether a column's source type holds JSON documents.
+export function isJsonDataType(dataType: unknown): boolean {
+  return /^jsonb?$/.test(
+    String(dataType ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+}
+
+// decodeJsonCells turns the {"$json": …} cells of the given document columns
+// into JsonCells, in place; other columns are left as they came.
+export function decodeJsonCells(
+  row: object,
+  keys: readonly (string | number)[],
+): void {
+  const cells = row as Record<string | number, unknown>;
+  for (const k of keys) {
+    const v = cells[k];
+    if (isWireJsonCell(v)) cells[k] = new JsonCell(v[JSON_TEXT_KEY]);
+  }
 }
 
 const parsed = new Map<string, { value: unknown } | null>();

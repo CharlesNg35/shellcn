@@ -389,30 +389,31 @@ func TestAnEmptyPageMayComeAsNull(t *testing.T) {
 func TestJSONDocumentCellsKeepTheirExactText(t *testing.T) {
 	doc := "{\"big\": 9223372036854775809,\n \"huge\": 1e400, \"n\": null}"
 	rows := []map[string]any{
-		{"id": 1, "doc": map[string]any{"$json": doc}},
+		{"id": 1, "doc": map[string]any{"$json": doc}, "labels": map[string]any{"$json": "x"}},
 		{"id": 2, "doc": map[string]any{"$json": "null"}},
 		{"id": 3, "doc": nil},
 		{"id": 4, "doc": map[string]any{"$json": "{not json"}},
 	}
-	cols := []string{"id", "doc"}
+	cols := []string{"id", "doc", "labels"}
+	docs := []string{"doc"}
 
-	csv, _, err := serve(t, Spec{Format: CSV, Columns: cols}, pagesOf(rows))
+	csv, _, err := serve(t, Spec{Format: CSV, Columns: cols, JSONColumns: docs}, pagesOf(rows))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCSV := "\uFEFFid,doc\r\n1,\"{\"\"big\"\": 9223372036854775809,\n \"\"huge\"\": 1e400, \"\"n\"\": null}\"\r\n2,null\r\n3,\r\n4,{not json\r\n"
+	wantCSV := "\uFEFFid,doc,labels\r\n1,\"{\"\"big\"\": 9223372036854775809,\n \"\"huge\"\": 1e400, \"\"n\"\": null}\",\"{\"\"$json\"\":\"\"x\"\"}\"\r\n2,null,\r\n3,,\r\n4,{not json,\r\n"
 	if csv != wantCSV {
 		t.Fatalf("csv\n got %q\nwant %q", csv, wantCSV)
 	}
 
-	nd, _, err := serve(t, Spec{Format: NDJSON, Columns: cols}, pagesOf(rows))
+	nd, _, err := serve(t, Spec{Format: NDJSON, Columns: cols, JSONColumns: docs}, pagesOf(rows))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantND := `{"id":1,"doc":{"big":9223372036854775809,"huge":1e400,"n":null}}
-{"id":2,"doc":null}
-{"id":3,"doc":null}
-{"id":4,"doc":"{not json"}
+	wantND := `{"id":1,"doc":{"big":9223372036854775809,"huge":1e400,"n":null},"labels":{"$json":"x"}}
+{"id":2,"doc":null,"labels":null}
+{"id":3,"doc":null,"labels":null}
+{"id":4,"doc":"{not json","labels":null}
 `
 	if nd != wantND {
 		t.Fatalf("ndjson\n got %q\nwant %q", nd, wantND)

@@ -1,5 +1,5 @@
 import { isNumericText, plainDecimal } from "./exactNumber";
-import { cellJson } from "./jsonCell";
+import { cellJson, isJsonCell, JSON_TEXT_KEY } from "./jsonCell";
 
 // The browser's twin of the SDK's CompareCells: cells order by kind first
 // (empty < bool < number < timestamp < text), then within the kind. Numbers,
@@ -52,7 +52,10 @@ function classify(v: unknown): Cell {
   if (typeof v === "bigint") {
     return { rank: Rank.Number, num: Number(v), exact: v.toString(), text: "" };
   }
-  const t = (typeof v === "string" ? v : cellJson(v)).trim();
+  // A document sorts by its text as stored, as the server sorts it.
+  const t = (
+    typeof v === "string" ? v : isJsonCell(v) ? v[JSON_TEXT_KEY] : cellJson(v)
+  ).trim();
   if (!t) return { rank: Rank.Empty, num: 0, text: "" };
   if (isNumericText(t)) {
     return {

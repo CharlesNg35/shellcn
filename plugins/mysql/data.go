@@ -28,13 +28,16 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var cols []string
+	d := dialect
 	if sqldb.NeedsViewColumns(req) {
-		cols, err = columnNames(rc.Ctx, s, database, table)
+		var docs sqldb.JSONColumns
+		cols, docs, err = columnNames(rc.Ctx, s, database, table)
 		if err != nil {
 			return nil, err
 		}
+		d = dialect.WithJSON(docs)
 	}
-	where, args, err := rowsWhere(req, cols, s.opts.MaskedColumns)
+	where, args, err := rowsWhere(d, req, cols, s.opts.MaskedColumns)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +55,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
+	orderBy, err := d.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.MaskedColumns))
 	if err != nil {
 		return nil, err
 	}
@@ -75,12 +78,12 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 // rowsWhere is the grid page's WHERE clause and its bound args. Sort and filter
 // fields must be real, non-redacted columns of cols, and the free-text search
 // reads only the non-redacted ones.
-func rowsWhere(req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (string, []any, error) {
+func rowsWhere(d sqldb.Dialect, req plugin.PageRequest, cols []string, mask plugin.ColumnMask) (string, []any, error) {
 	if err := sqldb.CheckViewColumns(req, cols, mask); err != nil {
 		return "", nil, err
 	}
-	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
-	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
+	searchClause, searchArgs := d.SearchClause("CHAR", sqldb.SearchableColumns(cols, mask), req.Search(), 1)
+	colWhere, colArgs, _, err := d.WhereClause("CHAR", req.Where, 1)
 	if err != nil {
 		return "", nil, err
 	}
@@ -129,7 +132,15 @@ func insertRow(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	stmt, args, err := dialect.Insert(table, m.Values)
+	database, name, err := tableIdent(rc)
+	if err != nil {
+		return nil, err
+	}
+	_, docs, err := columnNames(rc.Ctx, s, database, name)
+	if err != nil {
+		return nil, err
+	}
+	stmt, args, err := dialect.WithJSON(docs).Insert(table, m.Values)
 	if err != nil {
 		return nil, err
 	}
@@ -191,13 +202,18 @@ func keyedRowMutation(rc *plugin.RequestContext, del bool) (any, error) {
 	if err := sqldb.ValidateRowKey(pk, m.Key); err != nil {
 		return nil, err
 	}
+	_, docs, err := columnNames(rc.Ctx, s, database, table)
+	if err != nil {
+		return nil, err
+	}
+	d := dialect.WithJSON(docs)
 	qual := qualified(database, table)
 	var stmt string
 	var args []any
 	if del {
-		stmt, args, err = dialect.Delete(qual, m.Key)
+		stmt, args, err = d.Delete(qual, m.Key)
 	} else {
-		stmt, args, err = dialect.Update(qual, m.Key, m.Values)
+		stmt, args, err = d.Update(qual, m.Key, m.Values)
 	}
 	if err != nil {
 		return nil, err
@@ -214,21 +230,26 @@ func keyedRowMutation(rc *plugin.RequestContext, del bool) (any, error) {
 }
 
 // columnNames returns a table's column names in order, for building the data
-// grid's search, sort and column filters.
-func columnNames(ctx context.Context, s *Session, database, table string) ([]string, error) {
+// grid's search, sort and column filters, and its JSON document columns.
+func columnNames(ctx context.Context, s *Session, database, table string) ([]string, sqldb.JSONColumns, error) {
 	rows, err := queryRows(ctx, s, `
-SELECT COLUMN_NAME AS name
+SELECT COLUMN_NAME AS name, DATA_TYPE AS type
 FROM information_schema.COLUMNS
 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 ORDER BY ORDINAL_POSITION`, []any{database, table})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]string, 0, len(rows))
+	docs := sqldb.JSONColumns{}
 	for _, r := range rows {
-		out = append(out, fmt.Sprint(r["name"]))
+		name := fmt.Sprint(r["name"])
+		out = append(out, name)
+		if strings.EqualFold(fmt.Sprint(r["type"]), "json") {
+			docs[name] = true
+		}
 	}
-	return out, nil
+	return out, docs, nil
 }
 
 func primaryKeyColumns(ctx context.Context, s *Session, database, table string) ([]string, error) {

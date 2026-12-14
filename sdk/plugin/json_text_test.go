@@ -66,3 +66,14 @@ func TestCompareCellsOrdersJSONTextAsText(t *testing.T) {
 		t.Fatal("SQL NULL must sort before a JSON null")
 	}
 }
+
+func TestOnlyTypedJSONTextSortsAsItsDocument(t *testing.T) {
+	doc := JSONText(`{"a": 1}`)
+	if CompareCells(doc, JSONText(`{"a":0}`)) >= 0 {
+		t.Fatal(`documents sort by their text as stored: {"a": 1} before {"a":0}`)
+	}
+	labels := map[string]any{JSONTextKey: "a"}
+	if CompareCells(labels, "b") <= 0 {
+		t.Fatalf("a label map shaped like a document cell must sort as its own text, not as %q", "a")
+	}
+}

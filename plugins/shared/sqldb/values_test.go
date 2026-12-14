@@ -2,6 +2,7 @@ package sqldb
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -90,15 +91,46 @@ func TestJSONDocumentsAreSentAndBoundAsTheirText(t *testing.T) {
 	if got := DisplayValue("doc", json.RawMessage(doc)); got != plugin.JSONText(doc) {
 		t.Fatalf("DisplayValue = %#v", got)
 	}
+	d := pgDialect().WithJSON(JSONColumns{"doc": true})
 	wire := map[string]any{plugin.JSONTextKey: doc}
-	if got := normalizeArg(wire); got != doc {
-		t.Fatalf("normalizeArg = %#v, want the exact text", got)
+	_, args, err := d.Insert(`"t"`, map[string]any{"doc": wire, "label": wire})
+	if err != nil {
+		t.Fatal(err)
 	}
-	raw, err := NormalizeJSONValue(wire)
-	if err != nil || string(raw) != doc {
-		t.Fatalf("NormalizeJSONValue = %s, %v", raw, err)
+	if args[0] != doc {
+		t.Fatalf("json column bound %#v, want the exact text", args[0])
 	}
-	if got := normalizeArg(map[string]any{"a": 1}); !reflect.DeepEqual(got, map[string]any{"a": 1}) {
-		t.Fatalf("a plain object changed: %#v", got)
+	if !reflect.DeepEqual(args[1], wire) {
+		t.Fatalf("a non-JSON column must keep {\"$json\": …} as data, got %#v", args[1])
+	}
+	_, _, err = d.Update(`"t"`, map[string]any{"id": 1}, map[string]any{"doc": map[string]any{plugin.JSONTextKey: "{oops"}})
+	if !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("invalid JSON text must be refused, got %v", err)
+	}
+}
+
+func TestJSONColumnsFilterAsDocumentsAndSortAsText(t *testing.T) {
+	d := pgDialect()
+	d.JSONEqual = func(col, ph string) string { return col + "::jsonb = " + ph + "::jsonb" }
+	d.JSONText = func(col string) string { return "LOWER(" + col + "::text)" }
+	d = d.WithJSON(JSONColumns{"doc": true})
+	where, _, _, err := d.WhereClause("TEXT", []plugin.ColumnFilter{
+		{Field: "doc", Op: plugin.FilterEq, Value: `{"a":1}`},
+		{Field: "doc", Op: plugin.FilterNe, Value: "{oops"},
+		{Field: "label", Op: plugin.FilterEq, Value: `{"a":1}`},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"doc"::jsonb = $1::jsonb AND (NOT (CAST("doc" AS TEXT) = $2) OR "doc" IS NULL) AND "label" = $3`
+	if where != want {
+		t.Fatalf("where =\n%s\nwant\n%s", where, want)
+	}
+	order, err := d.OrderBy([]plugin.SortKey{{Field: "doc"}, {Field: "label", Desc: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ` ORDER BY LOWER("doc"::text) ASC, "label" DESC`; order != want {
+		t.Fatalf("order = %q, want %q", order, want)
 	}
 }

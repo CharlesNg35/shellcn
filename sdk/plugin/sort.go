@@ -129,9 +129,8 @@ func classify(v any) sortCell {
 		return sortCell{rank: rankTime, at: *n}
 	case string:
 		return textCell(n)
-	}
-	if text, ok := AsJSONText(v); ok {
-		return textCell(text)
+	case JSONText:
+		return textCell(string(n))
 	}
 	return textCell(fmt.Sprint(v))
 }

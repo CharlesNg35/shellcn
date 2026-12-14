@@ -1070,7 +1070,12 @@ stays distinct from a missing value (a `null` cell). The renderer parses it
 losslessly (`web/src/lib/jsonCell.ts`), saves an edit as the same marker
 holding the typed text (bound to the column as text, never re-encoded), and
 exports the text itself. A plugin outside this repo that sends JSON documents
-should send this shape; an object with only a string `$json` key is read as one.
+should send this shape. The marker is read only in a column whose source type
+(`dataType`) is json/jsonb, and server exports only in the spec's `jsonColumns`,
+so an object of the same shape elsewhere (a label map) stays data. The SQL grid
+binds the marker only to a json/jsonb column, after checking it is valid JSON;
+filters such a column by value as a document; and sorts it by its lowercased
+text in code point order, the order the query console sorts the same cells.
 
 ### 7.3 Live updates (no blind polling)
 

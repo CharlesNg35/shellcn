@@ -3,8 +3,11 @@ package postgresql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +61,39 @@ func mustRun(t *testing.T, editor *plugintest.StreamClient, query string) map[st
 // jsonCell is a JSON document cell as it arrives over the wire.
 func jsonCell(text string) map[string]any {
 	return map[string]any{plugin.JSONTextKey: text}
+}
+
+func gridPage(ctx context.Context, t *testing.T, s *Session, params map[string]string, q url.Values) []map[string]any {
+	t.Helper()
+	res, err := tableRows(plugin.NewRequestContext(ctx, plugin.User{}, s, params, q, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res)
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		t.Fatal(err)
+	}
+	return page.Items
+}
+
+func gridIDs(ctx context.Context, t *testing.T, s *Session, params map[string]string, q url.Values) []int {
+	var ids []int
+	for _, row := range gridPage(ctx, t, s, params, q) {
+		ids = append(ids, int(row["id"].(float64)))
+	}
+	return ids
+}
+
+func gridCells(ctx context.Context, t *testing.T, s *Session, params map[string]string, q url.Values, col string) []plugin.JSONText {
+	var out []plugin.JSONText
+	for _, row := range gridPage(ctx, t, s, params, q) {
+		text, _ := plugin.AsJSONText(row[col])
+		out = append(out, plugin.JSONText(text))
+	}
+	return out
 }
 
 func firstCell(frame map[string]any) any {
@@ -194,6 +230,25 @@ INSERT INTO public.%[1]s VALUES (1, '%s', '%[2]s'), (2, 'null', 'null'), (3, NUL
 		got := runEditorQuery(ctx, t, s, "", "SELECT jb->>'big', jb->'n' IS NOT NULL, jsonb_typeof(jb->'n') FROM public."+docs+" WHERE id = 1")["rows"].([]any)[0]
 		if fmt.Sprint(got) != "[9223372036854775811 true null]" {
 			t.Fatalf("edited document = %v", got)
+		}
+
+		bad := map[string]any{"jb": jsonCell("{oops")}
+		if _, err := updateRow(rowMutationRC(ctx, s, params, map[string]any{"key": key, "values": bad})); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("invalid JSON text must be refused before the database, got %v", err)
+		}
+
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`INSERT INTO public.%s VALUES (4, '{"a": 1}', '{"a": 1}'), (5, '{"a":0}', '{"a":0}'), (6, '{"A": 2}', '{"A": 2}');`, docs))
+		for _, col := range []string{"j", "jb"} {
+			ids := gridIDs(ctx, t, s, params, url.Values{"where." + col: {`eq:{"a":1}`}})
+			if fmt.Sprint(ids) != "[4]" {
+				t.Errorf("filter %s = {\"a\":1} matched ids %v, want row 4", col, ids)
+			}
+			cells := gridCells(ctx, t, s, params, url.Values{"sort": {col}, "where.id": {"gte:4"}}, col)
+			sorted := slices.Clone(cells)
+			slices.SortStableFunc(sorted, func(a, b plugin.JSONText) int { return plugin.CompareCells(a, b) })
+			if len(cells) != 3 || fmt.Sprint(cells) != fmt.Sprint(sorted) {
+				t.Errorf("server sort on %s = %q, in-memory sort = %q", col, cells, sorted)
+			}
 		}
 	})
 
