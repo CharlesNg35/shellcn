@@ -32,6 +32,13 @@ function resolvedListPath(requested: string, page: FileListPage): string {
   return first?.startsWith("/") ? parentPath(first) : requested;
 }
 
+function withNew(loaded: FileEntry[], page: FileEntry[]): FileEntry[] {
+  const seen = new Set(loaded.map((e) => e.path));
+  const added = page.filter((e) => !seen.has(e.path));
+  if (!added.length) return loaded;
+  return loaded.concat(added.slice(0, MAX_LOADED_ENTRIES - loaded.length));
+}
+
 export function useDirectoryListing(options: DirectoryListingOptions) {
   const cwd = ref(options.initialPath);
   const entries = shallowRef<FileEntry[]>([]);
@@ -41,6 +48,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
   const error = ref<string | null>(null);
   const rootLabel = ref<string | undefined>(undefined);
   let request = 0;
+  let refreshing = false;
 
   const hasMore = computed(() => cursor.value !== undefined);
   const capped = computed(() => entries.value.length >= MAX_LOADED_ENTRIES);
@@ -55,42 +63,65 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
   });
 
   // keepState reloads the same folder after an operation without dropping the
-  // user's filter, selection or open preview.
+  // user's filter, selection or open preview, and refetches as many pages as
+  // were loaded so a refresh does not take back what "Load more" showed.
   async function load(path: string, keepState = false): Promise<void> {
     const current = ++request;
+    const wanted = keepState ? entries.value.length : 0;
+    refreshing = true;
     loading.value = !keepState;
     error.value = null;
-    cursor.value = undefined;
-    if (!keepState) options.onReset?.();
+    if (!keepState) {
+      cursor.value = undefined;
+      options.onReset?.();
+    }
+    let items: FileEntry[];
+    let next: string | undefined;
     try {
       const page = await options.fetchPage(path);
       if (current !== request) return;
-      entries.value = page.items;
-      cursor.value = page.nextCursor || undefined;
+      items = page.items;
+      next = page.nextCursor || undefined;
       cwd.value = resolvedListPath(path, page);
       rootLabel.value = page.rootLabel || undefined;
     } catch (e) {
       if (current !== request) return;
+      cursor.value = undefined;
       error.value = (e as Error).message;
+      loading.value = false;
+      refreshing = false;
+      return;
+    }
+    try {
+      while (next && items.length < Math.min(wanted, MAX_LOADED_ENTRIES)) {
+        const page = await options.fetchPage(cwd.value, next);
+        if (current !== request) return;
+        items = withNew(items, page.items);
+        next = page.nextCursor || undefined;
+      }
+    } catch (e) {
+      if (current === request) options.onError?.(e);
     } finally {
-      if (current === request) loading.value = false;
+      if (current === request) {
+        entries.value = items;
+        cursor.value = next;
+        loading.value = false;
+        refreshing = false;
+      }
     }
   }
 
   async function loadMore(): Promise<void> {
-    if (!canLoadMore.value || loadingMore.value || loading.value) return;
+    if (!canLoadMore.value || loadingMore.value || loading.value || refreshing)
+      return;
     const current = request;
     loadingMore.value = true;
     try {
       const page = await options.fetchPage(cwd.value, cursor.value);
       if (current !== request) return;
-      const seen = new Set(entries.value.map((e) => e.path));
-      const added = page.items.filter((e) => !seen.has(e.path));
+      const merged = withNew(entries.value, page.items);
       cursor.value = page.nextCursor || undefined;
-      if (added.length)
-        entries.value = entries.value.concat(
-          added.slice(0, MAX_LOADED_ENTRIES - entries.value.length),
-        );
+      if (merged !== entries.value) entries.value = merged;
     } catch (e) {
       if (current === request) options.onError?.(e);
     } finally {

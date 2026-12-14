@@ -6,7 +6,7 @@ import { megabytes } from "../heap";
 import { probeServer } from "../server";
 import { uniqueName } from "../fixtures";
 import { expect, main, test } from "../smoke";
-import { keepPreviewOpen, openFolder } from "./browser";
+import { keepPreviewOpen, newFolder, openFolder } from "./browser";
 
 test.beforeEach(({ page }) => keepPreviewOpen(page));
 
@@ -154,4 +154,28 @@ test("a 20,000-entry folder opens on its first page", async ({
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
   await recordServerMemory("after 20k listing");
+});
+
+test("a refresh after an operation keeps the pages Load more showed", async ({
+  page,
+  connectLive,
+}) => {
+  sftp(
+    `mkdir -p ${root}/paged && cd ${root}/paged && seq -w 1 1200 | sed 's/$/.txt/' | xargs touch && chown -R 1000:1000 ${root}/paged`,
+  );
+  await openWork(page, connectLive);
+  await openFolder(page, "paged");
+  const count = main(page).getByText(/^Showing \d+ items \(\+more\)$/);
+  await expect(count).toHaveText("Showing 500 items (+more)");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(count).toHaveText("Showing 1000 items (+more)");
+
+  await newFolder(page, "aaa-new");
+
+  await expect(count).toHaveText("Showing 1000 items (+more)");
+  await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(
+    main(page).getByText("1201 items", { exact: true }),
+  ).toBeVisible();
 });

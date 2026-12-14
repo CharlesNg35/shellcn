@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Refreshing a folder after an operation reloads as many entries as Load more had shown, instead of dropping back to the first page
+time: 2026-12-14T02:15:00.000000+00:00
