@@ -309,6 +309,17 @@ const option =
 // the option label alone, which an option template showing more contradicts
 // (axe label-content-name-mismatch).
 const selectOption = { class: option, "aria-label": undefined };
+// The listbox scrolls, not its wrapper: a scrolling combobox popup is
+// reachable from the combobox, so the keyboard can scroll it, while a
+// scrolling wrapper is a region axe asks to be focusable.
+const selectListContainer = "flex max-h-60 flex-col p-1";
+const selectList = "min-h-0 overflow-auto outline-none";
+// A virtual scroller cannot hand its scrolling to the listbox, so it is the
+// region; it joins the tab order for axe, yet stays out of the overlay's own
+// focus cycle, so Tab still picks the focused option and closes the popup.
+const selectVirtualScroller = {
+  root: { tabindex: 0, "data-p-hidden-focusable": "true" },
+};
 const selectFilterHeader =
   "border-b border-surface-200 p-2 dark:border-surface-800";
 const selectFilterContainer = "relative flex w-full min-w-0 items-center";
@@ -521,7 +532,8 @@ const paginator = {
     dropdown: "shrink-0 px-2 text-muted-color",
     overlay,
     transition: overlayTransition,
-    listContainer: "max-h-60 overflow-auto p-1",
+    listContainer: selectListContainer,
+    list: selectList,
     option,
   },
 };
@@ -617,7 +629,9 @@ export const primeVuePassthrough = {
     overlay: selectOverlay,
     transition: overlayTransition,
     header: selectFilterHeader,
-    listContainer: "max-h-60 overflow-auto p-1",
+    listContainer: selectListContainer,
+    list: selectList,
+    virtualScroller: selectVirtualScroller,
     option: selectOption,
     pcFilterContainer: { root: selectFilterContainer },
     pcFilter: { root: selectFilterInput },
@@ -665,7 +679,9 @@ export const primeVuePassthrough = {
     pcFilter: { root: selectFilterInput },
     pcFilterIconContainer: { root: selectFilterIconContainer },
     filterIcon: selectFilterIcon,
-    listContainer: "max-h-60 overflow-auto p-1",
+    listContainer: selectListContainer,
+    list: selectList,
+    virtualScroller: selectVirtualScroller,
     option: {
       class:
         "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800",
@@ -728,7 +744,9 @@ export const primeVuePassthrough = {
       "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",
     overlay,
     transition: overlayTransition,
-    listContainer: "max-h-60 overflow-auto p-1",
+    listContainer: selectListContainer,
+    list: selectList,
+    virtualScroller: selectVirtualScroller,
     option: selectOption,
     optionLabel: "min-w-0 flex-1 truncate",
     emptyMessage: "px-3 py-2 text-sm text-muted-color",

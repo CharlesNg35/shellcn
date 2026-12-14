@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -62,6 +64,8 @@ type browserEnd struct {
 	conn    models.Connection
 	browser plugin.FileBrowser
 	params  map[string]string
+	// target marks the end a transfer writes to.
+	target bool
 }
 
 func (e browserEnd) pathParam() string {
@@ -253,6 +257,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	dst.target = true
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
 	if req.Conflict == conflictOverwrite {
 		run.staged = req.Mode == "move"
@@ -305,7 +310,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 			outcome = transferCancelled
 		case err != nil:
 			outcome = transferFailed
-			msg = plainMessage(err, run.knownNames())
+			msg = transferMessage(err, run.knownNames())
 		}
 		s.transfers.finish(id, outcome, msg, time.Now())
 		if final(err) {
@@ -394,6 +399,56 @@ func final(err error) bool {
 // "conflict: "-style prefix, for a status the user reads as a sentence. It
 // starts with a capital only when it starts with prose: a file, folder or
 // connection name keeps its case, since names are case-sensitive.
+// transferMessage is the failure a person reads in the tray and the toast: it
+// names the entry and the connection that failed, and says why in words, so
+// they know what to fix before retrying.
+func transferMessage(err error, names map[string]bool) string {
+	var named *entryError
+	if !errors.As(err, &named) {
+		return plainMessage(err, names)
+	}
+	return named.path + " on " + named.conn + ": " + why(named.err, names)
+}
+
+// why gives the reason a call failed in words, by the kind of failure where
+// the error carries one, then by a bare status, then the server's own text
+// continuing the sentence.
+func why(err error, names map[string]bool) string {
+	switch {
+	case errors.Is(err, plugin.ErrNotFound):
+		return "it is not there any more; it may have been moved, renamed or deleted"
+	case errors.Is(err, plugin.ErrForbidden):
+		return "permission denied"
+	case errors.Is(err, plugin.ErrUnauthorized):
+		return "the server refused the connection's login"
+	}
+	msg := plainMessage(err, names)
+	switch strings.ToLower(msg) {
+	case "not found":
+		return why(plugin.ErrNotFound, names)
+	case "forbidden":
+		return why(plugin.ErrForbidden, names)
+	case "unauthorized":
+		return why(plugin.ErrUnauthorized, names)
+	case "internal server error", "bad gateway", "gateway timeout", "service unavailable", "unavailable":
+		return "the server did not answer; check that it is reachable"
+	}
+	return continued(msg, names)
+}
+
+// continued lowers the first letter of a message that follows a colon,
+// unless its first word is a name or an acronym.
+func continued(msg string, names map[string]bool) string {
+	msg = strings.TrimSuffix(msg, ".")
+	first, _, _ := strings.Cut(msg, " ")
+	first = strings.TrimRight(first, ":;,")
+	if first == "" || names[first] || strings.IndexFunc(first[1:], func(r rune) bool { return !unicode.IsLower(r) }) >= 0 {
+		return msg
+	}
+	r, size := utf8.DecodeRuneInString(msg)
+	return string(unicode.ToLower(r)) + msg[size:]
+}
+
 func plainMessage(err error, names map[string]bool) string {
 	msg, _ := clientError(err)
 	for _, sentinel := range []error{
