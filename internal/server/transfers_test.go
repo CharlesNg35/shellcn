@@ -174,6 +174,12 @@ func (memFSPlugin) Routes() []plugin.Route {
 						return nil, fmt.Errorf("%w: %s exists", plugin.ErrConflict, f.Filename)
 					}
 					target = path.Join(dir, "copy of "+f.Filename)
+					for n := 2; ; n++ {
+						if _, taken := d.get(target); !taken {
+							break
+						}
+						target = path.Join(dir, fmt.Sprintf("copy %d of %s", n, f.Filename))
+					}
 				}
 				if d.uploadIgnores {
 					continue
@@ -704,6 +710,51 @@ func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
 			}
 			if got, _ := a.get(c.source); string(got) != "0123456789" {
 				t.Fatalf("the original: %q", got)
+			}
+		})
+	}
+}
+
+func TestMovesThatKeepBothIntoOneFolderConfirmEachCopy(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		x, y     string
+		existing string
+	}{
+		{"two items share a name", "aaaa", "0123456789", ""},
+		{"same size into a taken name", "aaaa", "bbbb", "old!"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTransferHarness(t)
+			a, b := diskFor("m-a"), diskFor("m-b")
+			a.put("/x/a.txt", []byte(c.x))
+			a.put("/y/a.txt", []byte(c.y))
+			b.put("/in", nil)
+			if c.existing != "" {
+				b.put("/in/a.txt", []byte(c.existing))
+			}
+
+			st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", "/x/a.txt", "/y/a.txt"))
+			if st.Outcome != "complete" || st.Files != 2 {
+				t.Fatalf("status %+v", st)
+			}
+			for _, p := range []string{"/x/a.txt", "/y/a.txt"} {
+				if _, ok := a.get(p); ok {
+					t.Fatalf("%s stayed", p)
+				}
+			}
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			got := map[string]bool{}
+			for p, content := range b.files {
+				if strings.HasPrefix(p, "/in/") {
+					got[string(content)] = true
+				}
+			}
+			for _, want := range []string{c.x, c.y} {
+				if !got[want] {
+					t.Fatalf("no copy holds %q: %v", want, got)
+				}
 			}
 		})
 	}

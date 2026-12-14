@@ -43,9 +43,6 @@ type transferRun struct {
 	// pending holds, per target folder, moved files waiting for the target's
 	// listing to confirm them.
 	pending map[string][]pendingMove
-	// before holds, for a move that keeps both, each target folder's names
-	// from before this transfer wrote there.
-	before map[string]map[string]bool
 	// landed caches, when resuming, the file sizes of each target folder.
 	landed map[string]map[string]int64
 	// seen holds the entry names walked, so a message naming one keeps its case.
@@ -313,9 +310,13 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	if done, err := t.alreadyThere(ctx, e, folder); err != nil || done {
 		return err
 	}
-	taken, err := t.takenBefore(ctx, e, folder)
-	if err != nil {
-		return err
+	var before map[string]*int64
+	keepingBoth := t.moving() && t.req.Conflict == conflictKeepBoth
+	if keepingBoth {
+		var err error
+		if before, err = t.filesIn(ctx, folder); err != nil {
+			return err
+		}
 	}
 	replacing := t.req.Conflict == conflictOverwrite
 	if replacing && !t.staged {
@@ -350,77 +351,82 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
-	if t.moving() {
+	switch {
+	case keepingBoth:
+		after, err := t.filesIn(ctx, folder)
+		if err != nil {
+			return err
+		}
+		if _, taken := before[e.Name]; !taken {
+			if size := after[e.Name]; size != nil && *size != last.read {
+				return fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent; the original was kept", plugin.ErrUnavailable, path.Join(folder, e.Name), t.dst.conn.Name, *size, last.read)
+			}
+		}
+		if !keptBoth(e.Name, last.read, before, after) {
+			t.kept = append(t.kept, e.Path)
+			return nil
+		}
+		return t.removeSource(ctx, e)
+	case t.moving():
 		if t.pending == nil {
 			t.pending = map[string][]pendingMove{}
 		}
-		t.pending[folder] = append(t.pending[folder], pendingMove{entry: e, read: last.read, taken: taken})
+		t.pending[folder] = append(t.pending[folder], pendingMove{entry: e, read: last.read})
 	}
 	return nil
 }
 
-// takenBefore reports, for a move that keeps both, whether e's name was in
-// use in folder before this transfer wrote there; the first call per folder
-// snapshots its names.
-func (t *transferRun) takenBefore(ctx context.Context, e listedEntry, folder string) (bool, error) {
-	if !t.moving() || t.req.Conflict != conflictKeepBoth {
-		return false, nil
-	}
-	names, ok := t.before[folder]
-	if !ok {
-		names = map[string]bool{}
-		if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
-			names[entry.Name] = true
-			return nil
-		}); err != nil {
-			return false, err
+// filesIn lists folder's files on the target with their sizes.
+func (t *transferRun) filesIn(ctx context.Context, folder string) (map[string]*int64, error) {
+	out := map[string]*int64{}
+	err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
+		if !entry.IsDir {
+			out[entry.Name] = entry.Size
 		}
-		if t.before == nil {
-			t.before = map[string]map[string]bool{}
-		}
-		t.before[folder] = names
+		return nil
+	})
+	return out, err
+}
+
+// keptBoth confirms a move that keeps both, against listings taken right
+// before and after its upload: under a free name the copy must hold the
+// bytes sent; under a taken one, exactly one name new to the folder must.
+func keptBoth(name string, read int64, before, after map[string]*int64) bool {
+	if _, taken := before[name]; !taken {
+		size := after[name]
+		return size != nil && *size == read
 	}
-	return names[e.Name], nil
+	matches := 0
+	for n, size := range after {
+		if _, old := before[n]; !old && size != nil && *size == read {
+			matches++
+		}
+	}
+	return matches == 1
 }
 
 // pendingMove is a moved file whose copy streamed whole and waits for the
-// target to confirm it before its original goes. taken records that keep both
-// found its name in use, so the target chose another.
+// target to confirm it before its original goes.
 type pendingMove struct {
 	entry listedEntry
 	read  int64
-	taken bool
 }
 
 // settle removes the originals of the files moved into folder once the
 // target lists each copy at the size that was sent. One listing confirms the
 // whole folder, so an upload that read everything but stored less never
-// costs the original. A copy kept under a new name (keep both, name taken)
-// counts only when exactly one name new to the folder holds its size;
-// otherwise its original stays.
+// costs the original. (A move that keeps both is confirmed per file instead.)
 func (t *transferRun) settle(ctx context.Context, folder string) error {
 	moves := t.pending[folder]
 	delete(t.pending, folder)
 	if len(moves) == 0 {
 		return nil
 	}
-	sizes := map[string]*int64{}
-	if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
-		if !entry.IsDir {
-			sizes[entry.Name] = entry.Size
-		}
-		return nil
-	}); err != nil {
+	sizes, err := t.filesIn(ctx, folder)
+	if err != nil {
 		return err
 	}
-	claimed := map[string]bool{}
-	var renamed []pendingMove
 	for _, m := range moves {
-		if m.taken {
-			renamed = append(renamed, m)
-			continue
-		}
-		claimed[m.entry.Name] = true
 		size := sizes[m.entry.Name]
 		switch {
 		case size != nil && *size == m.read:
@@ -431,23 +437,6 @@ func (t *transferRun) settle(ctx context.Context, folder string) error {
 			return fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent; the original was kept", plugin.ErrUnavailable, path.Join(folder, m.entry.Name), t.dst.conn.Name, *size, m.read)
 		default:
 			t.kept = append(t.kept, m.entry.Path)
-		}
-	}
-	before := t.before[folder]
-	for _, m := range renamed {
-		var match []string
-		for name, size := range sizes {
-			if !before[name] && !claimed[name] && size != nil && *size == m.read {
-				match = append(match, name)
-			}
-		}
-		if len(match) != 1 {
-			t.kept = append(t.kept, m.entry.Path)
-			continue
-		}
-		claimed[match[0]] = true
-		if err := t.removeSource(ctx, m.entry); err != nil {
-			return err
 		}
 	}
 	return nil
