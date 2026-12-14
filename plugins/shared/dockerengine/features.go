@@ -482,7 +482,8 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 		return nil, DockerErr(err)
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("docker volume backup", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
 		_, copyErr := stdcopy.StdCopy(pw, io.Discard, resp.Reader)
 		resp.Close()
 		var waitErr error
@@ -507,7 +508,7 @@ func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io
 			return
 		}
 		_ = pw.Close()
-	}()
+	})
 	return pr, nil
 }
 

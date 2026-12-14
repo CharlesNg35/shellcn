@@ -273,15 +273,11 @@ func generateTitle(ctx context.Context, provider engine.Provider, model, convers
 	defer cancel()
 
 	done := make(chan string, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				engine.LogPanic(nil, "ai title", r)
-				done <- ""
-			}
-		}()
-		done <- agent.GenerateTitle(titleCtx, provider, model, conversation)
-	}()
+	plugin.Go("ai title", func() {
+		title := ""
+		defer func() { done <- title }()
+		title = agent.GenerateTitle(titleCtx, provider, model, conversation)
+	})
 
 	select {
 	case title := <-done:

@@ -150,13 +150,13 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	sessionDone := q.Requests.done()
 	// Closing the client unblocks a write to a peer that stopped reading, so
 	// the connection and its transaction locks are released promptly.
-	go func() {
+	plugin.Go("sql stream close", func() {
 		select {
 		case <-sessionDone:
 			_ = client.Close()
 		case <-client.Context().Done():
 		}
-	}()
+	})
 	enc := json.NewEncoder(client)
 	info := StreamInfo{ReadOnly: q.ReadOnly, Transactions: q.Transactions && !q.ReadOnly, RowLimit: q.RowLimit}
 	if err := enc.Encode(QueryStreamInfo{Info: info}); err != nil {
@@ -286,7 +286,7 @@ type decodedRequest struct {
 // waiting for the next frame when the session closes.
 func readRequests(client plugin.ClientStream) <-chan decodedRequest {
 	out := make(chan decodedRequest)
-	go func() {
+	plugin.Go("sql stream requests", func() {
 		defer close(out)
 		dec := json.NewDecoder(client)
 		for {
@@ -308,7 +308,7 @@ func readRequests(client plugin.ClientStream) <-chan decodedRequest {
 				return
 			}
 		}
-	}()
+	})
 	return out
 }
 

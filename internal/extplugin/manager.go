@@ -180,7 +180,7 @@ func (m *Manager) load(ctx context.Context, reg *pluginregistry.Registry, path s
 	m.mu.Lock()
 	m.managed = append(m.managed, mp)
 	m.mu.Unlock()
-	go m.supervise(mp)
+	plugin.Go("plugin supervisor", func() { m.supervise(mp) })
 	return nil
 }
 

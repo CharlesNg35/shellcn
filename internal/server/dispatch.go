@@ -868,14 +868,14 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
 		if keepAlive.controlReader {
-			go discardWebSocketReads(streamCtx, c, cancel)
+			plugin.Go("stream control reader", func() { discardWebSocketReads(streamCtx, c, cancel) })
 		}
-		go func() {
+		plugin.Go("stream keepalive", func() {
 			if err := transport.KeepAliveWebSocketWhenIdle(streamCtx, c, conn.LastActive); err != nil {
 				cancel()
 				_ = c.CloseNow()
 			}
-		}()
+		})
 	}
 	out, flushOut := s.streamOutput(res, conn)
 	out = s.withMetricsHistory(res, handle, out)
@@ -890,7 +890,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	err = res.route.Stream(rc, client)
+	err = plugin.Safely("stream "+res.route.ID, func() error { return res.route.Stream(rc, client) })
 	// The line framer's partial line goes out through the UTF-8 wire before
 	// the wire itself is flushed and the stream is closed.
 	flushOut()

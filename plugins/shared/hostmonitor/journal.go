@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 func (l *Local) ServiceJournal(ctx context.Context, q JournalQuery) (io.ReadCloser, error) {
@@ -46,12 +48,13 @@ func (l *Local) ServiceJournal(ctx context.Context, q JournalQuery) (io.ReadClos
 		return nil, failure(ErrFailed, "journalctl: %v", err)
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("host journal", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
 		err := copyJournal(pw, stdout)
 		cancel()
 		_ = cmd.Wait()
 		_ = pw.CloseWithError(err)
-	}()
+	})
 	return &journalReader{PipeReader: pr, cancel: cancel}, nil
 }
 

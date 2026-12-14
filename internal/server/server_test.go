@@ -316,6 +316,13 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.panic", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.panic",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error {
+				var conns map[string]net.Conn
+				return conns["gone"].Close()
+			},
+		},
+		{
 			ID: "tester.desk", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskPrivileged, AuditEvent: "tester.desk",
 			Stream: func(_ *plugin.RequestContext, _ plugin.ClientStream) error { return nil },
 		},
