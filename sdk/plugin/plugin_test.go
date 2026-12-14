@@ -300,6 +300,33 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"file browser config references unknown route", "upload.routeId references unknown route", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Upload: plugin.FileUploadConfig{RouteID: "ghost"}}}}
 		}},
+		{"table reveal needs a RevealsSecret route", "reveal must reference a route marked RevealsSecret", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{
+				Columns: []plugin.Column{{Key: "token", Label: "Token", Redacted: true, Reveal: "x.list"}},
+			}}}
+		}},
+		{"table reveal needs a redacted column", "has a reveal route but is not redacted", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.token", Method: plugin.MethodGet, Permission: "x.admin", Risk: plugin.RiskPrivileged, RevealsSecret: true, Handle: noop})
+			m.Resources = []plugin.ResourceType{{Kind: "key", Title: "Keys", List: plugin.DataSource{RouteID: "x.list"}, Columns: []plugin.Column{{Key: "token", Label: "Token", Reveal: "x.token"}}}}
+		}},
+		{"redact credentials path", "redactCredentials path", func(_ *plugin.Manifest, r *[]plugin.Route) {
+			(*r)[0].RedactCredentials = []string{"env[0].value"}
+		}},
+		{"show-once route read by GET", "must be the write that creates it", func(_ *plugin.Manifest, r *[]plugin.Route) {
+			(*r)[0].ShowOnce = []string{"secret"}
+		}},
+		{"bulk action on a show-once route", "a bulk run cannot show each one", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
+			m.Actions = []plugin.Action{{ID: "rotate", Label: "Rotate", RouteID: "x.key.create", Bulk: true}}
+		}},
+		{"form submits to a show-once route", "which shows a secret once; only an action may run it", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "form", Label: "Form", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FormPanelConfig{SubmitRouteID: "x.key.create"}}}
+		}},
+		{"panel reads a show-once route", "which shows a secret once; only an action may run it", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.key.create", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, ShowOnce: []string{"secret"}, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "detail", Label: "Detail", Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "x.key.create"}}}
+		}},
 		{"file browser upload route requires file input", "without a file input schema", func(m *plugin.Manifest, r *[]plugin.Route) {
 			*r = append(*r, plugin.Route{ID: "x.upload", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, Handle: noop})
 			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Upload: plugin.FileUploadConfig{RouteID: "x.upload"}}}}

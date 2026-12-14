@@ -70,7 +70,7 @@ type QueryStream struct {
 	ConfirmMessage string
 	Timeout        time.Duration
 	RowLimit       int
-	RedactPatterns []string
+	MaskedColumns  plugin.ColumnMask
 	Requests       *RequestRegistry
 	Open           func(ctx context.Context) (QueryConn, error)
 	// Locate finds where a driver error points inside the failed statement.
@@ -423,7 +423,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	results := make([]StatementResult, 0, len(statements))
 	if progress != nil {
 		ctx = WithDrainReporter(ctx, func(kept StatementResult, rowsRead int64) {
-			kept.Rows = RedactRows(kept.Columns, kept.Rows, q.RedactPatterns)
+			kept.Rows = q.MaskedColumns.MaskSourcedRows(kept.Columns, kept.SourceColumns, kept.Rows)
 			progress(QueryProgressFrame{
 				RequestID:  req.RequestID,
 				Progress:   true,
@@ -443,7 +443,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			partial := res.Truncated && len(res.Rows) > 0
 			tail := ""
 			if partial {
-				res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+				res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
 				results = append(results, res)
 				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
 			}
@@ -455,7 +455,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 			}
 			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
 		}
-		res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+		res.Rows = q.MaskedColumns.MaskSourcedRows(res.Columns, res.SourceColumns, res.Rows)
 		results = append(results, res)
 	}
 	out := QueryResult{RequestID: req.RequestID, Statements: results}

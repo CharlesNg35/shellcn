@@ -44,6 +44,11 @@ function dynamicColumn(row: Row, hidden: Set<string>): ColumnSpec | null {
     sortable: r.sortable === true,
     filterable: r.filterable === true,
     redacted: r.redacted === true || undefined,
+    reveal: typeof r.reveal === "string" && r.reveal ? r.reveal : undefined,
+    revealParams:
+      r.revealParams && typeof r.revealParams === "object"
+        ? (r.revealParams as Record<string, string>)
+        : undefined,
     dataType:
       typeof r.dataType === "string" && r.dataType ? r.dataType : undefined,
   };

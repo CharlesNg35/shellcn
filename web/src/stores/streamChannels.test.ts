@@ -65,6 +65,37 @@ describe("stream channels store", () => {
     expect(store.buffer("k")).toContain("line-3"); // channel still alive
   });
 
+  it("stamps running offsets only on a measured channel, past replay eviction", () => {
+    const store = useStreamChannelsStore();
+    const first = new FakeSocket();
+    store.ensure("m", () => first, {
+      bufferLimit: 1,
+      measure: (d) => d.length * 10,
+    });
+    const plainSocket = new FakeSocket();
+    store.ensure("plain", () => plainSocket);
+    const seen: Array<[number | undefined, number | undefined]> = [];
+    store.subscribe("m", (_d, f) => seen.push([f.socket, f.end]));
+
+    first.emit("message", { data: "ab" });
+    first.emit("message", { data: "c" });
+    expect(seen.map(([, end]) => end)).toEqual([20, 30]);
+    expect(store.frames("m").map((f) => f.end)).toEqual([30]);
+
+    const fresh = new FakeSocket();
+    store.reopen("m", () => fresh);
+    fresh.emit("message", { data: "d" });
+    const [socketA] = seen[0];
+    const [socketB, end] = seen[2];
+    expect(socketB).not.toBe(socketA);
+    expect(end).toBe(10);
+
+    const plain: Array<[number | undefined, number | undefined]> = [];
+    store.subscribe("plain", (_d, f) => plain.push([f.socket, f.end]));
+    plainSocket.emit("message", { data: "x" });
+    expect(plain).toEqual([[undefined, undefined]]);
+  });
+
   it("reflects error/close status and closes cleanly", () => {
     const store = useStreamChannelsStore();
     const live = useConnectionStatusStore();

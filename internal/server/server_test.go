@@ -139,6 +139,20 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.key.create", Method: plugin.MethodPost, Path: "/keys", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.key.create",
+			ShowOnce: []string{"secret"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"id": "k1", "secret": "tok_live_1"}, nil
+			},
+		},
+		{
+			ID: "tester.dsn", Method: plugin.MethodGet, Path: "/dsn", Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.dsn",
+			RedactCredentials: []string{"dsn"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"dsn": "postgres://app:s3cr3t@db/prod"}, nil
+			},
+		},
+		{
 			ID: "tester.unauth", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.unauth",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, plugin.ErrUnauthorized },
 		},
