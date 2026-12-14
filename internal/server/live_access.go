@@ -271,6 +271,7 @@ type accessLookup struct {
 	conns       map[string]lookupResult[models.Connection]
 	grants      map[[2]string]lookupResult[*models.Grant]
 	credentials map[[2]string]lookupResult[bool]
+	signOuts    map[string]lookupResult[bool]
 }
 
 type lookupResult[T any] struct {
@@ -287,6 +288,7 @@ func newAccessLookup(s *Server) *accessLookup {
 		grants: map[[2]string]lookupResult[*models.Grant]{},
 
 		credentials: map[[2]string]lookupResult[bool]{},
+		signOuts:    map[string]lookupResult[bool]{},
 	}
 }
 
@@ -367,6 +369,13 @@ func bounded[T any](ctx context.Context, d time.Duration, load func(context.Cont
 	}
 }
 
+func (a *accessLookup) signedOut(ctx context.Context, authSession string) (bool, error) {
+	digest := auth.SessionDigest(authSession)
+	return cached(ctx, a.read, a.signOuts, digest, func(ctx context.Context) (bool, error) {
+		return a.s.deps.SessionMgr.RevokedDigest(ctx, digest)
+	})
+}
+
 func (a *accessLookup) user(ctx context.Context, id string) (models.User, error) {
 	return cached(ctx, a.read, a.users, id, func(ctx context.Context) (models.User, error) {
 		return a.s.deps.Store.Users.GetByID(ctx, id)
@@ -405,8 +414,16 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 	}
 	// A stream can register just after its browser session signed out, too late
 	// for the sign-out to find it, so the check itself looks at the session.
-	if ls.authSession != "" && a.s.deps.SessionMgr != nil && a.s.deps.SessionMgr.RevokedDigest(auth.SessionDigest(ls.authSession)) {
-		return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
+	if ls.authSession != "" && a.s.deps.SessionMgr != nil {
+		// A store that cannot answer is a failed lookup, which a periodic
+		// check tolerates a few times, not a sign-out.
+		revoked, err := a.signedOut(ctx, ls.authSession)
+		if err != nil {
+			return nil, err
+		}
+		if revoked {
+			return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
+		}
 	}
 	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
 		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil
