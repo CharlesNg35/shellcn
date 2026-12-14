@@ -991,9 +991,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   - Every file is checked as it streams: past the upload limit, or ending at
     another size than its listing or download gave, it fails. A file counts as
     copied only when the target's upload read it to its end; an upload that
-    answers ok without reading it all has not made a copy. When no size is
-    known anywhere, a move deletes the original only once the target lists the
-    copy at the size that was sent. Entry names with `/`, `\`, NUL, `.` or
+    answers ok without reading it all has not made a copy. A move deletes
+    originals only once the target lists each copy at the size that was sent
+    (one listing per folder); a copy the target lists at another size fails,
+    and one it lists without a size keeps its original. Entry names with `/`, `\`, NUL, `.` or
     `..` are refused.
   - A move deletes each file right after its copy is confirmed, then each
     folder once empty, never recursively: whatever the move did not take (a
@@ -1005,8 +1006,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     copy when the target can rename and delete). Before that, the source
     folder is listed: if the temporary copy shows up there, the target is the
     source's own storage seen through another connection, so the copy is
-    removed and the transfer fails without touching the original. On the same
-    connection, a target that is the source's folder or below an item is
+    removed and the transfer fails without touching the original. A copy
+    whose target cannot rename overwrites in place, after the same check with
+    an empty probe file; without delete on the target it cannot replace. On
+    the same connection, a target that is the source's folder or below an item is
     refused up front.
   - A name clash answers 409 with the clashing names before anything is
     written. Folders are walked to 64 levels and 100 000 entries.
@@ -1017,8 +1020,8 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   - With several gateway instances the job runs on the instance holding the
     two sessions (the start is forwarded there; two ends held by different
     instances answer 503). A `transfer:<id>` lease lets status and cancel
-    reach it from any instance (a job whose instance is gone reads as failed
-    at once), and the limit of two per user is a pair of lease slots shared
+    reach it from any instance (while its instance is unreachable status
+    answers 503; once the lease lapses the job is unknown), and the limit of two per user is a pair of lease slots shared
     by all instances.
 
 ---

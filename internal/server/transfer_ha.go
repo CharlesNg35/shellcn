@@ -82,20 +82,14 @@ func (s *Server) proxyTransferToJob(w http.ResponseWriter, r *http.Request, id s
 	}
 	target, err := s.resolveLeaseProxyTarget(r.Context(), ref)
 	if err != nil {
-		// The instance running the job is gone, and the job with it: say so
-		// at once rather than until its lease runs out.
-		if r.Method != http.MethodGet {
-			writeError(w, s.deps.Logger, plugin.ErrNotFound)
-			return true
-		}
-		writeJSON(w, http.StatusOK, transferStatus{ID: id, Done: true, Outcome: transferFailed, Error: transferLostMessage})
+		// Unreachable is not gone: the job lease, renewed while the job runs,
+		// says when it has ended. Until it lapses, report the outage.
+		writeError(w, s.deps.Logger, err)
 		return true
 	}
 	s.proxyToLeaseHolder(w, r, target)
 	return true
 }
-
-const transferLostMessage = "The gateway instance running this transfer stopped. Files it finished are in place; the file it was copying was not moved. Start the transfer again to finish it."
 
 // transferSlot is one of a user's transfer slots, claimed for one job.
 type transferSlot struct {
