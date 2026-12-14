@@ -24,6 +24,8 @@ const props = defineProps<{
   actions: Action[];
   resource: ResourceIdentity | null;
   record: Row | null;
+  // A fixed height in rem chosen by the user; the body scrolls inside it.
+  heightRem?: number;
 }>();
 const emit = defineEmits<PanelEmits>();
 
@@ -60,6 +62,9 @@ const CONTENT_SIZED = new Set<PanelType>(["metrics", "object_detail"]);
 const contentSized = computed(
   () => mounted.value && CONTENT_SIZED.has(props.panel),
 );
+const fixedHeight = computed(() =>
+  props.heightRem ? { height: `${props.heightRem}rem` } : undefined,
+);
 
 const generation = ref(0);
 provide(STREAM_RELOAD, generation);
@@ -72,10 +77,12 @@ function reload(): void {
 <template>
   <section
     ref="root"
-    class="flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+    class="relative flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
     :aria-label="cell.label ?? cell.key"
     data-test="dashboard-cell"
     :data-mounted="mounted || undefined"
+    :data-cell-key="cell.key"
+    :style="fixedHeight"
   >
     <header
       class="flex items-center gap-2 border-b border-surface-200 py-1 pr-1 pl-3 text-sm font-medium text-surface-700 dark:border-surface-800 dark:text-surface-200"
@@ -84,6 +91,7 @@ function reload(): void {
       <h2 class="min-w-0 flex-1 truncate text-sm font-medium">
         {{ cell.label }}
       </h2>
+      <slot name="controls" />
       <Button
         v-if="mounted && reloadable"
         type="button"
@@ -102,7 +110,13 @@ function reload(): void {
     </header>
     <div
       class="min-w-0 flex-1"
-      :class="contentSized ? 'min-h-0' : 'min-h-80'"
+      :class="
+        fixedHeight
+          ? 'min-h-0 overflow-auto'
+          : contentSized
+            ? 'min-h-0'
+            : 'min-h-80'
+      "
       data-test="dashboard-cell-body"
     >
       <PanelHost
@@ -124,5 +138,6 @@ function reload(): void {
         <Skeleton height="1.25rem" width="70%" />
       </div>
     </div>
+    <slot name="overlay" />
   </section>
 </template>
