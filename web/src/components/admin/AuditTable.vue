@@ -2,6 +2,7 @@
 import Column from "primevue/column";
 import DataTable from "primevue/datatable";
 import AuditFilterBar from "./AuditFilterBar.vue";
+import AuditExportMenu from "./AuditExportMenu.vue";
 import type { AuditEntry, AuditFilters } from "@/types/projection";
 
 withDefaults(
@@ -12,12 +13,15 @@ withDefaults(
     first: number;
     filters?: AuditFilters;
     loading?: boolean;
+    // Where every row matching the filters can be exported from.
+    exportPath?: string;
   }>(),
-  { filters: () => ({}), loading: false },
+  { filters: () => ({}), loading: false, exportPath: undefined },
 );
 const emit = defineEmits<{
   page: [event: { first: number; rows: number }];
   filter: [filters: AuditFilters];
+  exported: [];
 }>();
 
 const resultClass: Record<string, string> = {
@@ -41,7 +45,15 @@ function formatTime(iso: string): string {
 
 <template>
   <div class="@container flex min-h-0 flex-1 flex-col gap-3">
-    <AuditFilterBar :filters="filters" @apply="onFilter" />
+    <AuditFilterBar :filters="filters" @apply="onFilter">
+      <template v-if="exportPath" #actions>
+        <AuditExportMenu
+          :path="exportPath"
+          :filters="filters"
+          @exported="emit('exported')"
+        />
+      </template>
+    </AuditFilterBar>
 
     <DataTable
       :value="items"

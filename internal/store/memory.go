@@ -953,27 +953,36 @@ func (s *memAuditStore) matches(e models.AuditEntry, f AuditFilter) bool {
 	if !f.Until.IsZero() && !e.Time.Before(f.Until) {
 		return false
 	}
+	if f.After != nil && !auditNewerFirst(f.After.Time, f.After.ID, e.Time, e.ID) {
+		return false
+	}
 	return true
+}
+
+// auditNewerFirst reports whether row a comes before row b in the
+// time DESC, id DESC order the SQL stores list in.
+func auditNewerFirst(aTime time.Time, aID string, bTime time.Time, bID string) bool {
+	if !aTime.Equal(bTime) {
+		return aTime.After(bTime)
+	}
+	return aID > bID
 }
 
 func (s *memAuditStore) List(_ context.Context, f AuditFilter) ([]models.AuditEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []models.AuditEntry
-	skipped := 0
-	for i := len(s.entries) - 1; i >= 0; i-- {
-		e := s.entries[i]
-		if !s.matches(e, f) {
-			continue
+	for _, e := range s.entries {
+		if s.matches(e, f) {
+			out = append(out, e)
 		}
-		if f.Offset > 0 && skipped < f.Offset {
-			skipped++
-			continue
-		}
-		out = append(out, e)
-		if f.Limit > 0 && len(out) >= f.Limit {
-			break
-		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return auditNewerFirst(out[i].Time, out[i].ID, out[j].Time, out[j].ID)
+	})
+	out = out[min(max(f.Offset, 0), len(out)):]
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
 	}
 	return out, nil
 }

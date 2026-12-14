@@ -297,6 +297,7 @@ function formatDate(iso: string): string {
 
         <TabPanel value="audit" class="pt-2">
           <AuditTable
+            :export-path="`/admin/users/${props.id}/audit/export`"
             :items="audit"
             :total="auditTotal"
             :rows="auditRows"
@@ -305,6 +306,7 @@ function formatDate(iso: string): string {
             :loading="auditLoading"
             @page="onAuditPage"
             @filter="onAuditFilter"
+            @exported="loadAudit"
           />
         </TabPanel>
       </TabPanels>

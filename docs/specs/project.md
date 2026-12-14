@@ -565,6 +565,15 @@ hardcode strings):
 - Admin surfaces live under **Settings** (users list, per-user Overview/Connections
   metadata/Audit); every user has **My activity** (`GET /audit/me`). Client gates
   (`RoleGate`) are cosmetic; the admin APIs enforce server-side.
+- **Audit export:** both audit views export every row matching their filters as
+  CSV, JSON or NDJSON (`GET /audit/me/export`, `GET /admin/users/{id}/audit/export`,
+  `format` plus the list's filters) through the one streamed exporter
+  (`internal/export`). The window ends when the export starts, so rows written
+  meanwhile cannot shift its pages; pages are ordered by time, then id. Columns
+  are fixed; only the admin export carries the internal error text. An export
+  takes one of the user's export slots (shared with connection exports) and is
+  audited as `audit.export` (subject, format, rows, outcome; risk `privileged`
+  when an admin exports another user).
 
 Credential-kind metadata comes from the core `GET /api/credential-kinds` catalog;
 core owns broad shapes, plugins declare protocol-specific kinds via
