@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/charlesng35/shellcn/plugins/shared/rfb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // The fake VM console: vncproxy hands out a one-shot ticket, and the
@@ -121,7 +122,7 @@ func serveConsole(ctx context.Context, client net.Conn, password string) error {
 	defer func() { _ = inner.Close(); _ = outer.Close() }()
 	fb := rfb.NewFramebufferServer(inner, consoleWidth, consoleHeight)
 	fb.PushPixels(0, 0, consoleWidth, consoleHeight, consoleWidth, 4, testPattern())
-	go func() { _ = fb.Serve(noInput{}) }()
+	plugin.Go("pvefake console framebuffer", func() { _ = fb.Serve(noInput{}) })
 	serverInit, err := rfb.DialVNC(ctx, outer, "")
 	if err != nil {
 		return err
@@ -130,8 +131,14 @@ func serveConsole(ctx context.Context, client net.Conn, password string) error {
 		return err
 	}
 	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(outer, client); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(client, outer); done <- struct{}{} }()
+	plugin.Go("pvefake console client to framebuffer", func() {
+		defer func() { done <- struct{}{} }()
+		_, _ = io.Copy(outer, client)
+	})
+	plugin.Go("pvefake console framebuffer to client", func() {
+		defer func() { done <- struct{}{} }()
+		_, _ = io.Copy(client, outer)
+	})
 	<-done
 	return nil
 }
