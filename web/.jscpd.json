@@ -11,5 +11,5 @@
     "**/dist/**"
   ],
   "reporters": ["threshold"],
-  "threshold": 0.8
+  "threshold": 0.85
 }
