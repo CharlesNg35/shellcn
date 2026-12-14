@@ -1157,12 +1157,23 @@ type ActionEffectType string
 const (
 	ActionEffectTerminalInput ActionEffectType = "terminal_input"
 	ActionEffectOpenPanel     ActionEffectType = "open_panel"
+	// ActionEffectDismissFailedTasks closes the task panels another action
+	// opened that ended in failure, once this action has fixed their cause.
+	ActionEffectDismissFailedTasks ActionEffectType = "dismiss_failed_tasks"
 )
 
 type ActionEffect struct {
-	Type          ActionEffectType     `json:"type"`
-	TerminalInput *TerminalInputEffect `json:"terminalInput,omitempty"`
-	OpenPanel     *OpenPanelEffect     `json:"openPanel,omitempty"`
+	Type               ActionEffectType          `json:"type"`
+	TerminalInput      *TerminalInputEffect      `json:"terminalInput,omitempty"`
+	OpenPanel          *OpenPanelEffect          `json:"openPanel,omitempty"`
+	DismissFailedTasks *DismissFailedTasksEffect `json:"dismissFailedTasks,omitempty"`
+}
+
+// DismissFailedTasksEffect names the action whose failed task panels close,
+// e.g. pulls refused for lack of a login once a login is checked. Running and
+// finished tasks stay.
+type DismissFailedTasksEffect struct {
+	Action string `json:"action"`
 }
 
 // OpenPanelEffect opens a panel after an action succeeds; source params may

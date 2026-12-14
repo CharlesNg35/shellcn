@@ -2,7 +2,9 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/internal/models"
@@ -168,5 +170,44 @@ func TestACopyKeepsOnlyTheRegistryLoginsItsOwnerMayUse(t *testing.T) {
 	}
 	if ids, _ := plugin.CredentialIDs(dup.Config["registry_logins"]); !slices.Equal(ids, []string{shared}) {
 		t.Fatalf("copied logins = %v, want only the one shared with the new owner", ids)
+	}
+}
+
+func TestAMalformedLoginListIsRefusedEvenWithHiddenLogins(t *testing.T) {
+	ctx := context.Background()
+	f := newMultiCredFixture(t)
+	shared, private := f.login(t, "u1", "docker.io"), f.login(t, "u1", "ghcr.io")
+	_ = f.st.CredentialGrants.Create(ctx, &models.CredentialGrant{ID: "g1", CredentialID: shared, SubjectID: "u2", Access: models.AccessView})
+	conn, err := f.conns.Create(ctx, "u1", service.ConnectionInput{
+		Name: "engine", Protocol: "engine", Transport: string(plugin.TransportDirect),
+		Config: map[string]any{"registry_logins": []any{shared, private}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	for _, bad := range []any{42, []any{shared, 7}, map[string]any{"id": shared}} {
+		_, err := f.conns.Update(ctx, conn, service.ConnectionInput{
+			Name: "engine", Transport: string(plugin.TransportDirect), ActorID: "u2",
+			Config:              map[string]any{"registry_logins": bad},
+			PreserveCredentials: []string{"registry_logins"},
+		})
+		if !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("update with %v = %v, want it refused", bad, err)
+		}
+	}
+	stored, _ := f.st.Connections.Get(ctx, conn.ID)
+	if ids, _ := plugin.CredentialIDs(stored.Config["registry_logins"]); !slices.Equal(ids, []string{shared, private}) {
+		t.Fatalf("stored logins = %v, want them untouched", ids)
+	}
+}
+
+func TestARegistryLoginRefusesAUserNameInTheHost(t *testing.T) {
+	f := newMultiCredFixture(t)
+	_, err := f.creds.Create(context.Background(), service.NewCredentialInput{
+		OwnerID: "u1", Name: "leaky", Kind: string(plugin.CredentialKindContainerRegistry),
+		Values: map[string]string{"registry": "bob:hunter2@ghcr.io", "username": "bob", "password": "hunter2"},
+	})
+	if !errors.Is(err, plugin.ErrInvalidInput) || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("create = %v, want a refusal that does not echo the password", err)
 	}
 }

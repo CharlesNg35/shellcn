@@ -50,7 +50,7 @@ func (e Engine) Actions() []plugin.Action {
 		{ID: e.id("image.build"), Label: "Build image", Icon: plugin.Lucide("hammer"), RouteID: e.id("image.build")},
 		{ID: e.id("image.tag"), Label: "Tag", Icon: plugin.Lucide("tag"), RouteID: e.id("image.tag"), Params: p()},
 		{ID: e.id("image.push"), Label: "Push", Icon: plugin.Lucide("upload"), RouteID: e.id("image.push"), Params: p()},
-		{ID: e.id("registry.check"), Label: "Check login", Icon: plugin.Lucide("key-round"), RouteID: e.id("registry.check"), Params: map[string]string{"id": "${record.registry}"}, Target: "${record.registry}", SuccessText: "Login for ${record.registry} works"},
+		{ID: e.id("registry.check"), Label: "Check login", Icon: plugin.Lucide("key-round"), RouteID: e.id("registry.check"), Params: map[string]string{"id": "${record.registry}"}, Target: "${record.registry}", SuccessText: "Login for ${record.registry} works", OnSuccess: &plugin.ActionSuccess{Effects: []plugin.ActionEffect{{Type: plugin.ActionEffectDismissFailedTasks, DismissFailedTasks: &plugin.DismissFailedTasksEffect{Action: e.id("image.pull")}}}}},
 		{ID: e.id("image.remove"), Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: e.id("image.remove"), Params: p(), Confirm: true, ConfirmText: "Untagged child layers are pruned.", Target: "${resource.name}", OnSuccess: removed(), Bulk: true, Noun: noun("image", "images"), Verb: "Force remove"},
 		{ID: e.id("volume.create"), Label: "Create volume", Icon: plugin.Lucide("plus"), RouteID: e.id("volume.create")},
 		{ID: e.id("volume.backup"), Label: "Backup", Icon: plugin.Lucide("archive"), RouteID: e.id("volume.backup.url"), Open: plugin.OpenURL, Params: p(), Confirm: true, ConfirmText: "Download this volume as a tar archive through a temporary helper container?"},

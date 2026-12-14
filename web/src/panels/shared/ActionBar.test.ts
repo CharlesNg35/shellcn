@@ -207,6 +207,46 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("dismisses the failed tasks another action opened once it succeeds", async () => {
+    const dock = useDockStore();
+    const pull = (id: string) => ({
+      id,
+      title: "Pull",
+      panel: "task_progress" as const,
+      source: { routeId: "d.image.pull", method: "WS" as const },
+    });
+    dock.open("c1", pull("d.image.pull:refused"));
+    dock.open("c1", pull("d.image.pull:running"));
+    dock.markFailed("c1", "d.image.pull:refused", true);
+    const check: Action = {
+      id: "d.registry.check",
+      label: "Check login",
+      routeId: "d.registry.check",
+      method: "POST",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      onSuccess: {
+        effects: [
+          {
+            type: "dismiss_failed_tasks",
+            dismissFailedTasks: { action: "d.image.pull" },
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [check] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(dock.state("c1").items.map((i) => i.id)).toEqual([
+      "d.image.pull:running",
+    ]);
+    w.unmount();
+  });
+
   it("asks for a prompt-input panel's form and passes it as source params", async () => {
     const pull: Action = {
       id: "image.pull",

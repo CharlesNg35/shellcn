@@ -43,6 +43,29 @@ describe("dock store", () => {
     expect(mountKey(dock.state("c1").items[0])).toBe("pull#2");
   });
 
+  it("dismisses only the failed task panels of the named action", () => {
+    const dock = useDockStore();
+    const task = (id: string): DockItem => ({
+      ...item(id),
+      panel: "task_progress",
+    });
+    for (const id of ["d.pull:a", "d.pull:b", "d.pull:c", "d.build:a"])
+      dock.open("c1", task(id));
+    dock.markFailed("c1", "d.pull:a", true);
+    dock.markFailed("c1", "d.pull:b", true);
+    dock.markFailed("c1", "d.pull:b", false);
+    dock.markFailed("c1", "d.build:a", true);
+    dock.dismissFailed("c1", "d.pull");
+    expect(dock.state("c1").items.map((i) => i.id)).toEqual([
+      "d.pull:b",
+      "d.pull:c",
+      "d.build:a",
+    ]);
+    dock.open("c1", task("d.build:a"));
+    dock.dismissFailed("c1", "d.build");
+    expect(dock.state("c1").items).toHaveLength(3);
+  });
+
   it("closing the active item falls back to a neighbor", () => {
     const dock = useDockStore();
     dock.open("c1", item("a"));

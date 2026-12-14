@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -283,6 +284,12 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 	return ids
 }
 
+func opensTaskPanel(actions []Action, id string) bool {
+	return slices.ContainsFunc(actions, func(a Action) bool {
+		return a.ID == id && a.Open == OpenDock && a.Panel == PanelTaskProgress
+	})
+}
+
 // validateActions checks action ids are unique and reference existing routes.
 func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, add func(string, ...any)) map[string]bool {
 	ids := make(map[string]bool, len(m.Actions))
@@ -349,6 +356,10 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 					}
 					if op.Panel == "" {
 						add("action %q onSuccess.effects[%d].openPanel declares no panel type", a.ID, i)
+					}
+				case ActionEffectDismissFailedTasks:
+					if d := effect.DismissFailedTasks; d == nil || !opensTaskPanel(m.Actions, d.Action) {
+						add("action %q onSuccess.effects[%d].dismissFailedTasks must name an action that opens a task_progress dock panel", a.ID, i)
 					}
 				default:
 					add("action %q onSuccess.effects[%d].type %q is not known", a.ID, i, effect.Type)

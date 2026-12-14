@@ -26,13 +26,14 @@ func TestRegistryLoginsAreKeyedByTheHostImagesName(t *testing.T) {
 		loginBinding("registry.local:5000/team", "ci", "p3"),
 		loginBinding("ghcr.io", "second", "ignored"),
 		loginBinding(" ", "nobody", "x"),
+		loginBinding("https://bob:p/ss@w0rd@Harbor.corp/v2", "bob", "p4"),
 	)}
 	s := &Session{logins: registryLogins(cfg)}
 	var got []string
 	for _, l := range s.logins {
 		got = append(got, l.registry+"="+l.username)
 	}
-	if strings.Join(got, ",") != "ghcr.io=octo,docker.io=hubber,registry.local:5000=ci" {
+	if strings.Join(got, ",") != "ghcr.io=octo,docker.io=hubber,registry.local:5000=ci,harbor.corp=bob" {
 		t.Fatalf("logins = %v", got)
 	}
 	for ref, want := range map[string]string{
@@ -156,5 +157,43 @@ func TestCheckingARegistryLoginSignsTheDaemonIn(t *testing.T) {
 	body, _ := json.Marshal(page)
 	if strings.Contains(string(body), "secret") || strings.Contains(string(body), "wrong") || !strings.Contains(string(body), `"username":"octo"`) {
 		t.Fatalf("registry list = %s", body)
+	}
+}
+
+func TestPushesUseAStoredLoginOnlyWhenTheConnectionAllowsIt(t *testing.T) {
+	var auths []map[string]any
+	push := func(w http.ResponseWriter, r *http.Request) {
+		auth := decodeAuth(t, r.Header.Get("X-Registry-Auth"))
+		auths = append(auths, auth)
+		if auth == nil {
+			msg := "unauthorized: authentication required"
+			_ = json.NewEncoder(w).Encode(map[string]any{"errorDetail": map[string]any{"message": msg}, "error": msg})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "Pushed"})
+	}
+	_, s := newCountingDaemon(t, map[string]any{"POST /images/ghcr.io/org/app/push": push})
+	s.logins = []registryLogin{{registry: "ghcr.io", username: "octo", password: "secret"}}
+	pushAs := func(body string) error {
+		rc := plugin.NewRequestContext(context.Background(), plugin.User{ID: "u"}, s, map[string]string{"id": "ghcr.io/org/app:1"}, nil, []byte(body))
+		_, err := PushImage(rc)
+		return err
+	}
+
+	err := pushAs(`{}`)
+	if auths[0] != nil {
+		t.Fatalf("a push sent the stored login while pushes with stored logins are off: %v", auths[0])
+	}
+	if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), `turn on "Allow pushes with stored registry logins"`) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("refused push error = %v, want a pointer to the setting", err)
+	}
+
+	if err := pushAs(`{"username":"me","password":"typed"}`); err != nil || auths[1]["username"] != "me" {
+		t.Fatalf("typed push = %v, auth %v", err, auths[1])
+	}
+
+	s.pushLogins = true
+	if err := pushAs(`{}`); err != nil || auths[2]["username"] != "octo" || auths[2]["password"] != "secret" {
+		t.Fatalf("allowed push = %v, auth %v", err, auths[2])
 	}
 }

@@ -94,7 +94,7 @@ var builtInCredentialKindCatalog = []CredentialKindInfo{
 	{
 		Kind: CredentialKindContainerRegistry, Label: "Container registry",
 		Fields: []Field{
-			CredentialPublicField(Field{Key: "registry", Label: "Registry", Type: FieldText, Required: true, Placeholder: "registry.example.com", Help: "Registry host, with a port if it has one. Use docker.io for Docker Hub."}),
+			CredentialPublicField(Field{Key: "registry", Label: "Registry", Type: FieldText, Required: true, Placeholder: "registry.example.com", Help: "Registry host, with a port if it has one. Use docker.io for Docker Hub.", Validators: []Validator{{Type: ValidatorRegex, Value: `^[^@]*$`, Message: "a registry host without a user name or password; put those in the fields below"}}}),
 			CredentialPublicField(Field{Key: "username", Label: "Username", Type: FieldText, Required: true}),
 			CredentialSecretField(Field{Key: "password", Label: "Password or access token", Type: FieldPassword, Required: true}),
 		},
@@ -385,7 +385,6 @@ func validateCredentialFieldSubset(kind CredentialKind, field Field) error {
 		field.OptionsSource != nil ||
 		field.Credential != nil ||
 		field.VisibleWhen != nil ||
-		len(field.Validators) > 0 ||
 		field.Step != nil ||
 		len(field.Fields) > 0 ||
 		field.Item != nil ||

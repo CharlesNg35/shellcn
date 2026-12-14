@@ -18,6 +18,16 @@ export function scopeConnection(scope: string): string {
   return scope.split(":")[1] ?? "";
 }
 
+// scopeDockItem is the dock item a "dock" scope names, else null.
+export function scopeDockItem(
+  scope: string,
+): { connectionId: string; itemId: string } | null {
+  const [kind, connectionId, ...rest] = scope.split(":");
+  return kind === "dock" && connectionId && rest.length
+    ? { connectionId, itemId: rest.join(":") }
+    : null;
+}
+
 // Reasons a host must not close silently, per scope: a panel inside registers
 // one (an open transaction, unsaved edits) and every close path consults it,
 // whether the user closes the tab, a tab cap or preview replacement would drop

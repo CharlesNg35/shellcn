@@ -473,6 +473,12 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"action terminal input missing payload", "onSuccess.effects[0].terminalInput is required", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", OnSuccess: &plugin.ActionSuccess{Effects: []plugin.ActionEffect{{Type: plugin.ActionEffectTerminalInput}}}}}
 		}},
+		{"dismissing failed tasks of an action that opens no task panel", "onSuccess.effects[0].dismissFailedTasks must name an action that opens a task_progress dock panel", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{
+				{ID: "list", Label: "List", RouteID: "x.list"},
+				{ID: "a", Label: "A", RouteID: "x.list", OnSuccess: &plugin.ActionSuccess{Effects: []plugin.ActionEffect{{Type: plugin.ActionEffectDismissFailedTasks, DismissFailedTasks: &plugin.DismissFailedTasksEffect{Action: "list"}}}}},
+			}
+		}},
 		{"action navigate unknown target", "is not a known target", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", OnSuccess: &plugin.ActionSuccess{Navigate: "sideways"}}}
 		}},

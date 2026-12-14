@@ -1,4 +1,4 @@
-import { rowRef } from "@/types/projection";
+import { ActionEffectType, rowRef } from "@/types/projection";
 import { computed, ref, shallowRef } from "vue";
 import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
@@ -196,6 +196,16 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     return { ...templated, ...(form ?? {}) };
   }
 
+  function dismissFailedTasks(action: Action): void {
+    for (const effect of action.onSuccess?.effects ?? []) {
+      if (effect.type === ActionEffectType.DismissFailedTasks)
+        dock.dismissFailed(
+          opts.connectionId(),
+          effect.dismissFailedTasks?.action ?? "",
+        );
+    }
+  }
+
   function dockKey(action: Action): string {
     const t = first.value;
     if (t.resource?.uid) return t.resource.uid;
@@ -384,7 +394,10 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       );
       if (succeeded.length) pending.value = null;
     }
-    if (succeeded.length) opts.onDone?.(action);
+    if (succeeded.length) {
+      dismissFailedTasks(action);
+      opts.onDone?.(action);
+    }
   }
 
   function reportPreview(action: Action, raw: unknown): void {
@@ -438,6 +451,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           summary: successSummary(action, [t], { input: form }),
           life: 4000,
         });
+      dismissFailedTasks(action);
       opts.onDone?.(action, result);
     } catch (e) {
       fail(action, e);

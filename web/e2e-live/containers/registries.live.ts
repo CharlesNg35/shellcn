@@ -88,6 +88,10 @@ test("docker registries: a private image pulls only with the connection's regist
   await expect(
     page.getByText(`Login for ${registry} works`).first(),
   ).toBeVisible({ timeout: 30_000 });
+  // The refused pull's panel is stale now that the login works.
+  await expect(
+    page.locator("[data-bottom-dock]").getByText("no basic auth credentials"),
+  ).toHaveCount(0);
   await snap(page, "registries-checked");
 
   try {

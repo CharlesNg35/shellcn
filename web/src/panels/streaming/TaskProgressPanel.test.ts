@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { closeScopeKey } from "../core/closeGuard";
+import { useDockStore } from "@/stores/dock";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
 import { nextAnimationFrame } from "../../test/animationFrame";
 import { phaseOf } from "./taskState";
@@ -179,6 +182,36 @@ describe("TaskProgressPanel", () => {
     expect(mocks.reconnect).toHaveBeenCalledTimes(1);
     expect(w.get('[data-test="task-status"]').text()).toBe("Running");
     expect(w.find('[data-test="task-outcome"]').exists()).toBe(false);
+  });
+
+  it("tells the dock its item failed, and that a retry runs again", async () => {
+    setActivePinia(createPinia());
+    const dock = useDockStore();
+    dock.open("c1", {
+      id: "x.pull:alpine",
+      title: "Pull",
+      panel: "task_progress",
+      source: { routeId: "x.task", method: "WS" },
+    });
+    mocks.runAction.mockResolvedValue({});
+    const w = mount(TaskProgressPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.task", method: "WS" },
+        config: { title: "Pull", retryRouteId: "x.task.retry" },
+        resource,
+      },
+      global: {
+        stubs: { StreamStatusBar: true },
+        provide: { [closeScopeKey]: () => "dock:c1:x.pull:alpine" },
+      },
+    });
+    const item = () => dock.state("c1").items[0];
+    await send({ error: "denied" });
+    expect(item().failed).toBe(true);
+    await w.get('[data-test="task-retry"]').trigger("click");
+    await flushPromises();
+    expect(item().failed).toBeUndefined();
   });
 
   it("shows no Disconnected bar once a finished task closes its stream", async () => {

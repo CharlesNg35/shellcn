@@ -39,6 +39,8 @@ type Session struct {
 	// bridge fronts the agent tunnel as a local socket so the exec hijack works.
 	bridge *loopback.Bridge
 	logins []registryLogin
+	// pushLogins lets a push without a typed login use the stored one.
+	pushLogins bool
 }
 
 // Client exposes the moby client so plugin-specific handlers (swarm services,
@@ -88,12 +90,13 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		return nil, fmt.Errorf("%w: create docker client: %w", plugin.ErrUnavailable, err)
 	}
 	s := &Session{
-		cli:      cli,
-		endpoint: ep,
-		connID:   cfg.ConnectionID,
-		net:      cfg.Net,
-		bridge:   bridge,
-		logins:   registryLogins(cfg),
+		cli:        cli,
+		endpoint:   ep,
+		connID:     cfg.ConnectionID,
+		net:        cfg.Net,
+		bridge:     bridge,
+		logins:     registryLogins(cfg),
+		pushLogins: cfg.Bool(RegistryPushField),
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: dial,
 		}},

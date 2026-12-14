@@ -166,6 +166,9 @@ func (s *CredentialService) normalizeCredentialInput(name, kind string, values m
 	}
 	for _, field := range info.Fields {
 		value := strings.TrimSpace(values[field.Key])
+		if err := checkCredentialField(field, value); err != nil {
+			return normalizedCredentialInput{}, err
+		}
 		if field.Secret {
 			if value == "" && existingSecrets != nil {
 				value = existingSecrets[field.Key]
@@ -187,6 +190,16 @@ func (s *CredentialService) normalizeCredentialInput(name, kind string, values m
 	}
 	out.protocols = append(out.protocols, info.CompatibleProtocols...)
 	return out, nil
+}
+
+// checkCredentialField runs a kind field's declared validators on a value
+// that was given.
+func checkCredentialField(field plugin.Field, value string) error {
+	if value == "" || len(field.Validators) == 0 {
+		return nil
+	}
+	schema := plugin.Schema{Groups: []plugin.Group{{Fields: []plugin.Field{{Key: field.Key, Label: field.Label, Type: plugin.FieldText, Validators: field.Validators}}}}}
+	return schema.ValidateValues(map[string]any{field.Key: value}, nil)
 }
 
 func (s *CredentialService) encryptSecretValues(ctx context.Context, values map[string]string) ([]byte, error) {

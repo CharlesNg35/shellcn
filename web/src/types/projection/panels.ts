@@ -692,6 +692,7 @@ export interface ActionSuccess {
 export const ActionEffectType = {
   TerminalInput: "terminal_input",
   OpenPanel: "open_panel",
+  DismissFailedTasks: "dismiss_failed_tasks",
 } as const;
 export type ActionEffectType =
   (typeof ActionEffectType)[keyof typeof ActionEffectType];
@@ -700,6 +701,8 @@ export interface ActionEffect {
   type: ActionEffectType;
   terminalInput?: TerminalInputEffect;
   openPanel?: OpenPanelEffect;
+  // dismissFailedTasks.action: the action whose failed task panels close.
+  dismissFailedTasks?: { action: string };
 }
 
 export interface TerminalInputEffect {

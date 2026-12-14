@@ -3,7 +3,6 @@ package dockerengine
 import (
 	"cmp"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -18,7 +17,13 @@ import (
 // logins the engine signs in with when it pulls or pushes.
 const RegistryLoginsField = "registry_logins"
 
+// RegistryPushField is the connection setting that lets a push sign in with
+// a stored registry login when no username is typed for it.
+const RegistryPushField = "registry_push"
+
 const dockerHub = "docker.io"
+
+const pushSetting = "Allow pushes with stored registry logins"
 
 type registryLogin struct {
 	registry, username, password string
@@ -29,7 +34,10 @@ func ConfigSchema() plugin.Schema {
 	return plugin.Schema{Groups: []plugin.Group{{Name: "Registries", Fields: []plugin.Field{{
 		Key: RegistryLoginsField, Label: "Registry logins", Type: plugin.FieldCredentialRef,
 		Credential: &plugin.CredentialSelector{Kind: plugin.CredentialKindContainerRegistry, Multiple: true},
-		Help:       "Pulls and pushes sign in to a registry with its login. Images from other registries are pulled anonymously.",
+		Help:       "Pulls sign in to a registry with its login. Images from other registries are pulled anonymously.",
+	}, {
+		Key: RegistryPushField, Label: pushSetting, Type: plugin.FieldToggle, Default: false,
+		Help: "Anyone with images.write on this connection can then push images as the stored login for the image's registry. Off, a push signs in only with a username and password typed for it.",
 	}}}}}
 }
 
@@ -52,11 +60,15 @@ func registryLogins(cfg plugin.ConnectConfig) []registryLogin {
 }
 
 // normalizeRegistry reduces what a user may type for a registry (a URL, a
-// Docker Hub alias) to the host the image references name.
+// Docker Hub alias) to the host the image references name. Userinfo typed
+// into it is dropped, so a password there is never listed or sent.
 func normalizeRegistry(raw string) string {
 	host := strings.ToLower(strings.TrimSpace(raw))
-	if u, err := url.Parse(host); err == nil && u.Host != "" {
-		host = u.Host
+	if _, rest, ok := strings.Cut(host, "://"); ok {
+		host = rest
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
 	}
 	host, _, _ = strings.Cut(host, "/")
 	switch host {
@@ -92,6 +104,31 @@ func (s *Session) registryAuth(ref string) (string, error) {
 		return "", nil
 	}
 	return encodeRegistryAuth(login.username, login.password)
+}
+
+// pushAuth is the X-Registry-Auth for a push: the typed login, else the
+// stored one when the connection allows pushes with stored logins.
+func (s *Session) pushAuth(ref, username, password string) (string, error) {
+	auth, err := encodeRegistryAuth(username, password)
+	if err != nil || auth != "" || !s.pushLogins {
+		return auth, err
+	}
+	return s.registryAuth(ref)
+}
+
+// pushErr points a refused push that had no typed login at the setting that
+// lets it use the stored one.
+func (s *Session) pushErr(ref string, typed bool, err error) error {
+	if err == nil {
+		return nil
+	}
+	if typed || s.pushLogins || !refusedPull(err.Error()) {
+		return DockerErr(err)
+	}
+	if _, ok := s.loginFor(ref); !ok {
+		return DockerErr(err)
+	}
+	return fmt.Errorf("%w: %w. A login for %s is stored but not used for pushes: type a username and password, or turn on %q in this connection's settings", plugin.ErrInvalidInput, err, cmp.Or(registryOf(ref), dockerHub), pushSetting)
 }
 
 func (s *Session) pullOptions(ref string) (dockerclient.ImagePullOptions, error) {

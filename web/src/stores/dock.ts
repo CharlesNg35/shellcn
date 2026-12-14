@@ -34,6 +34,8 @@ export interface DockItem {
   // Counts re-runs: a one-shot task opened again runs anew instead of showing
   // its last outcome.
   run?: number;
+  // The task the item shows ended in failure.
+  failed?: boolean;
 }
 
 // mountKey is what the dock mounts an item under, so a re-run remounts it.
@@ -171,6 +173,22 @@ export const useDockStore = defineStore("dock", () => {
     }
   }
 
+  function markFailed(id: string, itemId: string, failed: boolean): void {
+    const item = states.value[id]?.items.find((i) => i.id === itemId);
+    if (item) item.failed = failed || undefined;
+  }
+
+  // dismissFailed closes the failed task panels an action opened; its items
+  // are keyed "<action id>:…".
+  function dismissFailed(id: string, actionId: string): void {
+    const s = states.value[id];
+    if (!s) return;
+    for (const item of s.items.filter(
+      (i) => i.failed && i.id.startsWith(`${actionId}:`),
+    ))
+      close(id, item.id);
+  }
+
   function reset(): void {
     states.value = {};
   }
@@ -190,6 +208,8 @@ export const useDockStore = defineStore("dock", () => {
     openDialog,
     closeDialog,
     hydrate,
+    markFailed,
+    dismissFailed,
     reset,
   };
 });

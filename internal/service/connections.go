@@ -740,7 +740,11 @@ func (s *ConnectionService) mergePreservedCredentialRefs(ctx context.Context, ac
 			return nil, fmt.Errorf("%w: cannot preserve unknown credential field %q", plugin.ErrInvalidInput, key)
 		}
 		if multipleCredentials(schema, key) {
-			out[key] = s.withHiddenCredentials(ctx, actorID, existing.Config[key], out[key])
+			ids, err := s.withHiddenCredentials(ctx, actorID, key, existing.Config[key], out[key])
+			if err != nil {
+				return nil, err
+			}
+			out[key] = ids
 			continue
 		}
 		if id, _ := existing.Config[key].(string); strings.TrimSpace(id) != "" {
@@ -752,15 +756,18 @@ func (s *ConnectionService) mergePreservedCredentialRefs(ctx context.Context, ac
 
 // withHiddenCredentials adds to the submitted ids of a Multiple field the
 // stored ones the actor may not see, which the edit form could not resubmit.
-func (s *ConnectionService) withHiddenCredentials(ctx context.Context, actorID string, stored, submitted any) []string {
-	ids, _ := plugin.CredentialIDs(submitted)
+func (s *ConnectionService) withHiddenCredentials(ctx context.Context, actorID, key string, stored, submitted any) ([]string, error) {
+	ids, ok := plugin.CredentialIDs(submitted)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be a list of credential ids", plugin.ErrInvalidInput, key)
+	}
 	kept, _ := plugin.CredentialIDs(stored)
 	for _, id := range kept {
 		if _, visible := s.creds.SummaryIfUsable(ctx, actorID, id); !visible && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
-	return ids
+	return ids, nil
 }
 
 func stringSet(values []string) map[string]bool {

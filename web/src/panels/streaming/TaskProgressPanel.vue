@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
 import Message from "primevue/message";
@@ -9,6 +9,9 @@ import { useStream } from "@/composables/useStream";
 import { useConfirmAction } from "@/composables/useConfirmAction";
 import { useNotify } from "@/composables/useNotify";
 import type { PanelProps } from "../core/types";
+import { closeScopeKey } from "../core/closeGuard";
+import { scopeDockItem } from "@/stores/closeGuards";
+import { useDockStore } from "@/stores/dock";
 import type { TaskProgressPanelConfig } from "@/types/projection";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import AppIcon from "@/components/AppIcon.vue";
@@ -46,6 +49,15 @@ const failure = ref<string | null>(null);
 const percent = ref<number | null>(null);
 const busy = ref<"retry" | "cancel" | null>(null);
 const reconnecting = ref(false);
+
+// The dock learns a task failed, so an action that fixes the cause can
+// dismiss it.
+const scope = inject(closeScopeKey, null);
+watch(phase, (p) => {
+  const item = scopeDockItem(scope?.() ?? "");
+  if (item)
+    useDockStore().markFailed(item.connectionId, item.itemId, p === "failed");
+});
 
 function onFrame(frame: string): void {
   const parsed = parseTaskFrame(frame);
