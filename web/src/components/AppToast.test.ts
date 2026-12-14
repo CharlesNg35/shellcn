@@ -86,3 +86,16 @@ describe("AppToast", () => {
     expect(wrapper!.find('[data-test="toast-count"]').exists()).toBe(false);
   });
 });
+
+describe("AppToast text", () => {
+  it("holds a toast's summary and detail exactly, with no stray whitespace", async () => {
+    await toast({
+      severity: "success",
+      summary: "Exported 3 rows",
+      detail: "d",
+    });
+    const [summary, detail] = cards()[0].findAll("p");
+    expect(summary.element.textContent).toBe("Exported 3 rows");
+    expect(detail.element.textContent).toBe("d");
+  });
+});
