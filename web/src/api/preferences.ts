@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, type RequestOptions } from "./client";
 
 // A per-user value kept on the server, so it follows the user across browsers
 // and nobody else sees it. Values are plain text: UI choices, never secrets.
@@ -51,8 +51,9 @@ export function setPreference<T>(
   key: string,
   value: T,
   scope: PreferenceScope = {},
+  options?: RequestOptions,
 ): Promise<ServerPreference<T>> {
-  return api.put<ServerPreference<T>>(path(key, scope), { value });
+  return api.put<ServerPreference<T>>(path(key, scope), { value }, options);
 }
 
 export function deletePreference(

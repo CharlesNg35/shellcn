@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PanelEmits } from "../core/types";
-import { computed, ref, useId } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { useElementSize, usePreferredReducedMotion } from "@vueuse/core";
 import { VueDraggable } from "vue-draggable-plus";
 import DashboardCellCard from "./DashboardCell.vue";
@@ -97,6 +97,9 @@ const hasMetrics = computed(() =>
 );
 
 const arranging = ref(false);
+watch(arranging, (on) => {
+  if (!on) void arrangement.flush();
+});
 const grid = ref<HTMLElement | null>(null);
 const container = ref<HTMLElement | null>(null);
 const { width } = useElementSize(container);

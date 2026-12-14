@@ -92,7 +92,7 @@ describe("dashboard arrange mode", () => {
     w.unmount();
   });
 
-  it("moves a panel by keyboard, announces it, keeps focus and saves once", async () => {
+  it("moves a panel by keyboard, announces it, keeps focus and saves once on Done", async () => {
     vi.useFakeTimers();
     const w = mountGrid();
     await flushPromises();
@@ -112,14 +112,26 @@ describe("dashboard arrange mode", () => {
     await flushPromises();
     expect(order(w)).toEqual(["mem", "logs", "cpu"]);
 
-    await handle().trigger("keydown", { key: "ArrowDown" });
+    for (const key of ["ArrowDown", "End"]) {
+      await handle().trigger("keydown", { key });
+      await flushPromises();
+      expect(w.find("[data-test=dashboard-announcer]").text()).toBe(
+        "CPU is already last.",
+      );
+    }
+    await handle().trigger("keydown", { key: "Home" });
+    await handle().trigger("keydown", { key: "Home" });
     await flushPromises();
     expect(w.find("[data-test=dashboard-announcer]").text()).toBe(
-      "CPU is already last.",
+      "CPU is already first.",
     );
+    await handle().trigger("keydown", { key: "End" });
+    await flushPromises();
 
+    vi.advanceTimersByTime(60_000);
+    await flushPromises();
     expect(setPreference).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1000);
+    await w.find("[data-test=dashboard-arrange]").trigger("click");
     await flushPromises();
     expect(setPreference).toHaveBeenCalledTimes(1);
     expect(setPreference).toHaveBeenCalledWith(
@@ -133,7 +145,46 @@ describe("dashboard arrange mode", () => {
         ],
       },
       { connectionId: "c1" },
+      {},
     );
+    w.unmount();
+    expect(setPreference).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves unsaved edits when the page is left or the panel unmounts", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    await w.find("[data-test=dashboard-arrange]").trigger("click");
+    const mem = w.find("[data-test=dashboard-cell-arrange][data-cell-key=mem]");
+    await mem.trigger("keydown", { key: "Home" });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushPromises();
+    expect(setPreference).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(setPreference).mock.calls[0][3]).toEqual({
+      keepalive: true,
+    });
+
+    await mem.trigger("keydown", { key: "End" });
+    w.unmount();
+    await flushPromises();
+    expect(setPreference).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns focus to the handle when its menu closes without focusing it", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    await w.find("[data-test=dashboard-arrange]").trigger("click");
+    const handle = w.find(
+      "[data-test=dashboard-cell-arrange][data-cell-key=mem]",
+    );
+    await handle.trigger("click");
+    await flushPromises();
+    expect(document.querySelector("[role=menu]")).not.toBeNull();
+    // Closed by a click on nothing focusable, which leaves focus on <body>.
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.click();
+    await flushPromises();
+    expect(document.activeElement).toBe(handle.element);
     w.unmount();
   });
 

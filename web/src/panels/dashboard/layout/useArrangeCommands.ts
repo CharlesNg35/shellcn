@@ -58,7 +58,9 @@ export function useArrangeCommands(
     }[target];
     const name = labelOf(key);
     if (to < 0 || to >= keys.length || to === from) {
-      void announce(`${name} is already ${to <= from ? "first" : "last"}.`);
+      const edge =
+        target === "first" || target === "earlier" ? "first" : "last";
+      void announce(`${name} is already ${edge}.`);
       return;
     }
     arrange.order(moveKey(keys, key, to));

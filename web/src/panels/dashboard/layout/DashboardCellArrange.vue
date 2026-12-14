@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, type ComponentPublicInstance } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
@@ -30,6 +30,16 @@ const emit = defineEmits<{
 }>();
 
 const menu = ref<InstanceType<typeof Menu> | null>(null);
+const trigger = ref<ComponentPublicInstance | null>(null);
+
+// The popup Menu leaves focus on <body> when it closes; give it back to the
+// handle unless the user already moved it somewhere else.
+async function restoreFocus(): Promise<void> {
+  await nextTick();
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  (trigger.value?.$el as HTMLElement | undefined)?.focus();
+}
 
 function taller(): void {
   const rows = Math.min(MAX_ROWS, (props.rows ?? props.currentRows()) + 1);
@@ -121,6 +131,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <Button
+    ref="trigger"
     type="button"
     size="small"
     severity="secondary"
@@ -140,7 +151,7 @@ function onKeydown(event: KeyboardEvent): void {
       <AppIcon :icon="{ type: 'lucide', value: 'grip-vertical' }" :size="14" />
     </template>
   </Button>
-  <Menu ref="menu" :model="items" popup>
+  <Menu ref="menu" :model="items" popup @hide="restoreFocus">
     <template #itemicon="{ item }">
       <AppIcon
         :icon="{ type: 'lucide', value: String(item.icon ?? 'dot') }"
