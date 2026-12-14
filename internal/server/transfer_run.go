@@ -46,6 +46,9 @@ type transferRun struct {
 	// pending holds, per target folder, moved files waiting for the target's
 	// listing to confirm them.
 	pending map[string][]pendingMove
+	// taken caches, per target folder, the names a move that keeps both
+	// knows to be taken.
+	taken map[string]map[string]*int64
 	// landed caches, when resuming, the file sizes of each target folder.
 	landed map[string]map[string]int64
 	// seen holds the entry names walked, so a message naming one keeps its case.
@@ -228,7 +231,7 @@ func (t *transferRun) run(ctx context.Context) error {
 		return err
 	}
 	if len(t.kept) > 0 {
-		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole stays where it was", plugin.ErrConflict, strings.Join(t.kept, ", "))
+		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole and under its name stays where it was, next to its copy", plugin.ErrConflict, strings.Join(t.kept, ", "))
 	}
 	return nil
 }
@@ -337,20 +340,26 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	if done, err := t.alreadyThere(ctx, e, folder); err != nil || done {
 		return err
 	}
-	// A move that keeps both lists the folder right before each upload: a
-	// copy stored under another name is proven by being new since this
-	// listing, never since an older one another writer may have overtaken.
 	var before map[string]*int64
 	taken, unlisted := false, false
 	if t.moving() && t.req.Conflict == conflictKeepBoth {
 		var err error
-		if before, err = t.filesIn(ctx, folder); err != nil {
+		before, err = t.namesIn(ctx, folder)
+		if _, taken = before[e.Name]; err == nil && taken {
+			// The copy will land under a name the target picks, found by
+			// what is new since this listing, so it is taken right before
+			// the upload and not trusted from the cache.
+			if before, err = t.filesIn(ctx, folder); err == nil {
+				t.taken[folder] = before
+				_, taken = before[e.Name]
+			}
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
-			before, unlisted = nil, true
+			before, taken, unlisted = nil, false, true
 		}
-		_, taken = before[e.Name]
 	}
 	replacing := t.req.Conflict == conflictOverwrite
 	if replacing && !t.staged {
@@ -393,12 +402,12 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
-	if unlisted {
+	// Without a listing to prove the copy against, or when the cache said the
+	// name was free yet the target reports storing it elsewhere, nothing taken
+	// right before the upload can prove that name: the copy stays a copy.
+	if unlisted || (!taken && before != nil && stored != "" && stored != e.Name) {
 		t.kept = append(t.kept, e.Path)
 		return nil
-	}
-	if before != nil && stored != "" && stored != e.Name {
-		taken = true
 	}
 	switch {
 	case taken:
@@ -406,12 +415,17 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		if err != nil {
 			return err
 		}
+		t.taken[folder] = after
 		if !keptBoth(stored, last.read, before, after) {
 			t.kept = append(t.kept, e.Path)
 			return nil
 		}
 		return t.removeSource(ctx, e)
 	case t.moving():
+		if before != nil {
+			read := last.read
+			before[e.Name] = &read
+		}
 		if t.pending == nil {
 			t.pending = map[string][]pendingMove{}
 		}
@@ -433,6 +447,26 @@ func (t *transferRun) filesIn(ctx context.Context, folder string) (map[string]*i
 		return nil
 	})
 	return out, err
+}
+
+// namesIn is what a move that keeps both knows of folder's names: one listing
+// the first time, then kept current with the names this transfer itself
+// takes, so a file whose name is free costs no listing of its own and is
+// confirmed with the rest of the folder in settle. A name it reports taken is
+// listed again right before its upload.
+func (t *transferRun) namesIn(ctx context.Context, folder string) (map[string]*int64, error) {
+	if names, ok := t.taken[folder]; ok {
+		return names, nil
+	}
+	names, err := t.filesIn(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	if t.taken == nil {
+		t.taken = map[string]map[string]*int64{}
+	}
+	t.taken[folder] = names
+	return names, nil
 }
 
 // keptBoth confirms a move that kept both under a name other than its own.

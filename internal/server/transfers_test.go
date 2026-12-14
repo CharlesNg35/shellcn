@@ -785,15 +785,41 @@ func TestAMoveThatKeepsBothListsTheTargetOnlyForTakenNames(t *testing.T) {
 	b.mu.Lock()
 	got := b.listings["/in"]
 	b.mu.Unlock()
-	// One listing right before each of the 20 uploads, one right after each
-	// of the 2 taken names, and one to confirm the 18 free names together.
-	if got != 23 {
-		t.Fatalf("the target folder was listed %d times, want 23", got)
+	// One listing to learn the names, one right before and one right after
+	// each of the 2 taken names, and one to confirm the 18 free names together.
+	if got != 6 {
+		t.Fatalf("the target folder was listed %d times, want 6", got)
 	}
 	for _, p := range items {
 		if _, ok := a.get(p); ok {
 			t.Fatalf("%s stayed", p)
 		}
+	}
+}
+
+func TestAKeepBothMoveOfManyFreeNamesListsABigFolderTwice(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	var items []string
+	for i := range 500 {
+		p := fmt.Sprintf("/src/f%03d.txt", i)
+		a.put(p, []byte("data"))
+		items = append(items, p)
+	}
+	for i := range 5000 {
+		b.put(fmt.Sprintf("/in/other%04d", i), []byte("x"))
+	}
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", items...))
+	if st.Outcome != "complete" || st.Files != 500 {
+		t.Fatalf("status %+v", st)
+	}
+	b.mu.Lock()
+	got := b.listings["/in"]
+	b.mu.Unlock()
+	// One listing to learn the names and one to confirm every copy.
+	if got != 2 {
+		t.Fatalf("the target folder was listed %d times, want 2", got)
 	}
 }
 
@@ -837,17 +863,19 @@ func TestAKeepBothMoveConfirmsTheNameTheUploadReports(t *testing.T) {
 		b.put("/out", nil)
 		b.intrude = map[string]intrusion{"z.txt": {"a.txt", 3}}
 
+		// No listing taken right before this upload can prove the reported
+		// name, so the move ends as a copy that keeps its original.
 		st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/out", "/in/z.txt", "/in/a.txt"))
-		if st.Outcome != "complete" {
+		if !strings.Contains(st.Error, "kept /in/a.txt") {
 			t.Fatalf("status %+v", st)
 		}
 		if got, _ := b.get("/out/copy of a.txt"); string(got) != "0123456789" {
 			t.Fatalf("copy of a.txt = %q", got)
 		}
-		if got, _ := b.get("/out/a.txt"); string(got) != "iii" {
-			t.Fatalf("the other writer's a.txt = %q", got)
+		if got, _ := a.get("/in/a.txt"); string(got) != "0123456789" {
+			t.Fatal("the original went without a proven copy")
 		}
-		if _, ok := a.get("/in/a.txt"); ok {
+		if _, ok := a.get("/in/z.txt"); ok {
 			t.Fatal("a confirmed move kept its original")
 		}
 	})
