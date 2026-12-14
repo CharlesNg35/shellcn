@@ -1,6 +1,9 @@
 package server
 
-import "context"
+import (
+	"context"
+	"testing"
+)
 
 // RecentAuditLines exposes the AI prompt's recent-operations lines to tests.
 func (s *Server) RecentAuditLines(ctx context.Context, userID, connID string) []string {
@@ -13,4 +16,11 @@ func RecheckExportsEveryPage(t interface{ Cleanup(func()) }) {
 	old := exportRecheckPages
 	exportRecheckPages = 1
 	t.Cleanup(func() { exportRecheckPages = old })
+}
+
+// SetAuditExportMaxRowsForTest lowers the audit export's row cap for one test.
+func SetAuditExportMaxRowsForTest(t *testing.T, n int) {
+	old := auditExportMaxRows
+	auditExportMaxRows = n
+	t.Cleanup(func() { auditExportMaxRows = old })
 }

@@ -306,6 +306,7 @@ function formatDate(iso: string): string {
             :loading="auditLoading"
             @page="onAuditPage"
             @filter="onAuditFilter"
+            @exported="loadAudit"
           />
         </TabPanel>
       </TabPanels>

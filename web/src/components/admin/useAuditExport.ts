@@ -29,8 +29,9 @@ export function fileNameFrom(disposition: string | null, fallback: string) {
 }
 
 // useAuditExport downloads every audit row matching the filters, streamed by
-// the server, and says how it went.
-export function useAuditExport(path: () => string) {
+// the server, and says how it went. onDone runs after a download, so the page
+// can show the export's own audit row.
+export function useAuditExport(path: () => string, onDone?: () => void) {
   const toast = useToast();
   const running = ref(false);
 
@@ -47,12 +48,23 @@ export function useAuditExport(path: () => string) {
         `audit.${format}`,
       );
       saveBlob(await res.blob(), name);
-      toast.add({
-        severity: "success",
-        summary: "Audit exported",
-        detail: name,
-        life: 4000,
-      });
+      const cap = Number(res.headers.get("X-Export-Truncated"));
+      if (cap > 0) {
+        toast.add({
+          severity: "warn",
+          summary: `Exported the first ${cap.toLocaleString()} rows`,
+          detail: `Narrow the filters for the rest. ${name}`,
+          life: 8000,
+        });
+      } else {
+        toast.add({
+          severity: "success",
+          summary: "Audit exported",
+          detail: name,
+          life: 4000,
+        });
+      }
+      onDone?.();
     } catch (e) {
       if (e instanceof ApiError && alreadyReported(e.status)) return;
       toast.add({

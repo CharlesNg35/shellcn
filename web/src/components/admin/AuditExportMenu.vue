@@ -8,9 +8,13 @@ import type { AuditFilters } from "@/types/projection";
 import { useAuditExport, type AuditExportFormat } from "./useAuditExport";
 
 const props = defineProps<{ path: string; filters: AuditFilters }>();
+const emit = defineEmits<{ exported: [] }>();
 
 const menu = useTemplateRef<InstanceType<typeof Menu>>("menu");
-const exporter = useAuditExport(() => props.path);
+const exporter = useAuditExport(
+  () => props.path,
+  () => emit("exported"),
+);
 
 function item(label: string, format: AuditExportFormat): MenuItem {
   return { label, command: () => void exporter.run(format, props.filters) };

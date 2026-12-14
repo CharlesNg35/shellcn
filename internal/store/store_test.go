@@ -69,6 +69,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("credentialReference", func(t *testing.T) { testCredentialReference(t, f.open(t)) })
 			t.Run("audit", func(t *testing.T) { testAudit(t, f.open(t)) })
 			t.Run("auditTies", func(t *testing.T) { testAuditPagesTiesStably(t, f.open(t)) })
+			t.Run("auditKeyset", func(t *testing.T) { testAuditKeysetSkipsLateRows(t, f.open(t)) })
 			t.Run("policies", func(t *testing.T) { testPolicies(t, f.open(t)) })
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
@@ -820,6 +821,59 @@ func testAuditPagesTiesStably(t *testing.T, s *store.Store) {
 	}
 	if len(seen) != n {
 		t.Fatalf("offset pages covered %d of %d rows", len(seen), n)
+	}
+}
+
+// A row stamped inside the window but committed after the first page has
+// been read sorts ahead of the cursor: keyset pages skip it instead of
+// repeating a row the way offset pages do.
+func testAuditKeysetSkipsLateRows(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	until := time.Now().Truncate(time.Millisecond)
+	base := until.Add(-time.Minute)
+	const n = 40
+	for i := range n {
+		if err := s.Audit.Append(ctx, &models.AuditEntry{
+			ID: fmt.Sprintf("k%02d", i), Time: base.Add(time.Duration(i%10) * time.Second), UserID: "u-key", Event: "key", Result: models.AuditAllowed,
+		}); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+	filter := store.AuditFilter{UserID: "u-key", Until: until, Limit: 7}
+	seen := map[string]bool{}
+	for page := 0; ; page++ {
+		if page > n {
+			t.Fatal("the pages never end")
+		}
+		rows, err := s.Audit.List(ctx, filter)
+		if err != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		for _, e := range rows {
+			if seen[e.ID] {
+				t.Fatalf("row %s repeated on page %d", e.ID, page)
+			}
+			seen[e.ID] = true
+		}
+		if page == 0 {
+			for i := range 3 {
+				if err := s.Audit.Append(ctx, &models.AuditEntry{
+					ID: fmt.Sprintf("late%d", i), Time: until.Add(-time.Duration(5+i) * time.Millisecond), UserID: "u-key", Event: "key", Result: models.AuditAllowed,
+				}); err != nil {
+					t.Fatalf("late append: %v", err)
+				}
+			}
+		}
+		if len(rows) < filter.Limit {
+			break
+		}
+		last := rows[len(rows)-1]
+		filter.After = &store.AuditKey{Time: last.Time, ID: last.ID}
+	}
+	for i := range n {
+		if !seen[fmt.Sprintf("k%02d", i)] {
+			t.Fatalf("row k%02d missed", i)
+		}
 	}
 }
 

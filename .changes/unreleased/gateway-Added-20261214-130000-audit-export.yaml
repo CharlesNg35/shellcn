@@ -1,4 +1,4 @@
 project: gateway
 kind: Added
-body: 'My activity and a user''s Audit tab export every row matching their filters as CSV, JSON or NDJSON, streamed by the server. Admins'' exports include the internal error text; each export is audited as `audit.export`.'
+body: 'My activity and a user''s Audit tab export every row matching their filters as CSV, JSON or NDJSON, streamed by the server. Admins'' exports include the internal error text; each export, including a refused one, is audited as `audit.export`. An export over 100,000 rows stops there, and the page says so.'
 time: 2026-12-14T13:00:00.000000000Z

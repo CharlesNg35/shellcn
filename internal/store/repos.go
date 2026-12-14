@@ -452,6 +452,9 @@ func applyAuditFilter(q *gorm.DB, f AuditFilter) *gorm.DB {
 	if !f.Until.IsZero() {
 		q = q.Where("time < ?", f.Until)
 	}
+	if f.After != nil {
+		q = q.Where("(time < ? OR (time = ? AND id < ?))", f.After.Time, f.After.Time, f.After.ID)
+	}
 	return q
 }
 

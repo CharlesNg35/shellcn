@@ -60,6 +60,7 @@ onMounted(load);
       :loading="loading"
       @page="onPage"
       @filter="onFilter"
+      @exported="load"
     />
   </AppPage>
 </template>

@@ -147,8 +147,17 @@ type AuditFilter struct {
 	Result       string
 	Since        time.Time
 	Until        time.Time
-	Limit        int
-	Offset       int
+	// After continues a listing past this row in its newest-first order, so
+	// a row committed late cannot shift the pages the way an offset does.
+	After  *AuditKey
+	Limit  int
+	Offset int
+}
+
+// AuditKey is a row's place in the newest-first audit order.
+type AuditKey struct {
+	Time time.Time
+	ID   string
 }
 
 // PluginStorageFilter narrows generic plugin storage access. Collection,

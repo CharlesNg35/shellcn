@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/store"
 )
 
@@ -116,12 +117,52 @@ func TestAnAdminExportsAUsersAuditWithErrorsAndFilters(t *testing.T) {
 	}
 }
 
+// A refused export is audited too, as an error with nothing exported.
 func TestAnAuditExportRefusesABadRequest(t *testing.T) {
 	h := newHarness(t)
 	for _, q := range []string{"format=xlsx", "since=yesterday"} {
 		if r := h.do(t, http.MethodGet, "/api/audit/me/export?"+q, "viewer", nil); r.Status != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", q, r.Status, r.Body)
 		}
+	}
+	rows := auditExports(t, h)
+	if len(rows) != 2 {
+		t.Fatalf("refused exports audited: %d, want 2", len(rows))
+	}
+	for _, r := range rows {
+		if r.UserID != "viewer" || r.Result != models.AuditError || r.Params["rows"] != "0" {
+			t.Fatalf("refused export audit %+v", r)
+		}
+	}
+}
+
+// An export over the cap says so: a header the page reads, and a file name
+// that says the file stops there.
+func TestAnAuditExportOverTheCapSaysItIsCut(t *testing.T) {
+	server.SetAuditExportMaxRowsForTest(t, 50)
+	h := newHarness(t)
+	seedAudit(t, h, "viewer", 80, models.AuditAllowed, time.Now().Add(-time.Hour))
+
+	resp := h.do(t, http.MethodGet, "/api/audit/me/export?event=seed", "viewer", nil)
+	if resp.Status != http.StatusOK {
+		t.Fatalf("export: %d %s", resp.Status, resp.Body)
+	}
+	if got := resp.Header.Get("X-Export-Truncated"); got != "50" {
+		t.Fatalf("truncated header %q, want 50", got)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "-truncated") {
+		t.Fatalf("content disposition %q", cd)
+	}
+	if recs := readCSV(t, resp.Body); len(recs)-1 != 50 {
+		t.Fatalf("rows %d, want 50", len(recs)-1)
+	}
+	if rows := auditExports(t, h); len(rows) != 1 || rows[0].Params["outcome"] != "truncated" {
+		t.Fatalf("audit %+v", rows)
+	}
+
+	whole := h.do(t, http.MethodGet, "/api/audit/me/export?event=seed&since="+time.Now().Add(-2*time.Hour).Format(time.RFC3339)+"&result=denied", "viewer", nil)
+	if whole.Status != http.StatusOK || whole.Header.Get("X-Export-Truncated") != "" {
+		t.Fatalf("an export under the cap: %d header %q", whole.Status, whole.Header.Get("X-Export-Truncated"))
 	}
 }
 
@@ -136,5 +177,23 @@ func TestAnAuditExportEndsItsWindowWhenItStarts(t *testing.T) {
 	}
 	if recs := readCSV(t, resp.Body); len(recs) != 1 {
 		t.Fatalf("rows after the window: %d", len(recs)-1)
+	}
+}
+
+// An export refused because the user's export slots are taken is audited.
+func TestAnAuditExportRefusedForBusySlotsIsAudited(t *testing.T) {
+	h := newExportHarness(t)
+	for i := range 2 {
+		if resp, _ := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv"}`); resp.Status != http.StatusCreated {
+			t.Fatalf("export %d: %d", i, resp.Status)
+		}
+	}
+	resp := h.do(t, http.MethodGet, "/api/audit/me/export", "op", nil)
+	if resp.Status != http.StatusTooManyRequests {
+		t.Fatalf("audit export with both slots taken: %d %s", resp.Status, resp.Body)
+	}
+	rows := auditExports(t, h)
+	if len(rows) != 1 || rows[0].UserID != "op" || rows[0].Result != models.AuditError || rows[0].Params["outcome"] == "complete" {
+		t.Fatalf("audit %+v", rows)
 	}
 }

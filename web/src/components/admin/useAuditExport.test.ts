@@ -57,6 +57,35 @@ describe("useAuditExport", () => {
     expect(toast.add).toHaveBeenCalledTimes(1);
   });
 
+  it("warns when the server cut the export at its row cap, and refreshes once done", async () => {
+    installFetch(() => ({
+      body: "time\n",
+      headers: {
+        "Content-Disposition":
+          'attachment; filename="audit-alice-truncated-2026-12-14T10-00-00.csv"',
+        "X-Export-Truncated": "100000",
+      },
+    }));
+    const done = vi.fn();
+    await useAuditExport(() => "/audit/me/export", done).run("csv", {});
+    expect(toast.add).toHaveBeenCalledTimes(1);
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: `Exported the first ${(100000).toLocaleString()} rows`,
+        detail: expect.stringContaining("Narrow the filters for the rest."),
+      }),
+    );
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh after a refused export", async () => {
+    installFetch(() => ({ status: 429, body: { error: "busy" } }));
+    const done = vi.fn();
+    await useAuditExport(() => "/audit/me/export", done).run("csv", {});
+    expect(done).not.toHaveBeenCalled();
+  });
+
   it("says why an export was refused, once", async () => {
     installFetch(() => ({
       status: 429,
