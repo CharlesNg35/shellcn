@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: In Firefox and Safari, which cannot save a file dragged to the desktop, a file row you cannot move is no longer shown as draggable
+time: 2026-12-14T06:00:00.000000+00:00

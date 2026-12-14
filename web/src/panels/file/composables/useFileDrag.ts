@@ -28,15 +28,23 @@ export function readFileDrag(event: DragEvent): FileDragPayload | null {
   }
 }
 
-// Rows drag out to the desktop as a download (Chromium's DownloadURL) and onto
-// a folder row to move there. A dragged row that is part of the checked
-// selection carries the whole selection.
+// Only Chromium saves a DownloadURL drag as a file; Firefox and Safari drop
+// nothing, so there a row that cannot move is not offered as draggable at all.
+// navigator.userAgentData exists only in Chromium-based browsers.
+export function dragsToDesktop(): boolean {
+  return typeof navigator !== "undefined" && "userAgentData" in navigator;
+}
+
+// Rows drag out to the desktop as a download (where the browser supports it)
+// and onto a folder row to move there. A dragged row that is part of the
+// checked selection carries the whole selection.
 export function useFileDrag(options: FileDragOptions) {
   const over = ref<string | null>(null);
 
   function draggable(entry: FileEntry): boolean {
     return (
-      options.canMove() || (!entry.isDir && Boolean(options.downloadUrl(entry)))
+      options.canMove() ||
+      (dragsToDesktop() && !entry.isDir && Boolean(options.downloadUrl(entry)))
     );
   }
 
@@ -48,7 +56,8 @@ export function useFileDrag(options: FileDragOptions) {
     const payload: FileDragPayload = { scope: options.scope(), paths };
     dt.setData(FILE_DRAG_TYPE, JSON.stringify(payload));
     dt.setData("text/plain", paths.join("\n"));
-    const url = entry.isDir ? undefined : options.downloadUrl(entry);
+    const url =
+      entry.isDir || !dragsToDesktop() ? undefined : options.downloadUrl(entry);
     if (url) {
       const absolute = new URL(url, window.location.href).href;
       const mime = entry.mime || "application/octet-stream";

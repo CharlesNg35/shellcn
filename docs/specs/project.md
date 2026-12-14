@@ -932,6 +932,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   `p.` prefix; JSON bodies are small + validated; upload is `multipart/form-data`
   (button or drag-drop). Writable UTF-8 files are editable in place with a
   dirty-gated Save.
+- **Drag out:** a file row dragged to the desktop is saved as a download only
+  in Chromium-based browsers (`DownloadURL`); Firefox and Safari have no such
+  drag, so there a row that cannot be moved is not draggable, and Download
+  (menu, toolbar or selection bar) is the way to save it.
 - **Streaming & Range:** downloads/previews stream with constant memory via a
   `Download` whose handler supplies one byte source — a seekable handle (full
   Range/conditional/HEAD via `http.ServeContent`), an offset opener (single-range
