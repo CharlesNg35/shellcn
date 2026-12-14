@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -14,42 +15,24 @@ import (
 // hold the user's save or probe request (and the probe's Host service) open.
 const capabilityTimeout = 30 * time.Second
 
-// withCapabilities returns g exposing exactly the optional plugin interfaces
-// the subprocess declared, so the core detects them as for a built-in plugin
-// (a probe declared without a prober is refused at registration either way).
-func withCapabilities(g *grpcPlugin, caps *pluginv1.Capabilities) plugin.Plugin {
-	switch {
-	case caps.GetConfigChecker() && caps.GetConfigProber():
-		return &checkerProberPlugin{g}
-	case caps.GetConfigChecker():
-		return &checkerPlugin{g}
-	case caps.GetConfigProber():
-		return &proberPlugin{g}
-	default:
-		return g
+// DeclaresCapability reports the optional interfaces the subprocess declared;
+// grpcPlugin carries both methods, so the core asks rather than type-asserts.
+func (g *grpcPlugin) DeclaresCapability(c pluginregistry.Capability) bool {
+	switch c {
+	case pluginregistry.CapConfigChecker:
+		return g.caps.GetConfigChecker()
+	case pluginregistry.CapConfigProber:
+		return g.caps.GetConfigProber()
 	}
+	return false
 }
 
-type checkerPlugin struct{ *grpcPlugin }
-
-func (p *checkerPlugin) CheckConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {
-	return p.checkConfig(ctx, config)
+func (g *grpcPlugin) CheckConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {
+	return g.checkConfig(ctx, config)
 }
 
-type proberPlugin struct{ *grpcPlugin }
-
-func (p *proberPlugin) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
-	return p.probeConfig(ctx, req)
-}
-
-type checkerProberPlugin struct{ *grpcPlugin }
-
-func (p *checkerProberPlugin) CheckConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {
-	return p.checkConfig(ctx, config)
-}
-
-func (p *checkerProberPlugin) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
-	return p.probeConfig(ctx, req)
+func (g *grpcPlugin) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
+	return g.probeConfig(ctx, req)
 }
 
 func (g *grpcPlugin) checkConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {

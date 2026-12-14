@@ -292,3 +292,49 @@ func TestInvokeForwardsProxyPrefix(t *testing.T) {
 		t.Fatalf("proxy prefix across the wire = %#v", got)
 	}
 }
+
+func TestPluginExposesOnlyDeclaredCapabilities(t *testing.T) {
+	m, routes := fixture()
+	raw, err := grpcplugin.EncodeManifest(m, routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name            string
+		caps            *pluginv1.Capabilities
+		checker, prober bool
+	}{
+		{"none", nil, false, false},
+		{"checker", &pluginv1.Capabilities{ConfigChecker: true}, true, false},
+		{"prober", &pluginv1.Capabilities{ConfigProber: true}, false, true},
+		{"both", &pluginv1.Capabilities{ConfigChecker: true, ConfigProber: true}, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := &capsServer{stubServer: stubServer{manifest: raw}, caps: tc.caps}
+			p, err := extplugin.New(context.Background(), dialStub(t, srv))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := pluginregistry.ConfigCheckerOf(p); ok != tc.checker {
+				t.Fatalf("checker exposed = %v, want %v", ok, tc.checker)
+			}
+			if _, ok := pluginregistry.ConfigProberOf(p); ok != tc.prober {
+				t.Fatalf("prober exposed = %v, want %v", ok, tc.prober)
+			}
+		})
+	}
+}
+
+type capsServer struct {
+	stubServer
+	caps *pluginv1.Capabilities
+}
+
+func (s *capsServer) GetManifest(ctx context.Context, e *pluginv1.Empty) (*pluginv1.Manifest, error) {
+	out, err := s.stubServer.GetManifest(ctx, e)
+	if err == nil {
+		out.Capabilities = s.caps
+	}
+	return out, err
+}

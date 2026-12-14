@@ -396,6 +396,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 			SigningKey: authKey,
 			Leases:     leases,
 			Instance:   instance,
+			Downloads:  st.DownloadTickets,
 		}),
 		ArtifactTickets: auth.NewTicketStore(auth.TicketStoreOptions{
 			TTL:        service.DefaultEnrollmentTTL,

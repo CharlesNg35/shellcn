@@ -14,3 +14,6 @@ func RecheckExportsEveryPage(t interface{ Cleanup(func()) }) {
 	exportRecheckPages = 1
 	t.Cleanup(func() { exportRecheckPages = old })
 }
+
+// MaxAuthCookies is the per-request session and proxy cookie limit.
+const MaxAuthCookies = maxAuthCookies

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,13 +94,15 @@ func applyYAML(sess plugin.Session, content, original string, force bool) (map[s
 	return res.(map[string]any), nil
 }
 
+var maskedLine = regexp.MustCompile(`(?m)^  password: <redacted:[0-9a-f]{12}>\n?`)
+
 func TestSecretYAMLMasksValuesButKeepsKeys(t *testing.T) {
 	_, sess := newFakeSecret(t)
 	content := loadSecretYAML(t, sess)
 	if strings.Contains(content, "c2VjcmV0") || strings.Contains(content, "YWRtaW4=") {
 		t.Fatalf("secret values leaked into the editor: %q", content)
 	}
-	if !strings.Contains(content, "password: <redacted>") || !strings.Contains(content, "user: <redacted>") {
+	if !maskedLine.MatchString(content) || !regexp.MustCompile(`(?m)^  user: <redacted:[0-9a-f]{12}>$`).MatchString(content) {
 		t.Fatalf("secret keys should be listed with masked values: %q", content)
 	}
 }
@@ -118,7 +121,7 @@ func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 	if f.labels["app"] != "db2" {
 		t.Fatalf("label edit not applied: %#v", f.labels)
 	}
-	if c := res["content"].(string); strings.Contains(c, "c2VjcmV0") || !strings.Contains(c, "password: <redacted>") {
+	if c := res["content"].(string); strings.Contains(c, "c2VjcmV0") || !maskedLine.MatchString(c) {
 		t.Fatalf("apply response must stay masked: %q", c)
 	}
 
@@ -131,8 +134,8 @@ func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 	}
 
 	current := loadSecretYAML(t, sess)
-	changed := strings.Replace(current, "user: <redacted>", "user: cm9vdA==", 1)
-	changed = strings.Replace(changed, "  password: <redacted>\n", "", 1)
+	changed := regexp.MustCompile(`user: <redacted:[0-9a-f]+>`).ReplaceAllString(current, "user: cm9vdA==")
+	changed = maskedLine.ReplaceAllString(changed, "")
 	if _, err := applyYAML(sess, changed, current, false); err != nil {
 		t.Fatalf("apply changed data: %v", err)
 	}
@@ -182,5 +185,40 @@ func TestYAMLSaveConflictsWhenObjectChanged(t *testing.T) {
 	}
 	if f.labels["app"] != "mine" || len(f.data) != 2 {
 		t.Fatalf("forced save = labels %#v data %#v", f.labels, f.data)
+	}
+}
+
+func TestSecretYAMLSaveConflictsWhenAValueChangedOnTheServer(t *testing.T) {
+	f, sess := newFakeSecret(t)
+	loaded := loadSecretYAML(t, sess)
+	if strings.Contains(loaded, "c2VjcmV0") {
+		t.Fatalf("the digest must not be the value: %q", loaded)
+	}
+	f.mu.Lock()
+	f.data = map[string]any{"password": "cm90YXRlZA==", "user": "YWRtaW4="}
+	f.rv++
+	f.mu.Unlock()
+
+	mine := strings.Replace(loaded, "app: db", "app: mine", 1)
+	if _, err := applyYAML(sess, mine, loaded, false); !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("a rotated password must make the stale save a conflict, got %v", err)
+	}
+	if f.data["password"] != "cm90YXRlZA==" {
+		t.Fatalf("a stale save reverted the rotated password: %#v", f.data)
+	}
+
+	if _, err := applyYAML(sess, mine, loaded, true); err != nil {
+		t.Fatalf("overwrite: %v", err)
+	}
+	if f.data["password"] != "cm90YXRlZA==" || f.labels["app"] != "mine" {
+		t.Fatalf("overwrite must keep the stored values behind masked keys: data=%#v labels=%#v", f.data, f.labels)
+	}
+}
+
+func TestSecretMaskDigestIsKeyedPerSession(t *testing.T) {
+	_, a := newFakeSecret(t)
+	_, b := newFakeSecret(t)
+	if loadSecretYAML(t, a) == loadSecretYAML(t, b) {
+		t.Fatal("two sessions masked the same value identically: the digest is not keyed")
 	}
 }

@@ -87,6 +87,7 @@ func newTicketStore(t *testing.T, ttl time.Duration) *auth.TicketStore {
 		SigningKey: []byte("0123456789abcdef0123456789abcdef"),
 		Leases:     livelease.NewStoreLeaseRegistry(store.NewMemory().LiveStateLeases),
 		Instance:   livelease.NewInstanceRef("test", "http://test"),
+		Downloads:  store.NewMemory().DownloadTickets,
 	})
 }
 

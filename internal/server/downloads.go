@@ -45,9 +45,13 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s is critical, and a download cannot carry its typed confirmation", plugin.ErrInvalidInput, req.RouteID))
 		return
 	}
-	token, expires := s.deps.Tickets.MintDownload(auth.DownloadTicket{
+	token, expires, err := s.deps.Tickets.MintDownload(ctx, auth.DownloadTicket{
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Params: req.Params, Body: req.Body,
 	})
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, ticketResponse{Ticket: token, ExpiresAt: expires})
 }
 
@@ -76,7 +80,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
 		return
 	}
-	ticket, err := s.deps.Tickets.RedeemDownload(r.URL.Query().Get("ticket"), connID, user.ID)
+	ticket, err := s.deps.Tickets.RedeemDownload(ctx, r.URL.Query().Get("ticket"), connID, user.ID)
 	if err != nil {
 		writeError(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return
@@ -107,7 +111,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	result, err := s.invoke(ctx, res, rc, "")
+	result, params, err := s.execute(ctx, res, rc, "")
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return
@@ -117,5 +121,5 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s does not return a file", plugin.ErrInvalidInput, res.route.ID))
 		return
 	}
-	s.writeDownload(w, r, dl)
+	s.serveDownload(ctx, w, r, res, params, dl)
 }

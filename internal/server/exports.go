@@ -130,9 +130,13 @@ func (s *Server) handleMintExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := json.Marshal(exportTicketBody{ID: id})
-	token, expires := s.deps.Tickets.MintExport(auth.DownloadTicket{
+	token, expires, err := s.deps.Tickets.MintExport(ctx, auth.DownloadTicket{
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Session: sessionDigest(ctx), Body: body,
 	})
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, exportTicketResponse{ID: id, Ticket: token, ExpiresAt: expires})
 }
 
@@ -151,7 +155,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
 		return
 	}
-	ticket, err := s.deps.Tickets.RedeemExport(r.URL.Query().Get("ticket"), connID, user.ID, sessionDigest(ctx))
+	ticket, err := s.deps.Tickets.RedeemExport(ctx, r.URL.Query().Get("ticket"), connID, user.ID, sessionDigest(ctx))
 	if err != nil {
 		writeError(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return

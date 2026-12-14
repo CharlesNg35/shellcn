@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -339,5 +340,37 @@ func TestProxyCookieFixationIsRefused(t *testing.T) {
 	newer := h.sessionMgr.Create("op")
 	if got := get(&http.Cookie{Name: auth.SessionCookieName, Value: newer.ID}, mine); got != http.StatusUnauthorized {
 		t.Errorf("a grant minted by another session of the same user: want 401, got %d", got)
+	}
+}
+
+func TestCookieFloodIsRefusedAndClearedOnBothOrigins(t *testing.T) {
+	h := newHarness(t)
+	_, client := h.openProxy(t, "op", "c-op", "/app")
+	mine := proxyCookieOf(t, h, client, "c-op")
+	app := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID}
+	send := func(url string, extra int, cookies ...*http.Cookie) (int, string) {
+		req, _ := http.NewRequest(http.MethodGet, url, nil)
+		for i := range extra {
+			req.AddCookie(&http.Cookie{Name: auth.ProxyCookieName, Value: fmt.Sprintf("junk-%d", i)})
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode, resp.Header.Get("Clear-Site-Data")
+	}
+	proxyURL := h.proxy.URL + "/api/connections/c-op/proxy/app"
+	if status, _ := send(proxyURL, 3, mine); status != http.StatusOK {
+		t.Fatalf("a few stray cookies must not lock the user out: %d", status)
+	}
+	for _, url := range []string{proxyURL, h.ts.URL + "/api/auth/me"} {
+		status, cleared := send(url, server.MaxAuthCookies, mine, app)
+		if status != http.StatusBadRequest || cleared != `"cookies"` {
+			t.Errorf("%s with a flood of planted cookies: got %d, Clear-Site-Data %q", url, status, cleared)
+		}
 	}
 }

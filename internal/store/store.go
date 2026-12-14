@@ -378,6 +378,7 @@ type Store struct {
 	AIMessages           AIMessageStore
 	LiveStateLeases      LiveStateLeaseStore
 	RevokedSessions      RevokedSessionStore
+	DownloadTickets      DownloadTicketStore
 	QueryHistory         QueryHistoryStore
 	SavedQueries         SavedQueryStore
 	CatalogVersions      CatalogVersionStore

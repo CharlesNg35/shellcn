@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/internal/transport"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -28,7 +29,7 @@ func (c *Connector) Probe(ctx context.Context, in ProbeInput) (plugin.ProbeResul
 		return plugin.ProbeResult{}, nil, fmt.Errorf("%w: protocol %q", plugin.ErrNotFound, in.Protocol)
 	}
 	manifest, _ := c.plugins.Manifest(in.Protocol)
-	prober, ok := plg.(plugin.ConfigProber)
+	prober, ok := pluginregistry.ConfigProberOf(plg)
 	probe := fieldProbe(manifest.Config, in.Field)
 	if !ok || probe == nil {
 		return plugin.ProbeResult{}, nil, fmt.Errorf("%w: field %q cannot be probed", plugin.ErrInvalidInput, in.Field)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/app"
 	"github.com/charlesng35/shellcn/internal/livelease"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/internal/weborigin"
 )
 
@@ -54,15 +55,19 @@ type TicketStoreOptions struct {
 	SigningKey []byte
 	Leases     livelease.LeaseRegistry
 	Instance   livelease.InstanceRef
+	// Downloads holds captured download invocations; without it MintDownload
+	// fails.
+	Downloads store.DownloadTicketStore
 }
 
 // TicketStore mints and redeems short-lived WS tickets. Browsers can't set
 // Authorization on a WS upgrade, so tickets are mandatory.
 type TicketStore struct {
-	ttl      time.Duration
-	key      []byte
-	leases   livelease.LeaseRegistry
-	instance livelease.InstanceRef
+	ttl       time.Duration
+	key       []byte
+	leases    livelease.LeaseRegistry
+	instance  livelease.InstanceRef
+	downloads store.DownloadTicketStore
 }
 
 func NewTicketStore(opts TicketStoreOptions) *TicketStore {
@@ -76,10 +81,11 @@ func NewTicketStore(opts TicketStoreOptions) *TicketStore {
 		panic("auth: ticket lease registry is required")
 	}
 	return &TicketStore{
-		ttl:      opts.TTL,
-		key:      append([]byte(nil), opts.SigningKey...),
-		leases:   opts.Leases,
-		instance: opts.Instance,
+		ttl:       opts.TTL,
+		key:       append([]byte(nil), opts.SigningKey...),
+		leases:    opts.Leases,
+		instance:  opts.Instance,
+		downloads: opts.Downloads,
 	}
 }
 

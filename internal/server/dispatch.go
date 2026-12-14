@@ -417,13 +417,13 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 	}
 	defer cleanup()
 
-	result, herr := s.invoke(ctx, res, rc, confirmation)
+	result, params, herr := s.execute(ctx, res, rc, confirmation)
 	if herr != nil {
 		writeError(w, s.deps.Logger, herr)
 		return
 	}
 	if dl, ok := result.(*plugin.Download); ok {
-		s.writeDownload(w, r, dl)
+		s.serveDownload(ctx, w, r, res, params, dl)
 		return
 	}
 	if res.route.RevealsSecret || len(res.route.ShowOnce) > 0 || !res.route.Redaction().Empty() {
@@ -433,26 +433,39 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 }
 
 // invoke is the shared validation, confirmation, handler, metrics, and audit
-// core. confirmation is what the person typed to confirm a critical request.
+// core for a caller that consumes the result itself, so a download is audited
+// as soon as its handler returns. confirmation is what the person typed to
+// confirm a critical request.
 func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext, confirmation string) (any, error) {
+	result, params, err := s.execute(ctx, res, rc, confirmation)
+	if _, isDownload := result.(*plugin.Download); isDownload && err == nil {
+		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
+	}
+	return result, err
+}
+
+// execute validates, runs and audits a route, except that a download's audit
+// waits for serveDownload, which knows whether the file reached the client;
+// the params it returns are what that audit records.
+func (s *Server) execute(ctx context.Context, res resolved, rc *plugin.RequestContext, confirmation string) (any, map[string]string, error) {
 	if err := rc.ValidateSchema(res.route.Input); err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		return nil, err
+		return nil, nil, err
 	}
 	need, err := res.route.RequestConfirmation(rc, res.conn.Name)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		return nil, err
+		return nil, nil, err
 	}
 	confirmed, err := checkConfirmation(need, confirmation, actionLabel(res.plg, res.route.ID))
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
-		return nil, err
+		return nil, nil, err
 	}
 	if res.route.Method != plugin.MethodGet && plugin.EchoesRedactedValue(rc.Body(), plugin.RedactionOf(res.plg.Routes())) {
 		err := fmt.Errorf("%w: a hidden value cannot be saved; enter the new value or leave the field unchanged", plugin.ErrInvalidInput)
 		s.auditEvent(ctx, res, models.AuditError, err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	start := time.Now()
@@ -468,13 +481,14 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 	params := withConfirmation(withAuditDetails(res.params, rc.AuditDetails()), confirmed)
 	if herr != nil {
 		s.auditEventParams(ctx, res, auditResult(herr), params, herr)
-		return nil, herr
+		return nil, nil, herr
+	}
+	if _, isDownload := result.(*plugin.Download); isDownload {
+		return result, params, nil
 	}
 	s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
-	if _, isDownload := result.(*plugin.Download); isDownload {
-		return result, nil
-	}
-	return maskRouteResult(res.route, result)
+	masked, err := maskRouteResult(res.route, result)
+	return masked, params, err
 }
 
 // maskRouteResult applies a route's response masking. Every path that hands a
@@ -539,10 +553,58 @@ func (s *Server) callRoute(ctx context.Context, user models.User, connID, routeI
 	return result, cancel, err
 }
 
-func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugin.Download) {
+// serveDownload writes dl and then audits what happened to it: a download that
+// stops part way is recorded as an error with the bytes sent, not as allowed.
+// A transfer that broke for a reason other than the client leaving then aborts
+// the connection, so the browser does not keep a truncated file as complete.
+func (s *Server) serveDownload(ctx context.Context, w http.ResponseWriter, r *http.Request, res resolved, params map[string]string, dl *plugin.Download) {
+	sent, err := s.writeDownload(w, r, dl)
+	if err == nil {
+		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
+		return
+	}
+	s.auditEventParams(ctx, res, models.AuditError, params, fmt.Errorf("download stopped after %d bytes: %w", sent, err))
+	var broken *streamBreak
+	if errors.As(err, &broken) && !isBenignStreamError(broken.err) {
+		if s.deps.Logger != nil {
+			s.deps.Logger.Warn("download stream failed", "err", broken.err)
+		}
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// streamBreak is a failure after the response headers went out, when only
+// aborting the connection can tell the client the file is incomplete.
+type streamBreak struct{ err error }
+
+func (e *streamBreak) Error() string { return e.err.Error() }
+func (e *streamBreak) Unwrap() error { return e.err }
+
+// countingWriter counts the body bytes written and keeps the first write error.
+type countingWriter struct {
+	http.ResponseWriter
+	n   int64
+	err error
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(p)
+	c.n += int64(n)
+	if err != nil && c.err == nil {
+		c.err = err
+	}
+	return n, err
+}
+
+func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+// writeDownload writes dl and reports the body bytes sent and why it stopped
+// short, if it did. Failures before the headers are answered as errors here.
+func (s *Server) writeDownload(rw http.ResponseWriter, r *http.Request, dl *plugin.Download) (int64, error) {
+	w := &countingWriter{ResponseWriter: rw}
 	if dl == nil || (dl.Body == nil && dl.Seeker == nil && dl.OpenRange == nil) {
 		writeError(w, s.deps.Logger, plugin.ErrNotFound)
-		return
+		return 0, plugin.ErrNotFound
 	}
 	name := path.Base(dl.Name)
 	if name == "." || name == "/" || name == "" {
@@ -568,7 +630,10 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 	if dl.Seeker != nil {
 		defer func() { _ = dl.Seeker.Close() }()
 		http.ServeContent(w, r, name, dl.ModTime, dl.Seeker)
-		return
+		if w.err != nil {
+			return w.n, &streamBreak{w.err}
+		}
+		return w.n, nil
 	}
 
 	if dl.OpenRange != nil && dl.Size >= 0 {
@@ -577,7 +642,7 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 		if status == http.StatusRequestedRangeNotSatisfiable {
 			h.Set("Content-Range", fmt.Sprintf("bytes */%d", dl.Size))
 			writeJSON(w, status, errorEnvelope{Error: "range not satisfiable"})
-			return
+			return 0, errors.New("range not satisfiable")
 		}
 		off, n := int64(0), dl.Size
 		if status == http.StatusPartialContent {
@@ -589,7 +654,7 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 				h.Del(k)
 			}
 			writeError(w, s.deps.Logger, err)
-			return
+			return 0, err
 		}
 		defer func() { _ = body.Close() }()
 		if status == http.StatusPartialContent {
@@ -597,10 +662,10 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 		}
 		h.Set("Content-Length", strconv.FormatInt(n, 10))
 		w.WriteHeader(status)
-		if r.Method != http.MethodHead {
-			s.streamBody(io.LimitReader(body, n), w)
+		if r.Method == http.MethodHead {
+			return 0, nil
 		}
-		return
+		return w.n, streamBody(io.LimitReader(body, n), w)
 	}
 
 	defer func() { _ = dl.Body.Close() }()
@@ -608,9 +673,10 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 		h.Set("Content-Length", strconv.FormatInt(dl.Size, 10))
 	}
 	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		s.streamBody(dl.Body, w)
+	if r.Method == http.MethodHead {
+		return 0, nil
 	}
+	return w.n, streamBody(dl.Body, w)
 }
 
 // resolveRange parses a single byte range.
@@ -660,15 +726,11 @@ func resolveRange(header string, size int64) (start, length int64, status int) {
 // point can't become an error status, so the connection is aborted instead:
 // ending the response normally would hand the browser a truncated file that
 // looks complete.
-func (s *Server) streamBody(src io.Reader, w http.ResponseWriter) {
-	_, err := io.Copy(w, src)
-	if err == nil || isBenignStreamError(err) {
-		return
+func streamBody(src io.Reader, w *countingWriter) error {
+	if _, err := io.Copy(w, src); err != nil {
+		return &streamBreak{err}
 	}
-	if s.deps.Logger != nil {
-		s.deps.Logger.Warn("download stream failed", "err", err)
-	}
-	panic(http.ErrAbortHandler)
+	return nil
 }
 
 func isBenignStreamError(err error) bool {

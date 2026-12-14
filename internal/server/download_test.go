@@ -49,7 +49,7 @@ func serveDownload(t *testing.T, method, rangeHdr string, dl *plugin.Download) *
 		r.Header.Set("Range", rangeHdr)
 	}
 	rec := httptest.NewRecorder()
-	(&Server{}).writeDownload(rec, r, dl)
+	_, _ = (&Server{}).writeDownload(rec, r, dl)
 	return rec
 }
 

@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'Download and export links carry an opaque single-use ticket; the route, params and request body stay on the server (stored as a SHA-256 of the ticket) instead of travelling in a signed URL. A download is audited by how it ended, with the bytes sent when it broke. A Kubernetes Secret value changed on the server makes a stale YAML save a conflict. A request carrying a flood of planted session or proxy cookies is refused and the cookies are cleared.'
+time: 2026-12-14T18:00:00.000000000Z

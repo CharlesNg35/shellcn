@@ -117,7 +117,7 @@ func validateProber(p plugin.Plugin, m plugin.Manifest) error {
 	if !m.Config.HasProbes() {
 		return nil
 	}
-	if _, ok := p.(plugin.ConfigProber); !ok {
+	if _, ok := ConfigProberOf(p); !ok {
 		return fmt.Errorf("config declares a field probe but the plugin does not implement ConfigProber")
 	}
 	return nil

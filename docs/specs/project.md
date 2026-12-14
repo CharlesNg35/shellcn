@@ -1521,7 +1521,12 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
 - **Known limits of same-site hosting.** A proxied page can set many large cookies
   on the shared site ("cookie bombing"). It cannot replace or read the app session,
   but it can push requests past a front proxy's header size limit, which then
-  answers 400 until the user clears the site's cookies. A ShellCN user who can open
+  answers 400 until the user clears the site's cookies. A request that reaches
+  ShellCN with more than 16 session or proxy cookies (a browser sends at most one
+  per path, so the rest were planted) is refused with `Clear-Site-Data:
+  "cookies"`, which signs the user out and ends the flood; a flood of other cookie
+  names, or one the front proxy refuses first, still needs the cookies cleared by
+  hand. A ShellCN user who can open
   a connection can also hand another user of that same connection a
   `proxy-auth` link minted by themselves; following it swaps that connection's
   proxy session to the sender's identity. Both users already reach the same
