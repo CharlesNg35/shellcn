@@ -160,10 +160,13 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 	if strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.") == "" {
 		name = "export"
 	}
-	cut, err := cutAtFirstPage(src, spec.MaxRows)
+	peeked, err := cutAtFirstPage(src, spec.MaxRows)
 	if err != nil {
 		return res, err
 	}
+	// A total can be stale: it may name the file, but only rows seen decide
+	// whether the export was cut.
+	cut := peeked
 	if !cut && o.total != nil {
 		total, ok := o.total()
 		cut = ok && total > spec.MaxRows
@@ -220,7 +223,7 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 			break
 		}
 	}
-	if cut && res.Rows == spec.MaxRows {
+	if peeked && res.Rows == spec.MaxRows {
 		res.Truncated = true
 	}
 	if err := out.end(res); err != nil {

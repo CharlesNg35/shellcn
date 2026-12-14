@@ -310,6 +310,18 @@ func TestAFirstPageThatFillsTheCapNamesTheFileOnlyWhenRowsRemain(t *testing.T) {
 	}
 }
 
+func TestAStaleTotalNeverMarksACompleteExportTruncated(t *testing.T) {
+	w := httptest.NewRecorder()
+	res, err := Serve(context.Background(), w, Spec{Format: NDJSON, MaxRows: 5, Name: "orders"}, scripted{"": {3, "A"}, "A": {2, ""}}.pager(),
+		WithTotal(func() (int, bool) { return 6, true }))
+	if err != nil || res.Truncated || res.Rows != 5 || res.Outcome(err) != Complete {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if strings.Contains(w.Body.String(), "$export") {
+		t.Fatalf("a complete export carries a truncation trailer: %q", w.Body.String())
+	}
+}
+
 func TestListStateNoticesATotalThatMoved(t *testing.T) {
 	totals := []int{3, 2}
 	call := 0
