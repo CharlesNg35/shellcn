@@ -105,6 +105,10 @@ func appendCSVField(dst []byte, s string, number bool) []byte {
 	return append(dst, '"')
 }
 
+// ignoredLead is what a spreadsheet may skip before reading a formula sign:
+// whitespace and the byte-order mark (the same set as JavaScript's \s).
+func ignoredLead(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
 func looksLikeFormula(s string) bool {
 	if s == strings.TrimSpace(s) && numericText.MatchString(s) {
 		return false
@@ -112,7 +116,7 @@ func looksLikeFormula(s string) bool {
 	if strings.HasPrefix(s, "\t") || strings.HasPrefix(s, "\r") {
 		return true
 	}
-	t := strings.TrimLeftFunc(s, unicode.IsSpace)
+	t := strings.TrimLeftFunc(s, ignoredLead)
 	return t != "" && strings.ContainsRune("=+-@\uFF1D\uFF0B\uFF0D\uFF20", []rune(t)[0])
 }
 

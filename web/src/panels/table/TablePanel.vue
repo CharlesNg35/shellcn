@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePanelLive } from "@/composables/panelLifecycle";
 import { exactNumber, numericError } from "@/lib/exactNumber";
 import { rowKey, rowLinks, rowRef, withRowRef } from "@/types/projection";
 import {
@@ -401,6 +402,15 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
+// Files and notifications carry the name the user sees for this view.
+const panelLive = usePanelLive();
+const exportName = computed(
+  () =>
+    panelLive.title.value ||
+    props.resource?.name ||
+    props.source?.routeId ||
+    "export",
+);
 function startExport(
   spec: StreamedExportSpec,
   onError: (message: string) => void,
@@ -2296,7 +2306,7 @@ onUnmounted(() => {
         :density-locked="densityLocked"
         :loading="loading"
         :exportable="canExport"
-        :export-name="source?.routeId ?? 'export'"
+        :export-name="exportName"
         :export-columns="visibleColumns.map((c) => c.key)"
         :rows="rows"
         :first="first"

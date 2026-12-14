@@ -42,7 +42,7 @@ function setup(start = vi.fn<Start>(async () => "x1")) {
   const scope = effectScope();
   const exp = scope.run(() =>
     useExportAll({
-      name: () => "rows",
+      name: () => "Users",
       columns: () => ["id", "name"],
       connectionId: () => "c1",
       start,
@@ -71,7 +71,7 @@ describe("useExportAll", () => {
     expect(start.mock.calls[0][0]).toEqual({
       format: "ndjson",
       columns: ["id", "name"],
-      name: "rows",
+      name: "Users",
       maxRows: EXPORT_MAX_ROWS,
     });
     expect(exp.phase.value).toBe("preparing");
@@ -83,7 +83,7 @@ describe("useExportAll", () => {
     expect(exp.running.value).toBe(false);
     expect(addToast.mock.calls[0][0]).toMatchObject({
       severity: "success",
-      summary: "Exported 4,000 rows",
+      summary: "Exported 4,000 rows of Users (NDJSON)",
     });
   });
 
@@ -95,7 +95,7 @@ describe("useExportAll", () => {
     await run;
     expect(addToast.mock.calls[0][0]).toMatchObject({
       severity: "warn",
-      summary: `Exported the first ${EXPORT_MAX_ROWS.toLocaleString()} rows`,
+      summary: `Exported the first ${EXPORT_MAX_ROWS.toLocaleString()} rows of Users (CSV)`,
     });
   });
 

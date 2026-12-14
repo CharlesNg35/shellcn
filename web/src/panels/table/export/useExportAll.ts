@@ -58,17 +58,21 @@ export function useExportAll(opts: ExportAllOptions) {
     return true;
   }
 
-  function fail(ctrl: AbortController, message: string): void {
+  function fail(ctrl: AbortController, what: string, message: string): void {
     if (!settle(ctrl)) return;
     toast.add({
       severity: "error",
-      summary: "Export failed",
+      summary: `Export of ${what} failed`,
       detail: message,
       life: 6000,
     });
   }
 
-  function report(ctrl: AbortController, st: StreamedExportStatus): void {
+  function report(
+    ctrl: AbortController,
+    what: string,
+    st: StreamedExportStatus,
+  ): void {
     if (!settle(ctrl)) return;
     const rows = st.rows.toLocaleString();
     const shifted = st.changed
@@ -78,7 +82,7 @@ export function useExportAll(opts: ExportAllOptions) {
       case "complete":
         toast.add({
           severity: shifted ? "warn" : "success",
-          summary: `Exported ${rows} rows`,
+          summary: `Exported ${rows} rows of ${what}`,
           detail: shifted.trim() || undefined,
           life: shifted ? 8000 : 4000,
         });
@@ -86,7 +90,7 @@ export function useExportAll(opts: ExportAllOptions) {
       case "truncated":
         toast.add({
           severity: "warn",
-          summary: `Exported the first ${rows} rows`,
+          summary: `Exported the first ${rows} rows of ${what}`,
           detail: `Stopped at the ${st.maxRows.toLocaleString()}-row limit; narrow the view with a filter to export the rest.${shifted}`,
           life: 8000,
         });
@@ -94,7 +98,7 @@ export function useExportAll(opts: ExportAllOptions) {
       case "aborted":
         toast.add({
           severity: "info",
-          summary: "Export stopped",
+          summary: `Export of ${what} stopped`,
           detail: `${rows} rows were written before it stopped.`,
           life: 4000,
         });
@@ -102,14 +106,18 @@ export function useExportAll(opts: ExportAllOptions) {
       default:
         toast.add({
           severity: "error",
-          summary: "Export failed",
+          summary: `Export of ${what} failed`,
           detail: st.error || `It stopped after ${rows} rows.`,
           life: 8000,
         });
     }
   }
 
-  async function follow(id: string, ctrl: AbortController): Promise<void> {
+  async function follow(
+    id: string,
+    ctrl: AbortController,
+    what: string,
+  ): Promise<void> {
     const since = Date.now();
     while (!ctrl.signal.aborted) {
       await wait(EXPORT_POLL_MS, ctrl.signal);
@@ -123,13 +131,14 @@ export function useExportAll(opts: ExportAllOptions) {
         if (ctrl.signal.aborted) return;
         fetched.value = st.rows;
         phase.value = st.state === "preparing" ? "preparing" : "running";
-        if (st.state === "done") return report(ctrl, st);
+        if (st.state === "done") return report(ctrl, what, st);
       } catch (e) {
         if (ctrl.signal.aborted) return;
         const unknown = e instanceof ApiError && e.status === 404;
         if (!unknown || Date.now() - since > UNKNOWN_GRACE_MS) {
           return fail(
             ctrl,
+            what,
             unknown ? "The export never started." : (e as Error).message,
           );
         }
@@ -143,6 +152,9 @@ export function useExportAll(opts: ExportAllOptions) {
     running.value = true;
     phase.value = "preparing";
     fetched.value = 0;
+    // The toast and its notification entry name the table and format, since
+    // the export can end after the user left the view.
+    const what = `${opts.name()} (${format.toUpperCase()})`;
     try {
       const id = await opts.start(
         {
@@ -151,13 +163,13 @@ export function useExportAll(opts: ExportAllOptions) {
           name: opts.name(),
           maxRows: EXPORT_MAX_ROWS,
         },
-        (message) => fail(ctrl, message),
+        (message) => fail(ctrl, what, message),
       );
       if (ctrl.signal.aborted) return;
       current = { id, ctrl };
-      await follow(id, ctrl);
+      await follow(id, ctrl, what);
     } catch (e) {
-      fail(ctrl, (e as Error).message);
+      fail(ctrl, what, (e as Error).message);
     }
   }
 
