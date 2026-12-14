@@ -161,9 +161,18 @@ test("files: rename checks the name and properties change mode and group", async
   await props.getByPlaceholder("name or id").nth(1).fill(gid);
   await snapCurrent(page, "properties");
   await props.getByRole("button", { name: "Apply" }).click();
+  const access = page.getByRole("dialog", { name: "Change access" });
+  await expect(access).toBeVisible();
+  await expect(props).toBeHidden();
   await snapCurrent(page, "access-confirm");
+  await page.keyboard.press("Escape");
+  await expect(access).toBeHidden();
+  await expect(props).toContainText("0744");
+  await expect(props.getByPlaceholder("name or id").nth(1)).toHaveValue(gid);
+  await props.getByRole("button", { name: "Apply" }).click();
   await confirmAccess(page, "a.txt");
   await expect(props).toBeHidden();
+  await expect(row(page, "a.txt")).toBeFocused();
   await expect
     .poll(() => sh(`stat -c '%a %g' ${dir}/a.txt`))
     .toBe(`744 ${gid}`);

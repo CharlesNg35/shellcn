@@ -118,6 +118,7 @@ const renameTaken = computed(() =>
 
   <FileChmodDialog
     v-model:visible="a.chmodOpen.value"
+    :resume="a.resuming.value"
     :count="count"
     :initial-mode="a.chmodInitialMode.value"
     :has-folders="a.selectionFolders.value > 0"
@@ -128,6 +129,7 @@ const renameTaken = computed(() =>
   <FilePropertiesDialog
     v-if="selected"
     v-model:visible="a.propertiesOpen.value"
+    :resume="a.resuming.value"
     :entry="selected"
     :can-chmod="props.routes.canChmod.value"
     :can-chown="props.routes.canChown.value"
