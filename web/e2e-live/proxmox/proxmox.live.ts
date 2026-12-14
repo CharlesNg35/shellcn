@@ -217,32 +217,33 @@ test.describe("proxmox (fake PVE API)", () => {
       "Leave empty to restore each disk to the storage it was backed up from.",
     );
     await dialog.getByText("Overwrite existing guest").click();
-    await expect(
-      dialog.getByText(
-        "VM 100 (web) and its current disks are replaced. This cannot be undone.",
-      ),
-    ).toBeVisible();
-    await expect(dialog).not.toContainText(
-      "into VM 100 (web). VM 100 (web) and its",
+    await expect(dialog).toContainText(
+      "Restore this backup archive into VM 100 (web). VM 100 (web) and its current disks are replaced.",
     );
-    const prompt = dialog.locator("label strong");
-    await expect(prompt).toHaveText("100");
     const go = dialog.getByRole("button", { name: "Restore", exact: true });
-    await expect(go).toBeDisabled();
-    await snapDialogAtWidths(page, "restore-awaiting-confirm");
 
-    // The prompt follows the VMID as it is typed, before the field blurs.
+    // Escape on an open suggestion list closes the list, not the dialog.
     await vmid.click();
     await vmid.press("End");
     await vmid.pressSequentially("0");
-    await expect(prompt).toHaveText("1000");
+    await expect(vmid).toHaveValue("1000");
     await expect(vmid).toBeFocused();
     await vmid.press("Backspace");
-    await expect(prompt).toHaveText("100");
+    await expect(vmid).toHaveValue("100");
     await expect(suggestions).toContainText("VM 100 (web)");
     await vmid.press("Escape");
     await expect(suggestions).toBeHidden();
     await expect(dialog).toBeVisible();
+
+    // Overwriting is critical: the gateway holds the request until the VMID
+    // is typed, and nothing reaches Proxmox before that.
+    await go.click();
+    const prompt = dialog.locator("label strong");
+    await expect(prompt).toHaveText("100");
+    await expect(dialog).toContainText("This cannot be undone.");
+    await expect(go).toBeDisabled();
+    expect((await restores()).length).toBe(before);
+    await snapDialogAtWidths(page, "restore-awaiting-confirm");
 
     await dialog.getByRole("textbox").last().fill("100");
     await expect(go).toBeEnabled();
