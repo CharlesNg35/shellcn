@@ -170,6 +170,23 @@ describe("dashboard arrange mode", () => {
     expect(setPreference).toHaveBeenCalledTimes(2);
   });
 
+  it("starts a keyboard-opened menu on its first enabled item", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    await w.find("[data-test=dashboard-arrange]").trigger("click");
+    await w
+      .find("[data-test=dashboard-cell-arrange][data-cell-key=mem]")
+      .trigger("click", { detail: 0 });
+    await flushPromises();
+    const list = document.querySelector<HTMLElement>("[role=menu]")!;
+    const active = list.getAttribute("aria-activedescendant");
+    expect(active).toBeTruthy();
+    expect(document.getElementById(active!)?.textContent).toContain(
+      "Move first",
+    );
+    w.unmount();
+  });
+
   it("returns focus to the handle when its menu closes without focusing it", async () => {
     const w = mountGrid();
     await flushPromises();

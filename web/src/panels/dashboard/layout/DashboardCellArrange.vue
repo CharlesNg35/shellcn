@@ -4,6 +4,7 @@ import Button from "primevue/button";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import AppIcon from "@/components/AppIcon.vue";
+import { focusFirstMenuItem } from "@/lib/menuFirstItem";
 import {
   MAX_ROWS,
   MAX_SPAN,
@@ -31,6 +32,19 @@ const emit = defineEmits<{
 
 const menu = ref<InstanceType<typeof Menu> | null>(null);
 const trigger = ref<ComponentPublicInstance | null>(null);
+
+// A menu opened from the keyboard starts on its first item (the APG menu
+// button pattern).
+let openedByKey = false;
+function toggleMenu(event: MouseEvent): void {
+  openedByKey = event.detail === 0;
+  menu.value?.toggle(event);
+}
+function onMenuFocus(event: Event): void {
+  if (!openedByKey) return;
+  openedByKey = false;
+  focusFirstMenuItem(event.target);
+}
 
 // The popup Menu leaves focus on <body> when it closes; give it back to the
 // handle unless the user already moved it somewhere else.
@@ -145,13 +159,19 @@ function onKeydown(event: KeyboardEvent): void {
     :data-cell-key="cellKey"
     data-test="dashboard-cell-arrange"
     @keydown="onKeydown"
-    @click="menu?.toggle($event)"
+    @click="toggleMenu"
   >
     <template #icon>
       <AppIcon :icon="{ type: 'lucide', value: 'grip-vertical' }" :size="14" />
     </template>
   </Button>
-  <Menu ref="menu" :model="items" popup @hide="restoreFocus">
+  <Menu
+    ref="menu"
+    :model="items"
+    popup
+    @hide="restoreFocus"
+    @focus="onMenuFocus"
+  >
     <template #itemicon="{ item }">
       <AppIcon
         :icon="{ type: 'lucide', value: String(item.icon ?? 'dot') }"
