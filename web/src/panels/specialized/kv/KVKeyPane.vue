@@ -79,7 +79,7 @@ const tableVirtualScroller = computed(() =>
         v-model="filterText"
         placeholder="Filter keys…"
         aria-label="Filter keys"
-        class="min-w-0 flex-1 basis-40"
+        class="min-w-0 flex-1 basis-24"
       />
       <SelectButton
         v-if="hasTree"
@@ -100,6 +100,8 @@ const tableVirtualScroller = computed(() =>
         type="button"
         severity="secondary"
         class="shrink-0"
+        aria-label="Refresh keys"
+        title="Refresh keys"
         :disabled="keys.loading.value"
         @click="emit('refresh')"
       >
@@ -108,7 +110,6 @@ const tableVirtualScroller = computed(() =>
           :size="14"
           :loading="keys.loading.value"
         />
-        Refresh
       </Button>
       <Button
         v-if="canShowCreate"

@@ -552,7 +552,7 @@ describe("specialized panels", () => {
     expect(selectedKVKey(w)).toBe("session:2");
     await w
       .findAllComponents(Button)
-      .find((button) => button.text().includes("Refresh"))!
+      .find((button) => button.attributes("aria-label") === "Refresh keys")!
       .trigger("click");
     await flushPromises();
 
@@ -621,7 +621,7 @@ describe("specialized panels", () => {
     const refresh = () =>
       w
         .findAllComponents(Button)
-        .find((button) => button.text().includes("Refresh"))!;
+        .find((button) => button.attributes("aria-label") === "Refresh keys")!;
     await refresh().trigger("click");
 
     expect(refresh().find(".animate-spin").exists()).toBe(true);
@@ -683,7 +683,7 @@ describe("specialized panels", () => {
 
     await w
       .findAllComponents(Button)
-      .find((button) => button.text().includes("Refresh"))!
+      .find((button) => button.attributes("aria-label") === "Refresh keys")!
       .trigger("click");
     await flushPromises();
 
