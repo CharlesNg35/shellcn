@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { megabytes } from "../heap";
+import { report } from "../result-grid-perf-helpers";
 import { probeServer } from "../server";
 import { uniqueName } from "../fixtures";
 import { expect, main, test } from "../smoke";
@@ -148,12 +149,32 @@ test("a 20,000-entry folder opens on its first page", async ({
   await recordServerMemory("before 20k listing");
   await connectLive("sftp");
   await openFolder(page, "data");
+  const firstPaint = Date.now();
   await openFolder(page, "many");
   await expect(
     main(page).getByRole("row", { name: "file-00001.txt", exact: true }),
   ).toBeVisible({ timeout: 30_000 });
+  const firstMs = Date.now() - firstPaint;
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
   await recordServerMemory("after 20k listing");
+
+  // Later pages come from the listing the first page read, not a new read of
+  // all 20,000 entries each.
+  const timings: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const started = Date.now();
+    const answered = page.waitForResponse(
+      (r) => r.url().includes(".list") && r.url().includes("cursor="),
+    );
+    await page.getByRole("button", { name: "Load more" }).click();
+    await answered;
+    timings.push(Date.now() - started);
+    await expect(page.getByRole("button", { name: "Load more" })).toBeEnabled();
+  }
+  report("20k first page, then Load more (ms)", [firstMs, ...timings]);
+  await expect(
+    main(page).getByText("Showing 3000 items (+more)"),
+  ).toBeVisible();
 });
 
 test("a refresh after an operation keeps the pages Load more showed", async ({

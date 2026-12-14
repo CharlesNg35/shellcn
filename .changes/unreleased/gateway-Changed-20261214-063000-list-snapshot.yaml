@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: In SFTP, FTP, FTPS, SMB and WebDAV, Load more pages a large folder from the listing its first page read, instead of reading and sorting the whole folder again for each page, and the pages no longer repeat or skip entries while the folder changes
+time: 2026-12-14T06:30:00.000000+00:00

@@ -226,6 +226,7 @@ func (s *Session) Close() error {
 }
 
 type Client struct {
+	filesystem.Snapshots
 	share        *smb2.Share
 	root         string
 	linksVisible bool

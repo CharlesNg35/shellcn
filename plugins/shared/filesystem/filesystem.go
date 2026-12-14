@@ -5,7 +5,6 @@ package filesystem
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -302,10 +300,7 @@ func (h handlers) list(rc *plugin.RequestContext) (any, error) {
 	if pager, ok := fs.(DirPager); ok {
 		page, err = listPage(rc.Ctx, fs, pager, p, req)
 	} else {
-		var infos []os.FileInfo
-		if infos, err = fs.ReadDir(rc.Ctx, p); err == nil {
-			page = listWindow(rc.Ctx, fs, p, infos, req)
-		}
+		page, err = listFolder(rc.Ctx, fs, p, req)
 	}
 	if err != nil {
 		return nil, mapClientError(fs, err)
@@ -324,15 +319,6 @@ func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plug
 		return FilePage{}, err
 	}
 	return FilePage{Items: dirEntries(ctx, fs, p, infos), NextCursor: next, Path: p, Truncated: next != ""}, nil
-}
-
-// listWindow orders the whole folder, which needs only each link's kind, and
-// resolves link targets and owners for the requested page alone.
-func listWindow(ctx context.Context, fs Client, dir string, infos []os.FileInfo, req plugin.PageRequest) FilePage {
-	ordered := orderInfos(ctx, fs, dir, infos)
-	offset, end, next := pageWindow(len(ordered), req)
-	total := len(ordered)
-	return FilePage{Items: entriesOf(ctx, fs, dir, ordered[offset:end]), NextCursor: next, Total: &total, Path: dir, Truncated: next != ""}
 }
 
 func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []FileEntry {
@@ -928,33 +914,6 @@ func fileEntry(p string, info os.FileInfo) FileEntry {
 		ModTime: info.ModTime(),
 		Mode:    info.Mode().String(),
 	}
-}
-
-func pageWindow(total int, req plugin.PageRequest) (offset, end int, next string) {
-	offset = cursorOffset(req.Cursor)
-	if offset < 0 || offset > total {
-		offset = 0
-	}
-	end = min(offset+pageLimit(req.Limit), total)
-	if end < total {
-		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end)))
-	}
-	return offset, end, next
-}
-
-func cursorOffset(cursor string) int {
-	if cursor == "" {
-		return 0
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
-		return 0
-	}
-	n, err := strconv.Atoi(string(raw))
-	if err != nil {
-		return 0
-	}
-	return n
 }
 
 // MimeFor returns the MIME type for a path by file extension, or "" if unknown.

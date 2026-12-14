@@ -189,6 +189,7 @@ func (s *Session) Close() error {
 }
 
 type Client struct {
+	filesystem.Snapshots
 	client *gowebdav.Client
 	// exclusive sends every PUT with If-None-Match: *, so the server refuses
 	// to create over anything already at the path.
