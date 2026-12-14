@@ -12,6 +12,7 @@ import {
   uploadFiles,
   routePath,
   watch,
+  type WatchOptions,
 } from "./dataSource";
 import { setCsrfToken } from "./client";
 import { useScopeStore } from "../stores/scope";
@@ -463,9 +464,7 @@ describe("dataSource resolver", () => {
     stop();
   });
 
-  it("backs off reconnects during an outage and resets once a socket opens", async () => {
-    vi.useFakeTimers();
-    installFetch(() => ({ body: { ticket: "t1" } }));
+  function backoffWatch(extra: Partial<WatchOptions> = {}) {
     const sockets: FakeSocket[] = [];
     const stop = watch(
       "conn",
@@ -480,28 +479,126 @@ describe("dataSource resolver", () => {
         },
         reconnectMs: 100,
         maxReconnectMs: 400,
+        stableMs: 1_000,
+        random: () => 0.5,
+        ...extra,
       },
     );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sockets).toHaveLength(1);
-
-    const failAndWait = async (ms: number) => {
-      sockets.at(-1)!.emit("close");
+    // Drops the newest socket and checks the next one opens after exactly ms.
+    const failAndWait = async (ms: number, ev?: unknown) => {
+      sockets.at(-1)!.emit("close", ev);
       const before = sockets.length;
       await vi.advanceTimersByTimeAsync(ms - 1);
       expect(sockets).toHaveLength(before);
       await vi.advanceTimersByTimeAsync(1);
       expect(sockets).toHaveLength(before + 1);
     };
+    return { sockets, stop, failAndWait };
+  }
+
+  it("backs off reconnects during an outage and resets once a socket stays open", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const { sockets, stop, failAndWait } = backoffWatch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+
     await failAndWait(100);
     await failAndWait(200);
     await failAndWait(400);
     await failAndWait(400);
 
     sockets.at(-1)!.emit("open");
+    await vi.advanceTimersByTimeAsync(1_000);
     await failAndWait(100);
 
     stop();
+    vi.useRealTimers();
+  });
+
+  it("keeps backing off when a server accepts and closes at once", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const { sockets, stop, failAndWait } = backoffWatch();
+    await vi.advanceTimersByTimeAsync(0);
+
+    for (const ms of [100, 200, 400, 400]) {
+      sockets.at(-1)!.emit("open");
+      await vi.advanceTimersByTimeAsync(10);
+      await failAndWait(ms, { code: 1011 });
+    }
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it("resets the backoff once a socket carries a frame", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const { sockets, stop, failAndWait } = backoffWatch();
+    await vi.advanceTimersByTimeAsync(0);
+    await failAndWait(100);
+    await failAndWait(200);
+
+    sockets.at(-1)!.emit("open");
+    sockets.at(-1)!.emit("message", {
+      data: JSON.stringify({ type: "updated", ref: { kind: "x" } }),
+    });
+    await failAndWait(100);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it("spreads reconnects by ±20% jitter", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const low = backoffWatch({ random: () => 0 });
+    const high = backoffWatch({ random: () => 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    await low.failAndWait(80);
+    await high.failAndWait(120);
+    low.stop();
+    high.stop();
+    vi.useRealTimers();
+  });
+
+  it("stops retrying once access ended or the ticket is refused, and says so once", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const onEnded = vi.fn();
+    const ended = backoffWatch({ onEnded });
+    await vi.advanceTimersByTimeAsync(0);
+    ended.sockets[0].emit("open");
+    ended.sockets[0].emit("close", { code: 4403, reason: "access revoked" });
+    ended.sockets[0].emit("error");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ended.sockets).toHaveLength(1);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(onEnded).toHaveBeenCalledWith("access revoked");
+    ended.stop();
+
+    installFetch(() => ({ status: 403, body: { error: "forbidden" } }));
+    const onRefused = vi.fn();
+    const refused = backoffWatch({ onEnded: onRefused });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refused.sockets).toHaveLength(0);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    refused.stop();
+    vi.useRealTimers();
+  });
+
+  it("does not report an end for a retryable drop or a stop", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const onEnded = vi.fn();
+    const w = backoffWatch({ onEnded });
+    await vi.advanceTimersByTimeAsync(0);
+    await w.failAndWait(100, { code: 4429 });
+    await w.failAndWait(200, { code: 1011 });
+    w.stop();
+    w.sockets.at(-1)!.emit("close", { code: 4403 });
+    expect(onEnded).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

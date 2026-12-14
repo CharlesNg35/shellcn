@@ -135,6 +135,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useDockStore } from "@/stores/dock";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
+import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
 import { actionsByIds } from "../shared/actionRules";
@@ -2126,6 +2127,7 @@ function flushEvents(): void {
 }
 
 let stopWatch: (() => void) | undefined;
+const watchEnded = ref<string | null>(null);
 function stopResourceWatch(): void {
   stopWatch?.();
   stopWatch = undefined;
@@ -2133,13 +2135,20 @@ function stopResourceWatch(): void {
 
 function startWatch(): void {
   stopResourceWatch();
+  watchEnded.value = null;
   if (!active.value) return;
   const ds = autoRefresh.configured.value ? undefined : watchSource.value;
   stopWatch = ds
     ? watchResource(props.connectionId, ds, resolveContext(), applyEvent, {
         onResync: scheduleWatchRefresh,
+        onEnded: (reason) => (watchEnded.value = reason),
       })
     : undefined;
+}
+
+function reconnectWatch(): void {
+  void refresh();
+  startWatch();
 }
 
 const refreshMs = autoRefresh.intervalMs;
@@ -2349,6 +2358,7 @@ onUnmounted(() => {
 
 <template>
   <div class="flex h-full flex-col">
+    <WatchEndedBar :reason="watchEnded" @reconnect="reconnectWatch" />
     <div
       v-if="toolbarNeeded"
       ref="toolbar"

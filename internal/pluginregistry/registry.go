@@ -155,6 +155,27 @@ func (r *Registry) Manifest(name string) (plugin.Manifest, bool) {
 	return e.manifest, true
 }
 
+// Identity names a registered plugin at its version, as name@version.
+func (r *Registry) Identity(name string) string {
+	m, ok := r.Manifest(name)
+	if !ok {
+		return ""
+	}
+	return m.Name + "@" + m.Version
+}
+
+// Identities lists every registered plugin's identity, sorted.
+func (r *Registry) Identities() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, 0, len(r.byName))
+	for _, e := range r.byName {
+		out = append(out, e.manifest.Name+"@"+e.manifest.Version)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (r *Registry) Route(pluginName, routeID string) (plugin.Route, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

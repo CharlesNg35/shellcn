@@ -639,21 +639,37 @@ func (s *memConnectionPlacementStore) Set(_ context.Context, p *models.Connectio
 	cur := s.m[key]
 	next := *p
 	next.Favorite = cur.Favorite
-	next.Health, next.HealthCause, next.HealthAt = cur.Health, cur.HealthCause, cur.HealthAt
+	next.Health, next.HealthCause, next.HealthAt, next.HealthPlugin, next.HealthResetAt = cur.Health, cur.HealthCause, cur.HealthAt, cur.HealthPlugin, cur.HealthResetAt
 	s.m[key] = next
 	return nil
 }
 
-func (s *memConnectionPlacementStore) SetHealth(_ context.Context, userID, connectionID, health, cause string, at time.Time) error {
+func (s *memConnectionPlacementStore) SetHealth(_ context.Context, userID, connectionID string, h HealthRecord) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := placementKey(userID, connectionID)
 	p, ok := s.m[key]
 	if !ok {
-		p = models.ConnectionPlacement{UserID: userID, ConnectionID: connectionID, UpdatedAt: at}
+		p = models.ConnectionPlacement{UserID: userID, ConnectionID: connectionID, UpdatedAt: h.At}
 	}
-	p.Health, p.HealthCause, p.HealthAt = health, cause, &at
+	if p.HealthResetAt != nil && p.HealthResetAt.After(h.SessionStart) {
+		return false, nil
+	}
+	at := h.At
+	p.Health, p.HealthCause, p.HealthAt, p.HealthPlugin = h.Health, h.Cause, &at, h.Plugin
 	s.m[key] = p
+	return true, nil
+}
+
+func (s *memConnectionPlacementStore) ClearHealth(_ context.Context, connectionID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, p := range s.m {
+		if p.ConnectionID == connectionID {
+			p.Health, p.HealthCause, p.HealthAt, p.HealthPlugin, p.HealthResetAt = "", "", nil, "", &at
+			s.m[key] = p
+		}
+	}
 	return nil
 }
 

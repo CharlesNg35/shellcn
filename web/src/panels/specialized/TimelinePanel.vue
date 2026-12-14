@@ -16,6 +16,7 @@ import { fetchPage, watch as watchResource } from "@/api/dataSource";
 import type { PanelProps } from "../core/types";
 import type { Row, TimelinePanelConfig } from "@/types/projection";
 import PanelError from "../shared/PanelError.vue";
+import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { badgeClassFor } from "../shared/severity";
@@ -123,16 +124,26 @@ const { apply: mergeEvent } = useLiveCollection({
 });
 
 let stopWatch: (() => void) | null = null;
+const watchEnded = ref<string | null>(null);
 function startWatch(): void {
   const source = cfg.value.watch;
   if (stopWatch || !source) return;
+  watchEnded.value = null;
   stopWatch = watchResource(
     props.connectionId,
     source,
     { resource: props.resource, record: props.record },
     mergeEvent,
-    { onResync: () => void load() },
+    {
+      onResync: () => void load(),
+      onEnded: (reason) => (watchEnded.value = reason),
+    },
   );
+}
+function reconnectWatch(): void {
+  stopWatching();
+  void load();
+  startWatch();
 }
 function stopWatching(): void {
   stopWatch?.();
@@ -191,6 +202,7 @@ vueWatch(
 
 <template>
   <div class="flex h-full flex-col">
+    <WatchEndedBar :reason="watchEnded" @reconnect="reconnectWatch" />
     <div
       class="flex items-center justify-end border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >

@@ -109,10 +109,16 @@ type ConnectionPlacement struct {
 	Favorite     bool
 	// Health is the outcome of the user's last session on the connection:
 	// "", ConnectionHealthOK or ConnectionHealthError with its cause.
-	Health      string
-	HealthCause string
-	HealthAt    *time.Time
-	UpdatedAt   time.Time
+	// HealthPlugin is the plugin identity (protocol@version) that recorded
+	// it: a newer plugin version may refuse a config an older one accepted.
+	// HealthResetAt is when an edit of the connection last cleared it; an
+	// outcome of a session opened before then is not recorded.
+	Health        string
+	HealthCause   string
+	HealthAt      *time.Time
+	HealthPlugin  string
+	HealthResetAt *time.Time
+	UpdatedAt     time.Time
 }
 
 func (ConnectionPlacement) TableName() string { return "connection_placements" }

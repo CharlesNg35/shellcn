@@ -1,0 +1,4 @@
+project: sdk
+kind: Upgrade
+body: '**Bump `Manifest.Version` when a config may now be refused.** The gateway stamps a connection''s recorded health with the plugin''s `name@Version`. After a version change it no longer shows an "ok" recorded by the older version until the next session records a fresh outcome; a recorded error still shows. Bump `Version` whenever a config your plugin used to accept may now be refused (stricter validation, a dropped auth method), or connections that no longer work keep showing as healthy. The catalog ETag follows the set of plugin versions.'
+time: 2026-12-13T22:45:00.000000000Z

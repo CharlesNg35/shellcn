@@ -98,8 +98,11 @@ type AgentProfile struct {
 
 // Manifest is a plugin's single versioned declarative contract.
 type Manifest struct {
-	APIVersion  int
-	Name        string
+	APIVersion int
+	Name       string
+	// Version is the plugin's own version. Bump it whenever a config the
+	// plugin used to accept may now be refused: the gateway stops showing a
+	// connection health recorded by an older version as ok.
 	Version     string
 	Title       string
 	Description string

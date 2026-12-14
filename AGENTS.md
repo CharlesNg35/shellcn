@@ -60,6 +60,9 @@ projection — **adding a plugin requires zero frontend changes.**
   `Session` (mutex-guard lazily-opened sub-clients).
 - Plugins ship **manifest + route handlers only** — never UI, HTTP plumbing,
   auth, or storage.
+- **Bump a plugin's `Manifest.Version`** whenever a config it used to accept
+  may now be refused: recorded connection health is stamped with
+  `name@Version`, and only a bump hides a stale "ok".
 - Plugins are **wired in one place:** add a first-party plugin by appending its
   constructor to `all()` in `plugins/registry.go`; `cmd/server` calls
   `plugins.Register(reg)`. No per-plugin edits to `main.go`, the router, or the

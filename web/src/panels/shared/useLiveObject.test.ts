@@ -3,6 +3,8 @@ import { effectScope, ref } from "vue";
 
 const hoisted = vi.hoisted(() => ({
   captured: null as null | ((ev: unknown) => void),
+  ended: null as null | ((reason: string) => void),
+  opened: 0,
   stop: vi.fn(),
 }));
 
@@ -12,8 +14,11 @@ vi.mock("@/api/dataSource", () => ({
     _ds: unknown,
     _ctx: unknown,
     onEvent: (ev: unknown) => void,
+    opts?: { onEnded?: (reason: string) => void },
   ) => {
     hoisted.captured = onEvent;
+    hoisted.ended = opts?.onEnded ?? null;
+    hoisted.opened += 1;
     return hoisted.stop;
   },
 }));
@@ -30,6 +35,23 @@ function inScope<T>(fn: () => T): { value: T; stop: () => void } {
 }
 
 describe("useLiveObject", () => {
+  it("says when live updates ended, and Reconnect reloads and resubscribes", async () => {
+    const loader = vi.fn(async () => "doc");
+    const { value: lo } = inScope(() =>
+      useLiveObject<string>("c1", ds, {}, loader, { initialValue: () => "" }),
+    );
+    const opened = hoisted.opened;
+    expect(lo.watchEnded.value).toBeNull();
+
+    hoisted.ended?.("access revoked");
+    expect(lo.watchEnded.value).toBe("access revoked");
+
+    lo.reconnect();
+    expect(lo.watchEnded.value).toBeNull();
+    expect(hoisted.opened).toBe(opened + 1);
+    expect(loader).toHaveBeenCalled();
+  });
+
   it("live-updates when the accept guard allows (clean)", async () => {
     hoisted.captured = null;
     const { value: lo } = inScope(() =>

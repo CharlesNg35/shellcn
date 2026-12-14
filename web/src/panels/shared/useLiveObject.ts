@@ -19,7 +19,10 @@ interface LiveObjectOptions<T> {
 export interface LiveObject<T> extends RefreshableSource<T> {
   externalChanged: Ref<boolean>;
   deleted: Ref<boolean>;
+  // Why the live subscription gave up for good, or null while it runs.
+  watchEnded: Ref<string | null>;
   applyPending: () => void;
+  reconnect: () => void;
 }
 
 // useLiveObject is the generic single-resource live primitive: an initial fetch
@@ -38,6 +41,7 @@ export function useLiveObject<T>(
   });
   const externalChanged = ref(false);
   const deleted = ref(false);
+  const watchEnded = ref<string | null>(null);
   let pending: T | null = null;
   const accept = options.accept ?? (() => true);
 
@@ -72,15 +76,22 @@ export function useLiveObject<T>(
   let stop: (() => void) | null = null;
   function start(): void {
     if (stop || !watchSource) return;
+    watchEnded.value = null;
     stop = watchResource(connectionId, watchSource, ctx, onEvent, {
       onResync: () => {
         if (accept()) void base.load();
       },
+      onEnded: (reason) => (watchEnded.value = reason),
     });
   }
   function halt(): void {
     stop?.();
     stop = null;
+  }
+  function reconnect(): void {
+    halt();
+    if (accept()) void base.load();
+    start();
   }
 
   if (options.active) {
@@ -98,5 +109,12 @@ export function useLiveObject<T>(
     canRefresh: accept,
   });
 
-  return { ...base, externalChanged, deleted, applyPending };
+  return {
+    ...base,
+    externalChanged,
+    deleted,
+    watchEnded,
+    applyPending,
+    reconnect,
+  };
 }
