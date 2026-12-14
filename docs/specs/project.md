@@ -1010,6 +1010,18 @@ a kind select). The control's value is merged into the source params, so the
 plugin filters server-side and the page reloads. The user's choice is
 remembered per table.
 
+`TableConfig.Tree` shows the rows as a hierarchy (a process tree). The source's
+rows are the roots. A row's children are fetched lazily from the same source with
+the parent param (default `parent`) set to the row's `IDKey` value, and each
+family pages with its own cursor behind a "Load more…" row. A refresh refetches
+the expanded families. `HasChildrenKey` names a bool column that tells which rows
+can expand. `WhenParam` ties the tree to a control toggle ("Tree view"), so the
+flat list stays the default. While the search box or a column filter is active,
+the matches are listed flat. In-memory plugins serve all of this with
+`plugin.TreeRows` (`sdk/plugin/tree_rows.go`). The grid becomes an ARIA treegrid:
+on a row's first cell, Right expands, Left collapses or moves to the parent,
+Enter toggles and `*` expands the siblings.
+
 ### 7.4 WebSocket authentication
 
 WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
