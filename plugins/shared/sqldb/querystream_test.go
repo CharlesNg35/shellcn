@@ -144,12 +144,12 @@ func send(t *testing.T, in *io.PipeWriter, out *bufio.Scanner, req QueryRequest)
 }
 
 func TestQueryStreamPinsOneConnectionAcrossRuns(t *testing.T) {
-	conn, in, out, opens := serveFake(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 10, RedactPatterns: DefaultRedactColumnPatterns()})
+	conn, in, out, opens := serveFake(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 10, MaskedColumns: plugin.DefaultColumnMask()})
 	frame := send(t, in, out, QueryRequest{Query: "BEGIN; SELECT 1", RequestID: "a"})
 	if frame["requestId"] != "a" || frame["error"] != nil {
 		t.Fatalf("frame = %#v", frame)
 	}
-	if rows := frame["rows"].([]any); rows[0].([]any)[0] != RedactedValue {
+	if rows := frame["rows"].([]any); rows[0].([]any)[0] != plugin.RedactedValue {
 		t.Fatalf("password column not redacted: %#v", rows)
 	}
 	send(t, in, out, QueryRequest{Query: "ROLLBACK", RequestID: "b"})
@@ -482,7 +482,7 @@ func readFrame(t *testing.T, out *bufio.Scanner) map[string]any {
 }
 
 func TestQueryStreamShowsKeptRowsWhileDrainingPastTheLimit(t *testing.T) {
-	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 2, RedactPatterns: DefaultRedactColumnPatterns()}, &drainingConn{})
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 2, MaskedColumns: plugin.DefaultColumnMask()}, &drainingConn{})
 	raw, _ := json.Marshal(QueryRequest{Query: "SELECT * FROM big", RequestID: "a"})
 	if _, err := in.Write(append(raw, '\n')); err != nil {
 		t.Fatal(err)
@@ -494,7 +494,7 @@ func TestQueryStreamShowsKeptRowsWhileDrainingPastTheLimit(t *testing.T) {
 	}
 	kept := statements[0].(map[string]any)
 	rows := kept["rows"].([]any)
-	if len(rows) != 2 || rows[0].([]any)[0] != RedactedValue || progress["rowsRead"] != float64(2) {
+	if len(rows) != 2 || rows[0].([]any)[0] != plugin.RedactedValue || progress["rowsRead"] != float64(2) {
 		t.Fatalf("kept rows = %#v, rowsRead = %v", rows, progress["rowsRead"])
 	}
 	for {
