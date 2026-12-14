@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: StreamControl.Options declares fixed choices for a stream control, as an alternative to OptionsSource; every stream control is validated to need a param and exactly one of the two.
+time: 2026-12-14T03:16:35.58880999Z
