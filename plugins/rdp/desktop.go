@@ -225,7 +225,7 @@ func (d *desktop) RequestResize(width, height int) {
 	d.want = [2]int{width, height}
 	d.wantAt = time.Now()
 	if d.timer == nil {
-		d.timer = time.AfterFunc(d.settle, d.applyResize)
+		d.timer = time.AfterFunc(d.settle, plugin.Guard("rdp resize", d.applyResize))
 		return
 	}
 	d.timer.Reset(d.settle)

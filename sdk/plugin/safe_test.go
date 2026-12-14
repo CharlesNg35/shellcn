@@ -117,3 +117,31 @@ func TestGoRecoversAndLogs(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestGuardRecoversACallbackOnItsOwnGoroutine(t *testing.T) {
+	logs := captureLog(t)
+	done := make(chan struct{})
+	time.AfterFunc(time.Millisecond, Guard("test.timer", func() {
+		defer close(done)
+		panic(secretText)
+	}))
+	<-done
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "where=test.timer") {
+		if time.Now().After(deadline) {
+			t.Fatal("panic not logged")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if strings.Contains(logs.String(), "hunter2") {
+		t.Fatalf("the panic value was logged: %s", logs.String())
+	}
+}
+
+func TestContainHoldsEvenAnAbortedHandler(t *testing.T) {
+	captureLog(t)
+	err := Contain("test.locked", func() error { panic(http.ErrAbortHandler) })
+	if !errors.Is(err, ErrPanicked) {
+		t.Fatalf("Contain = %v, want ErrPanicked", err)
+	}
+}
