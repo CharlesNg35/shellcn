@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, type RequestOptions } from "./client";
 
 export type QueryRunStatus = "ok" | "error" | "cancelled";
 
@@ -71,6 +71,7 @@ function queryString(params: Record<string, string | number | undefined>) {
 export function listHistory(
   connectionId: string,
   filter: QueryHistoryFilter = {},
+  options?: RequestOptions,
 ): Promise<QueryHistoryPage> {
   return api.get<QueryHistoryPage>(
     historyPath(connectionId) +
@@ -80,6 +81,7 @@ export function listHistory(
         limit: filter.limit,
         before: filter.before,
       }),
+    options,
   );
 }
 
@@ -106,9 +108,11 @@ export function clearHistory(connectionId: string): Promise<void> {
 export function listSaved(
   connectionId: string,
   q?: string,
+  options?: RequestOptions,
 ): Promise<SavedQuery[]> {
   return api.get<SavedQuery[]>(
     savedPath(connectionId) + queryString({ q: q?.trim() }),
+    options,
   );
 }
 

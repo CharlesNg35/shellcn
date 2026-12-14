@@ -47,13 +47,18 @@ export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
     loading.value = true;
     error.value = null;
     try {
+      // The drawer shows a failed refresh in place with Retry.
       const [page, savedList] = await Promise.all([
-        listHistory(connectionId, {
-          q: search.value,
-          scope: onlyHere.value ? scope : undefined,
-          limit: PAGE,
-        }),
-        listSaved(connectionId, search.value),
+        listHistory(
+          connectionId,
+          {
+            q: search.value,
+            scope: onlyHere.value ? scope : undefined,
+            limit: PAGE,
+          },
+          { inlineErrors: true },
+        ),
+        listSaved(connectionId, search.value, { inlineErrors: true }),
       ]);
       if (run !== request) return;
       history.value = page.items;

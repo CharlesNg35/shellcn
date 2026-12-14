@@ -120,10 +120,12 @@ async function load(): Promise<void> {
   }
   error.value = null;
   try {
-    const doc = await fetchDoc(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    });
+    const doc = await fetchDoc(
+      props.connectionId,
+      props.source,
+      { resource: props.resource, record: props.record },
+      { inlineErrors: true },
+    );
     if (request !== loadRequest) return;
     text.value = typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
     originalText.value = text.value;
