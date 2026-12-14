@@ -281,15 +281,6 @@ func TestAFullLastPageAtTheLimitIsNotTruncated(t *testing.T) {
 	}
 }
 
-func TestAFileKnownToBeCutIsNamedSo(t *testing.T) {
-	w := httptest.NewRecorder()
-	_, _ = Serve(context.Background(), w, Spec{Format: CSV, MaxRows: 1, Name: "orders"}, scripted{"": {2, ""}}.pager(),
-		WithTotal(func() (int, bool) { return 2, true }))
-	if cd := w.Header().Get("Content-Disposition"); !strings.Contains(cd, "orders-truncated-") {
-		t.Fatalf("disposition %q", cd)
-	}
-}
-
 func TestAFirstPageThatFillsTheCapNamesTheFileOnlyWhenRowsRemain(t *testing.T) {
 	for _, c := range []struct {
 		pages scripted
@@ -310,14 +301,13 @@ func TestAFirstPageThatFillsTheCapNamesTheFileOnlyWhenRowsRemain(t *testing.T) {
 	}
 }
 
-func TestAStaleTotalNeverMarksACompleteExportTruncated(t *testing.T) {
+func TestAnExportOfExactlyTheCapAcrossPagesIsComplete(t *testing.T) {
 	w := httptest.NewRecorder()
-	res, err := Serve(context.Background(), w, Spec{Format: NDJSON, MaxRows: 5, Name: "orders"}, scripted{"": {3, "A"}, "A": {2, ""}}.pager(),
-		WithTotal(func() (int, bool) { return 6, true }))
+	res, err := Serve(context.Background(), w, Spec{Format: NDJSON, MaxRows: 5, Name: "orders"}, scripted{"": {3, "A"}, "A": {2, ""}}.pager())
 	if err != nil || res.Truncated || res.Rows != 5 || res.Outcome(err) != Complete {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	if strings.Contains(w.Body.String(), "$export") {
+	if strings.Contains(w.Header().Get("Content-Disposition"), "truncated") || strings.Contains(w.Body.String(), "$export") {
 		t.Fatalf("a complete export carries a truncation trailer: %q", w.Body.String())
 	}
 }

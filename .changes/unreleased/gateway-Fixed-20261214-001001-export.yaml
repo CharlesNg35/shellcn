@@ -1,4 +1,4 @@
 project: gateway
 kind: Fixed
-body: 'A streamed export whose source reported a stale row total is no longer marked truncated when every row was written.'
+body: 'A streamed export is never named or marked truncated from the source''s row total, which can be stale; only rows actually left past the cap make it truncated.'
 time: 2026-12-14T00:02:44.000000000Z

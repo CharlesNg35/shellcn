@@ -121,30 +121,12 @@ const (
 	maxSeenCursor = 4096
 )
 
-// Option tunes Serve.
-type Option func(*options)
-
-type options struct {
-	total func() (int, bool)
-}
-
-// WithTotal reports the source's row count once the first page is read, so a
-// file Serve already knows it will cut is named as truncated even when the
-// first page is short of the cap.
-func WithTotal(total func() (int, bool)) Option {
-	return func(o *options) { o.total = total }
-}
-
 // Serve streams every row the pager yields, up to spec.MaxRows. The first page
 // is read before anything is written, so an early failure can still answer
 // with a normal error response. A truncated NDJSON file ends with a trailer
 // line, {"$export":{"truncated":true,...}}.
-func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, opts ...Option) (Result, error) {
+func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager) (Result, error) {
 	var res Result
-	var o options
-	for _, opt := range opts {
-		opt(&o)
-	}
 	spec, err := spec.Normalize()
 	if err != nil {
 		return res, err
@@ -160,16 +142,11 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 	if strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.") == "" {
 		name = "export"
 	}
-	peeked, err := cutAtFirstPage(src, spec.MaxRows)
+	// Only rows seen decide a cut: a source's total can be stale, and a file
+	// named truncated must not turn out complete.
+	cut, err := cutAtFirstPage(src, spec.MaxRows)
 	if err != nil {
 		return res, err
-	}
-	// A total can be stale: it may name the file, but only rows seen decide
-	// whether the export was cut.
-	cut := peeked
-	if !cut && o.total != nil {
-		total, ok := o.total()
-		cut = ok && total > spec.MaxRows
 	}
 	if cut {
 		name += "-truncated"
@@ -223,7 +200,7 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 			break
 		}
 	}
-	if peeked && res.Rows == spec.MaxRows {
+	if cut && res.Rows == spec.MaxRows {
 		res.Truncated = true
 	}
 	if err := out.end(res); err != nil {

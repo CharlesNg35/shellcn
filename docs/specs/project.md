@@ -875,8 +875,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     would read as formulas.
   - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
     is truncated only if a row remains past the cap. A file known to be cut
-    when it starts (the source's total exceeds the cap) is named
-    `…-truncated-…`, and a truncated NDJSON file ends with a
+    before its headers go out (its first page fills the cap and the next page
+    still holds rows) is named `…-truncated-…`; a source's total, which can be
+    stale, never names it. A cut found later is carried by the outcome, and
+    a truncated NDJSON file ends with a
     `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
     and the notification history even after the user leaves the view.
   - Authorization runs again when the download starts, then every 50 pages or

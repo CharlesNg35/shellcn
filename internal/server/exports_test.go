@@ -241,9 +241,6 @@ func TestEveryExportOutcomeIsAudited(t *testing.T) {
 	if got.Status != http.StatusOK || strings.Count(string(got.Body), "\n") != 1501 || !strings.HasSuffix(string(got.Body), `{"$export":{"truncated":true,"rows":1500}}`+"\n") {
 		t.Fatalf("truncated export: %d, %d lines", got.Status, strings.Count(string(got.Body), "\n"))
 	}
-	if cd := got.Header.Get("Content-Disposition"); !strings.Contains(cd, "-truncated-") {
-		t.Fatalf("a file known to be cut is not named so: %q", cd)
-	}
 	st := h.do(t, http.MethodGet, "/api/connections/c-exp/exports/"+m.ID, "op", nil)
 	if !strings.Contains(string(st.Body), `"outcome":"truncated"`) || !strings.Contains(string(st.Body), `"rows":1500`) {
 		t.Fatalf("status %s", st.Body)
