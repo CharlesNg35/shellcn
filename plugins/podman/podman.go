@@ -15,6 +15,7 @@ type Plugin struct{}
 var engine = dockerengine.Engine{
 	Prefix:         "podman",
 	Title:          "Podman",
+	Shell:          &dockerengine.PodmanCLI,
 	StartStates:    []string{"created", "configured", "exited", "stopped", "dead"},
 	StopStates:     []string{"running", "paused"},
 	NetworkCreate:  dockerengine.PodmanNetworkCreateSchema(),
@@ -59,13 +60,14 @@ func (p *Plugin) Manifest() plugin.Manifest {
 					"{{shellquote .Image}}",
 			}},
 		},
-		Layout:      plugin.LayoutSidebarTree,
-		Tree:        engine.Tree(),
-		DefaultNode: "overview",
-		Resources:   engine.Resources(),
-		Actions:     engine.Actions(),
-		Streams:     engine.Streams(),
-		Recording:   engine.Recording(),
+		Layout:        plugin.LayoutSidebarTree,
+		HeaderActions: engine.HeaderActions(),
+		Tree:          engine.Tree(),
+		DefaultNode:   "overview",
+		Resources:     engine.Resources(),
+		Actions:       engine.Actions(),
+		Streams:       engine.Streams(),
+		Recording:     engine.Recording(),
 	}
 }
 

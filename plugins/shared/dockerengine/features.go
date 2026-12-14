@@ -424,15 +424,20 @@ func volumeBackupURL(rc *plugin.RequestContext, routeID string) (any, error) {
 	return Row{"url": prefix + "/x/" + url.PathEscape(routeID) + "?" + q.Encode()}, nil
 }
 
-const volumeHelperImage = "busybox:latest"
+const (
+	volumeHelperImage = "busybox:latest"
+	volumeBackupUse   = "the volume backup"
+)
 
 // helperPullTimeout bounds pulling a missing helper image, so a stalled
 // registry fails the request with an actionable error instead of hanging it.
 var helperPullTimeout = 2 * time.Minute
 
-// ensureHelperImage pulls a helper image the daemon lacks, so a first backup on a
-// fresh host works instead of failing with "No such image".
-func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
+// ensureHelperImage pulls a helper image the daemon lacks, so a first use on a
+// fresh host works instead of failing with "No such image", and a host that
+// cannot reach the registry still works with an image loaded by hand. use names
+// what needs the helper ("the volume backup").
+func (s *Session) ensureHelperImage(ctx context.Context, ref, use string) error {
 	if _, err := s.cli.ImageInspect(ctx, ref); err == nil {
 		return nil
 	} else if !cerrdefs.IsNotFound(err) {
@@ -441,14 +446,14 @@ func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
 	pullCtx, cancel := context.WithTimeout(ctx, helperPullTimeout)
 	defer cancel()
 	if err := s.pullImage(pullCtx, ref); err != nil {
-		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
-			plugin.ErrUnavailable, ref, err, ref) //nolint:errorlint // a registry auth or not-found cause must not replace the helper-image guidance
+		return fmt.Errorf("%w: %s runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
+			plugin.ErrUnavailable, use, ref, err, ref) //nolint:errorlint // a registry auth or not-found cause must not replace the helper-image guidance
 	}
 	return nil
 }
 
 func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io.ReadCloser, error) {
-	if err := s.ensureHelperImage(ctx, volumeHelperImage); err != nil {
+	if err := s.ensureHelperImage(ctx, volumeHelperImage, volumeBackupUse); err != nil {
 		return nil, err
 	}
 	created, err := s.cli.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{

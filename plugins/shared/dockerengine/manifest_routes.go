@@ -149,8 +149,8 @@ func (e Engine) Routes() []plugin.Route {
 		e.ws("events.object.watch", "/events/object", "events.read", safe, nil, DockerObjectWatch),
 		e.ws("events.timeline.watch", "/events/timeline", "events.read", safe, nil, DockerTimelineWatch),
 	}
-	if e.EngineShell {
-		routes = append(routes, e.ws("engine.shell", "/engine/shell", "engine.shell", privil, ExecSchema(), EngineShellStream))
+	if e.Shell != nil {
+		routes = append(routes, e.ws("engine.shell", "/engine/shell", "engine.shell", privil, ExecSchema(), e.Shell.stream))
 	}
 	return append(routes, e.ExtraRoutes...)
 }

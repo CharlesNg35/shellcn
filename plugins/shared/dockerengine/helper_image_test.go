@@ -78,7 +78,7 @@ func TestVolumeBackupHelperImageIsPulledWhenMissing(t *testing.T) {
 	ctx := context.Background()
 
 	missing := &helperDaemon{}
-	if err := missing.session(t).ensureHelperImage(ctx, volumeHelperImage); err != nil {
+	if err := missing.session(t).ensureHelperImage(ctx, volumeHelperImage, volumeBackupUse); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(missing.pulls, ",") != "docker.io/library/busybox:latest" {
@@ -86,7 +86,7 @@ func TestVolumeBackupHelperImageIsPulledWhenMissing(t *testing.T) {
 	}
 
 	present := &helperDaemon{present: true}
-	if err := present.session(t).ensureHelperImage(ctx, volumeHelperImage); err != nil {
+	if err := present.session(t).ensureHelperImage(ctx, volumeHelperImage, volumeBackupUse); err != nil {
 		t.Fatal(err)
 	}
 	if len(present.pulls) != 0 {
@@ -94,7 +94,7 @@ func TestVolumeBackupHelperImageIsPulledWhenMissing(t *testing.T) {
 	}
 
 	offline := &helperDaemon{pullFail: true}
-	err := offline.session(t).ensureHelperImage(ctx, volumeHelperImage)
+	err := offline.session(t).ensureHelperImage(ctx, volumeHelperImage, volumeBackupUse)
 	if !errors.Is(err, plugin.ErrUnavailable) || !strings.Contains(err.Error(), "pull or load busybox:latest on the host") {
 		t.Fatalf("err = %v, want an actionable unavailable error", err)
 	}
@@ -107,7 +107,7 @@ func TestVolumeBackupHelperPullIsBounded(t *testing.T) {
 
 	stalled := &helperDaemon{pullHang: true}
 	start := time.Now()
-	err := stalled.session(t).ensureHelperImage(context.Background(), volumeHelperImage)
+	err := stalled.session(t).ensureHelperImage(context.Background(), volumeHelperImage, volumeBackupUse)
 	if !errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("err = %v, want unavailable", err)
 	}

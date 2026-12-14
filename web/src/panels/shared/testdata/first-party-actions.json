@@ -709,6 +709,13 @@
   },
   {
     "plugin": "podman",
+    "id": "podman.engine.shell",
+    "label": "Podman shell",
+    "open": "dock",
+    "panel": "terminal"
+  },
+  {
+    "plugin": "podman",
     "id": "podman.pod.start",
     "label": "Start"
   },

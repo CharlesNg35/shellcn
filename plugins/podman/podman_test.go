@@ -255,3 +255,13 @@ func findAction(actions []plugin.Action, id string) *plugin.Action {
 	}
 	return nil
 }
+
+func TestPodmanHeaderOffersItsShell(t *testing.T) {
+	m := New().Manifest()
+	if len(m.HeaderActions) != 1 || m.HeaderActions[0] != "podman.engine.shell" {
+		t.Fatalf("podman header actions = %v", m.HeaderActions)
+	}
+	if a := findAction(m.Actions, "podman.engine.shell"); a == nil || a.Label != "Podman shell" {
+		t.Fatalf("podman shell action = %+v", a)
+	}
+}

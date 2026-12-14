@@ -240,12 +240,12 @@ func TestContainerMemoryChartWarnsRelativeToTheLimit(t *testing.T) {
 }
 
 func TestEngineShellCreateOptionsMountDockerSocket(t *testing.T) {
-	opts := engineShellCreateOptions(endpoint{network: "unix", address: "/run/docker.sock"})
-	if opts.Name != engineShellName {
-		t.Fatalf("shell container name = %q, want %q", opts.Name, engineShellName)
+	opts := DockerCLI.createOptions(endpoint{network: "unix", address: "/run/docker.sock"})
+	if opts.Name != DockerCLI.Name {
+		t.Fatalf("shell container name = %q, want %q", opts.Name, DockerCLI.Name)
 	}
-	if opts.Config.Image != engineShellImage {
-		t.Fatalf("shell image = %q, want %q", opts.Config.Image, engineShellImage)
+	if opts.Config.Image != DockerCLI.Image {
+		t.Fatalf("shell image = %q, want %q", opts.Config.Image, DockerCLI.Image)
 	}
 	if fmt.Sprint(opts.Config.Cmd) != fmt.Sprint([]string{"/bin/sh", "-c", engineShellKeepalive}) {
 		t.Fatalf("shell command = %#v", opts.Config.Cmd)
@@ -253,7 +253,7 @@ func TestEngineShellCreateOptionsMountDockerSocket(t *testing.T) {
 	if !opts.Config.OpenStdin || !opts.Config.Tty {
 		t.Fatalf("shell tty/stdin = %v/%v, want true/true", opts.Config.Tty, opts.Config.OpenStdin)
 	}
-	if got := opts.Config.Labels[engineShellLabel]; got != "true" {
+	if got := opts.Config.Labels[DockerCLI.Label]; got != "true" {
 		t.Fatalf("shell label = %q, want true", got)
 	}
 	if got := opts.Config.Env; fmt.Sprint(got) != fmt.Sprint([]string{"DOCKER_HOST=unix:///var/run/docker.sock", "HOME=" + engineShellHome}) {
@@ -271,7 +271,7 @@ func TestEngineShellCreateOptionsMountDockerSocket(t *testing.T) {
 }
 
 func TestEngineShellCreateOptionsUsesTCPDockerHost(t *testing.T) {
-	opts := engineShellCreateOptions(endpoint{network: "tcp", address: "docker.internal:2375"})
+	opts := DockerCLI.createOptions(endpoint{network: "tcp", address: "docker.internal:2375"})
 	if len(opts.HostConfig.Binds) != 0 {
 		t.Fatalf("tcp shell should not bind mount a socket: %#v", opts.HostConfig.Binds)
 	}
@@ -752,4 +752,32 @@ var versionPrefix = regexp.MustCompile(`^/v[0-9]+\.[0-9]+`)
 
 func dockerAPIPath(path string) string {
 	return versionPrefix.ReplaceAllString(path, "")
+}
+
+func TestPodmanShellRunsPodmanAsAClientOfTheService(t *testing.T) {
+	opts := PodmanCLI.createOptions(endpoint{network: "unix", address: "/run/user/1000/podman/podman.sock"})
+	if opts.Name != "shellcn-podman-shell" || opts.Config.Image != PodmanCLI.Image {
+		t.Fatalf("podman shell = %q from %q", opts.Name, opts.Config.Image)
+	}
+	if got := fmt.Sprint(opts.Config.Env); got != fmt.Sprint([]string{"CONTAINER_HOST=unix:///run/podman/podman.sock", "HOME=" + engineShellHome}) {
+		t.Fatalf("podman shell env = %s", got)
+	}
+	if got := fmt.Sprint(opts.HostConfig.Binds); got != fmt.Sprint([]string{"/run/user/1000/podman/podman.sock:/run/podman/podman.sock:rw"}) {
+		t.Fatalf("podman shell binds = %s", got)
+	}
+	tcp := PodmanCLI.createOptions(endpoint{network: "tcp", address: "podman.internal:8888"})
+	if got := fmt.Sprint(tcp.Config.Env); got != fmt.Sprint([]string{"CONTAINER_HOST=tcp://podman.internal:8888", "HOME=" + engineShellHome}) || tcp.HostConfig.Binds != nil {
+		t.Fatalf("podman shell over tcp: env %s binds %v", got, tcp.HostConfig.Binds)
+	}
+}
+
+func TestEnginesDeclareTheirShell(t *testing.T) {
+	for _, e := range []Engine{{Prefix: "docker", Title: "Docker", Shell: &DockerCLI}, {Prefix: "podman", Title: "Podman", Shell: &PodmanCLI}} {
+		if got := e.HeaderActions(); len(got) != 1 || got[0] != e.Prefix+".engine.shell" {
+			t.Errorf("%s header actions = %v", e.Prefix, got)
+		}
+	}
+	if got := (Engine{Prefix: "x", Title: "X"}).HeaderActions(); got != nil {
+		t.Errorf("an engine without a shell declares %v", got)
+	}
 }
