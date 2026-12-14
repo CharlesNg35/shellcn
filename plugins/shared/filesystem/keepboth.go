@@ -40,6 +40,7 @@ func CopyName(name string, n int) string {
 // was taken in between, and only that refusal moves on to the next candidate.
 func uploadKeepingBoth(ctx context.Context, fs Client, dir string, files []plugin.UploadedFile, names []string) (any, error) {
 	used := make([]string, len(files))
+	stored := make([]plugin.StoredFile, len(files))
 	claimed := map[string]bool{}
 	for i, file := range files {
 		n := 1
@@ -49,16 +50,15 @@ func uploadKeepingBoth(ctx context.Context, fs Client, dir string, files []plugi
 				return nil, partial("uploaded", i, len(files), "", false, err)
 			}
 			claimed[name] = true
+			var size int64
 			err = writeFresh(joinRemote(dir, name), func(p string, _ bool) error {
-				src, err := file.Open()
-				if err != nil {
-					return err
-				}
-				defer func() { _ = src.Close() }()
-				return writeTo(ctx, fs, p, src, true)
+				var err error
+				size, err = writeUpload(ctx, fs, p, file, true)
+				return err
 			})
 			if err == nil {
 				used[i] = name
+				stored[i] = plugin.StoredFile{Name: name, Size: size}
 				break
 			}
 			if !errors.Is(err, os.ErrExist) {
@@ -67,7 +67,7 @@ func uploadKeepingBoth(ctx context.Context, fs Client, dir string, files []plugi
 			n = next
 		}
 	}
-	return withKeepBoth(fs, map[string]any{"ok": true, "names": used}), nil
+	return withKeepBoth(fs, plugin.UploadResult{OK: true, Files: stored, Names: used}), nil
 }
 
 // freeName returns the first candidate from index n on that nothing occupies
@@ -94,9 +94,21 @@ func freeName(ctx context.Context, fs Client, dir, name string, n int, claimed m
 
 // withKeepBoth tells the browser when keep both has fallen back to a checked
 // create on this connection, so its conflict prompt says it is best-effort.
-func withKeepBoth(fs Client, result map[string]any) map[string]any {
+func withKeepBoth(fs Client, result plugin.UploadResult) plugin.UploadResult {
 	if !createsExclusively(fs) {
-		result["keepBoth"] = plugin.KeepBothChecked
+		result.KeepBoth = plugin.KeepBothChecked
 	}
 	return result
+}
+
+// writeUpload writes one uploaded file to p and returns the bytes written.
+func writeUpload(ctx context.Context, fs Client, p string, file plugin.UploadedFile, fresh bool) (int64, error) {
+	src, err := file.Open()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = src.Close() }()
+	counted := &plugin.CountingReader{Reader: src}
+	err = writeTo(ctx, fs, p, counted, fresh)
+	return counted.N, err
 }

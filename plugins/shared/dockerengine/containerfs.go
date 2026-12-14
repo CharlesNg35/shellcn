@@ -231,18 +231,21 @@ func ContainerFileUpload(rc *plugin.RequestContext) (any, error) {
 	if err := execfs.CheckUpload(rc.Ctx, s.execFor(id), dir, names, filesystem.Flag(rc.Param("overwrite"))); err != nil {
 		return nil, err
 	}
+	stored := make([]plugin.StoredFile, len(files))
 	for i, file := range files {
 		src, err := file.Open()
 		if err != nil {
 			return nil, DockerErr(err)
 		}
-		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, names[i]), src, file.Size)
+		counted := &plugin.CountingReader{Reader: src}
+		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, names[i]), counted, file.Size)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
 		}
+		stored[i] = plugin.StoredFile{Name: names[i], Size: counted.N}
 	}
-	return ActionResult{OK: true}, nil
+	return plugin.UploadResult{OK: true, Files: stored}, nil
 }
 
 func ContainerFileMkdir(rc *plugin.RequestContext) (any, error) {

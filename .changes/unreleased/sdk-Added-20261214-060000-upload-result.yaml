@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`plugin.UploadResult`.** An upload route can answer `{ok, files: [{name, size}], names, keepBoth}`, saying which name each file was stored under and how many bytes were written. `plugin.UploadResultOf` reads that answer, typed or as JSON, and reports false when it names no files, so a caller can fall back to listing the folder. `plugin.CountingReader` counts the bytes a route writes. The first-party upload routes (SFTP, SSH, FTP, FTPS, SMB, WebDAV, S3, and Docker and Kubernetes container files) now answer one.'
+time: 2026-12-14T06:00:00Z

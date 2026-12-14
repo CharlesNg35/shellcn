@@ -407,6 +407,8 @@ type FileBrowserRoutes struct {
 const MaxUploadBytes int64 = 128 << 20
 
 // FileUploadConfig configures browser-to-backend uploads for a file browser.
+// Its route should answer an UploadResult, so a caller learns the stored
+// names without listing the folder.
 type FileUploadConfig struct {
 	RouteID   string `json:"routeId,omitempty"`
 	FieldName string `json:"fieldName,omitempty"`
@@ -414,7 +416,7 @@ type FileUploadConfig struct {
 	MaxBytes  int64  `json:"maxBytes,omitempty"`
 	// KeepBoth says the route accepts keep_both=1: a file whose name is taken
 	// is written under the first free "name (n).ext" in one upload, and the
-	// answer lists the names used ({names: [...]}). Empty means unsupported.
+	// answer's UploadResult names it. Empty means unsupported.
 	KeepBoth KeepBothMode `json:"keepBoth,omitempty"`
 }
 
