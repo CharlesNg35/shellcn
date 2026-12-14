@@ -2,7 +2,7 @@ import { rowKey, rowRef } from "@/types/projection";
 import { interpolate, type ConnectionFacts } from "@/api/dataSource";
 import { isVisible } from "../form/condition";
 import { requestValues } from "../form/defaults";
-import { countNoun } from "@/lib/plural";
+import { ITEM, countNoun } from "@/lib/plural";
 import { pastParticiple } from "@/lib/verbs";
 import { isDangerous } from "./actionRules";
 import {
@@ -85,6 +85,18 @@ function fallbackName(target: ActionTarget): string {
     (target.record ? recordIdentity(target.record) : null) ||
     ""
   );
+}
+
+// identifiesTarget reports whether value is the target's own identity (its
+// uid, name or key), so the target's name may describe that value.
+export function identifiesTarget(target: ActionTarget, value: string): boolean {
+  const ref = target.resource ?? rowRef(target.record);
+  const ids = [
+    ref?.uid,
+    ref?.name,
+    target.record ? recordIdentity(target.record) : null,
+  ];
+  return ids.some((id) => id != null && id !== "" && String(id) === value);
 }
 
 export function targetLabel(
@@ -277,7 +289,7 @@ function outcomeWords(
 // successSummary words a finished action as its outcome: 'Tunnel "web"
 // created', "Table created", '"web-1" paused', "3 sessions terminated". A
 // declared successText wins; a label that is not "<verb> <thing>" reads
-// "<label> succeeded".
+// "<label>: done", or "<label>: done for 2 projects".
 export function successSummary(
   action: Action,
   targets: ActionTarget[],
@@ -285,8 +297,8 @@ export function successSummary(
 ): string {
   const many = targets.length > 1;
   const fallback = many
-    ? `${selectionTitle(action, targets.length)} succeeded`
-    : `${action.label} succeeded`;
+    ? `${action.label}: done for ${countNoun(targets.length, action.noun ?? ITEM)}`
+    : `${action.label}: done`;
   if (action.successText && !many) {
     const text = fill(action.successText, targets[0] ?? NO_TARGET, ctx);
     if (text) return text;
@@ -294,6 +306,12 @@ export function successSummary(
   const outcome = outcomeWords(action);
   if (!outcome) return fallback;
   const { done, subject } = outcome;
+  // An action on a set rather than a row ("Prune unused" removing images:
+  // no target, no bulk) acts on any number of them; say what happened under
+  // its name.
+  if (action.noun && action.verb && !action.target && !action.bulk) {
+    return `${action.label}: ${many ? countNoun(targets.length, action.noun) : action.noun.other} ${done}`;
+  }
   if (many) {
     return action.noun
       ? `${capitalize(countNoun(targets.length, action.noun))} ${done}`
@@ -318,7 +336,12 @@ function nounQuestion(
   if (targets.length > 1) return `${selectionTitle(action, targets.length)}?`;
   const target = targets[0];
   const name = target ? targetLabel(action, target, ctx) : "";
-  return `${actionVerb(action)} ${name ? `${noun.one} ${name}` : `this ${noun.one}`}?`;
+  if (name) return `${actionVerb(action)} ${noun.one} ${name}?`;
+  // "this <noun>" only stands for a row the action was opened on; a toolbar
+  // or create action has none, and its form says the rest.
+  if (target?.record || target?.resource)
+    return `${actionVerb(action)} this ${noun.one}?`;
+  return action.input ? "" : `${action.label}?`;
 }
 
 // confirmConsequence is what the action's matching confirm notes say it

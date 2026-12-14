@@ -19,8 +19,8 @@ func TestConfirmationDerivesThePhraseFromTheRequest(t *testing.T) {
 		req   ConfirmRequest
 		want  Confirmation
 	}{
-		{"last path parameter", byPath, ConfirmRequest{Params: map[string]string{"schema": "public", "table": "orders"}}, Confirmation{Required: true, Expected: "orders", Targets: []string{"orders"}, Context: []ConfirmContext{{"schema", "public"}, {"table", "orders"}}}},
-		{"declared parameter", byParam, ConfirmRequest{Params: map[string]string{"kind": "pods", "name": "web-1"}}, Confirmation{Required: true, Expected: "web-1", Targets: []string{"web-1"}, Context: []ConfirmContext{{"kind", "pods"}, {"name", "web-1"}}}},
+		{"last path parameter", byPath, ConfirmRequest{Params: map[string]string{"schema": "public", "table": "orders"}}, Confirmation{Required: true, Expected: "orders", Targets: []string{"orders"}, Context: []ConfirmContext{{"schema", "public", ""}, {"table", "orders", ContextTargetParam}}}},
+		{"declared parameter", byParam, ConfirmRequest{Params: map[string]string{"kind": "pods", "name": "web-1"}}, Confirmation{Required: true, Expected: "web-1", Targets: []string{"web-1"}, Context: []ConfirmContext{{"kind", "pods", ""}, {"name", "web-1", ContextTargetParam}}}},
 		{"connection", byConn, ConfirmRequest{Connection: "prod db"}, Confirmation{Required: true, Expected: "prod db", Targets: []string{"prod db"}}},
 		{"scalar field", byField, ConfirmRequest{Input: map[string]any{"ids": "a,b,c"}}, Confirmation{Required: true, Expected: "a,b,c", Targets: []string{"a,b,c"}}},
 		{"number field", byField, ConfirmRequest{Input: map[string]any{"ids": float64(101)}}, Confirmation{Required: true, Expected: "101", Targets: []string{"101"}}},
@@ -162,14 +162,53 @@ func TestATargetOfOnlyFormatCharactersCannotBeConfirmed(t *testing.T) {
 	}
 }
 
-func TestConfirmationShowsEveryRouteParameter(t *testing.T) {
+func TestConfirmationShowsOnlyWhatTheRouteDeclares(t *testing.T) {
+	sent := map[string]string{"table": "users", "schema": "audit", "uid": "7", "password": "hunter2", "blank": " "}
 	r := Route{ID: "t", Path: "/tables/{schema}/{table}", Critical: true}
-	need, err := r.ConfirmationFor(ConfirmRequest{Params: map[string]string{"table": "users", "schema": "audit", "uid": "7", "blank": " "}})
+	need, err := r.ConfirmationFor(ConfirmRequest{Params: sent})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ConfirmContext{{"schema", "audit"}, {"table", "users"}, {"uid", "7"}}
-	if !slices.Equal(need.Context, want) || need.Expected != "users" {
+	if want := []ConfirmContext{{"schema", "audit", ""}, {"table", "users", ContextTargetParam}}; !slices.Equal(need.Context, want) || need.Expected != "users" {
 		t.Fatalf("context %v expected %q, want %v and users", need.Context, need.Expected, want)
+	}
+
+	k := Route{ID: "k", Path: "/resources/{kind}/delete", Critical: true, ConfirmTarget: ConfirmParam("name"), Input: &Schema{Groups: []Group{{Fields: []Field{
+		{Key: "mode", Type: FieldSelect},
+		{Key: "token", Type: FieldPassword},
+		{Key: "apiKey", Type: FieldText, Secret: true},
+		{Key: "force", Type: FieldToggle},
+	}}}}}
+	need, err = k.ConfirmationFor(ConfirmRequest{
+		Params: map[string]string{"kind": "pods", "name": "web-1", "password": "hunter2"},
+		Input:  map[string]any{"mode": "graceful", "token": "t0k", "apiKey": "k3y", "force": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ConfirmContext{{"kind", "pods", ""}, {"name", "web-1", ContextTargetParam}, {"mode", "graceful", ""}}; !slices.Equal(need.Context, want) {
+		t.Fatalf("context %v, want %v", need.Context, want)
+	}
+}
+
+func TestTheHeldPromptMarksOnlyTheTargetEntry(t *testing.T) {
+	restore := Route{ID: "r", Path: "/nodes/{node}/qemu", Critical: true, ConfirmTarget: ConfirmField("vmid"), Input: &Schema{Groups: []Group{{Fields: []Field{
+		{Key: "archive", Type: FieldText},
+		{Key: "vmid", Type: FieldNumber},
+	}}}}}
+	need, err := restore.ConfirmationFor(ConfirmRequest{Params: map[string]string{"node": "pve"}, Input: map[string]any{"archive": "pve", "vmid": 104}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ConfirmContext{{"node", "pve", ""}, {"archive", "pve", ""}, {"vmid", "104", ContextTargetField}}; !slices.Equal(need.Context, want) {
+		t.Fatalf("context %v, want %v", need.Context, want)
+	}
+	byNode := Route{ID: "n", Path: "/nodes/{node}/qemu/{vmid}", Critical: true, ConfirmTarget: ConfirmParam("node")}
+	need, err = byNode.ConfirmationFor(ConfirmRequest{Params: map[string]string{"node": "pve", "vmid": "pve"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ConfirmContext{{"node", "pve", ContextTargetParam}, {"vmid", "pve", ""}}; !slices.Equal(need.Context, want) {
+		t.Fatalf("an entry that only shares the phrase's value is not the target: %v", need.Context)
 	}
 }

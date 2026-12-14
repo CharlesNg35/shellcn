@@ -49,7 +49,7 @@ type heldEnvelope struct {
 		Action   string
 		Targets  []string
 		Count    int
-		Context  []struct{ Name, Value string }
+		Context  []struct{ Name, Value, Target string }
 	}
 }
 
@@ -72,8 +72,8 @@ func TestCriticalRouteWithoutConfirmationIsHeldWithItsPrompt(t *testing.T) {
 	if env.Confirmation.Expected != "orders" || env.Confirmation.Action != "tester.drop" || len(env.Confirmation.Targets) != 1 || env.Confirmation.Targets[0] != "orders" {
 		t.Fatalf("prompt %+v", *env.Confirmation)
 	}
-	if c := env.Confirmation.Context; len(c) != 1 || c[0].Name != "name" || c[0].Value != "orders" {
-		t.Fatalf("prompt context %+v, want the request's params", c)
+	if c := env.Confirmation.Context; len(c) != 1 || c[0].Name != "name" || c[0].Value != "orders" || c[0].Target != "param" {
+		t.Fatalf("prompt context %+v, want the request's params with the target marked", c)
 	}
 	if dropCalls.Load() != before {
 		t.Fatal("the handler ran without a confirmation")
@@ -234,5 +234,17 @@ func TestATargetOfOnlyInvisibleCharactersIsRefused(t *testing.T) {
 		if resp := h.critical(t, "tester.drop?p.name="+name, "x", ""); resp.Status != http.StatusBadRequest {
 			t.Fatalf("name %s: status %d %s, want 400", name, resp.Status, resp.Body)
 		}
+	}
+}
+
+func TestTheHeldPromptNeverEchoesAnUndeclaredParam(t *testing.T) {
+	h := newHarness(t)
+	resp := h.critical(t, "tester.drop?p.name=orders&p.password=hunter2&p.token=s3cret", "", "")
+	env := held(t, resp)
+	if c := env.Confirmation.Context; len(c) != 1 || c[0].Name != "name" {
+		t.Fatalf("prompt context %+v, want only the declared path param", c)
+	}
+	if bytes.Contains(resp.Body, []byte("hunter2")) || bytes.Contains(resp.Body, []byte("s3cret")) {
+		t.Fatalf("the 428 echoed an undeclared param: %s", resp.Body)
 	}
 }

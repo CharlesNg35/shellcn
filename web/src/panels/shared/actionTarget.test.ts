@@ -41,6 +41,55 @@ describe("action targets", () => {
     expect(uniqueTargets(targets)).toHaveLength(3);
   });
 
+  it("asks no question of a create form that has no row yet", () => {
+    const create = {
+      id: "tunnel.create",
+      label: "New tunnel",
+      routeId: "tunnel.create",
+      risk: RiskLevel.Write,
+      requiresConfirm: true,
+      noun: { one: "tunnel", other: "tunnels" },
+      target: "${input.name}",
+      input: { groups: [] },
+    } as unknown as Action;
+    const none: ActionTarget = { resource: null, record: null };
+    expect(confirmMessage(create, [none])).toBe("");
+    expect(confirmMessage(create, [none], { input: { name: "web" } })).toBe(
+      "New tunnel web?",
+    );
+    const prune = {
+      ...create,
+      input: undefined,
+      label: "Prune unused",
+      verb: "Remove",
+      target: undefined,
+    };
+    expect(confirmMessage(prune, [none])).toBe("Prune unused?");
+    expect(successSummary(prune, [none])).toBe("Prune unused: tunnels removed");
+  });
+
+  it("words an action it cannot conjugate as done, never as succeeded", () => {
+    const rollback = {
+      id: "rollout.rollback",
+      label: "Roll back to this revision",
+      routeId: "rollout.rollback",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      noun: { one: "project", other: "projects" },
+      verb: "Stop and force remove the containers of",
+    } as unknown as Action;
+    const row: ActionTarget = { resource: null, record: { name: "a" } };
+    expect(
+      successSummary({ ...rollback, noun: undefined, verb: undefined }, [row]),
+    ).toBe("Roll back to this revision: done");
+    expect(
+      successSummary({ ...rollback, bulk: true, target: "${record.name}" }, [
+        row,
+        { resource: null, record: { name: "b" } },
+      ]),
+    ).toBe("Roll back to this revision: done for 2 projects");
+  });
+
   it("names a row from the manifest's target template", () => {
     expect(targetLabel(terminate, session(1234, "alice"))).toBe("1234 (alice)");
   });
@@ -448,13 +497,13 @@ describe("success summaries", () => {
     );
   });
 
-  it("falls back to '<label> succeeded' for a verb it cannot inflect", () => {
+  it("falls back to '<label>: done' for a verb it cannot inflect", () => {
     const inspect = act({
       id: "x.inspect",
       label: "Inspect",
       routeId: "x.inspect",
     });
-    expect(successSummary(inspect, [row("x")])).toBe("Inspect succeeded");
+    expect(successSummary(inspect, [row("x")])).toBe("Inspect: done");
     expect(successSummary(terminate, [session(7, "a")])).toBe(
       'Session "7 (a)" terminated',
     );
@@ -463,7 +512,7 @@ describe("success summaries", () => {
   it("never reads an adverb or a second verb as the thing acted on", () => {
     for (const label of ["Trigger now", "Backup now", "Rename or move"]) {
       const a = act({ id: label, label, routeId: label });
-      expect(successSummary(a, [row("x")])).toBe(`${label} succeeded`);
+      expect(successSummary(a, [row("x")])).toBe(`${label}: done`);
     }
     const rollBack = act({
       id: "k8s.rollback",
@@ -471,7 +520,7 @@ describe("success summaries", () => {
       routeId: "k8s.rollback",
     });
     expect(successSummary(rollBack, [row("x")])).toBe(
-      "Roll back to this revision succeeded",
+      "Roll back to this revision: done",
     );
     const multiWord = act({ id: "r", label: "Roll back", routeId: "r" });
     expect(
@@ -492,7 +541,7 @@ describe("success summaries", () => {
       "Job started from nightly",
     );
     expect(successSummary(trigger, [row("a"), row("b")])).toBe(
-      "Trigger now (2 items) succeeded",
+      "Trigger now: done for 2 items",
     );
   });
 });

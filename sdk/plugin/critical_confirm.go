@@ -74,17 +74,31 @@ type Confirmation struct {
 	Count    int
 	// Targets names what will be acted on, at most ConfirmTargetsShown.
 	Targets []string
-	// Context is every route parameter of the request, path parameters first
-	// in path order, so a person sees the whole of what is affected (the
-	// schema of a table, the namespace of a resource), not only the phrase.
+	// Context is what the route declares about the target, so a person sees
+	// the whole of what is affected (the schema of a table), not only the
+	// phrase: its path parameters in path order, a parameter target, then
+	// the input's text, number and select fields that are not secret. A
+	// parameter the caller sent that the route does not declare is never
+	// shown back.
 	Context []ConfirmContext
 }
 
-// ConfirmContext is one route parameter a confirmation shows.
+// ConfirmContext is one value a confirmation shows. Target marks the entry
+// the phrase comes from, so a client names that entry and no other.
 type ConfirmContext struct {
-	Name  string
-	Value string
+	Name   string
+	Value  string
+	Target ContextTarget
 }
+
+// ContextTarget says whether a context entry is the confirmation target, and
+// whether it is a route parameter or an input field.
+type ContextTarget string
+
+const (
+	ContextTargetParam ContextTarget = "param"
+	ContextTargetField ContextTarget = "field"
+)
 
 // ConfirmRequest is a critical request's values the confirmation is derived
 // from: its route parameters, its input and its connection's name.
@@ -105,7 +119,7 @@ func (r Route) ConfirmationFor(req ConfirmRequest) (Confirmation, error) {
 	if err != nil {
 		return Confirmation{}, err
 	}
-	need.Context = r.confirmContext(req.Params)
+	need.Context = r.confirmContext(req.Params, input)
 	return need, nil
 }
 
@@ -144,25 +158,55 @@ func (r Route) checkTargetKeys(body map[string]any, field string) error {
 	return nil
 }
 
-func (r Route) confirmContext(params map[string]string) []ConfirmContext {
-	if len(params) == 0 {
-		return nil
-	}
-	path := PathParams(r.Path)
-	rest := make([]string, 0, len(params))
-	for name := range params {
-		if !slices.Contains(path, name) {
-			rest = append(rest, name)
+func (r Route) confirmContext(params map[string]string, input map[string]any) []ConfirmContext {
+	var out []ConfirmContext
+	t := r.confirmTarget()
+	add := func(name, value string, kind ContextTarget) {
+		if CanonicalPhrase(value) != "" && !slices.ContainsFunc(out, func(c ConfirmContext) bool { return c.Name == name }) {
+			out = append(out, ConfirmContext{Name: name, Value: value, Target: kind})
 		}
 	}
-	slices.Sort(rest)
-	var out []ConfirmContext
-	for _, name := range append(path, rest...) {
-		if v, ok := params[name]; ok && CanonicalPhrase(v) != "" {
-			out = append(out, ConfirmContext{Name: name, Value: v})
+	paramTarget := func(name string) ContextTarget {
+		if name == t.Param {
+			return ContextTargetParam
+		}
+		return ""
+	}
+	for _, name := range PathParams(r.Path) {
+		add(name, params[name], paramTarget(name))
+	}
+	if t.Param != "" {
+		add(t.Param, params[t.Param], ContextTargetParam)
+	}
+	if r.Input == nil {
+		return out
+	}
+	for _, g := range r.Input.Groups {
+		for _, f := range g.Fields {
+			if !contextField(f) {
+				continue
+			}
+			if text, ok := scalarText(input[f.Key]); ok {
+				kind := ContextTarget("")
+				if f.Key == t.Field {
+					kind = ContextTargetField
+				}
+				add(f.Key, text, kind)
+			}
 		}
 	}
 	return out
+}
+
+func contextField(f Field) bool {
+	if f.Secret {
+		return false
+	}
+	switch f.Type {
+	case FieldText, FieldNumber, FieldSelect, FieldRadio, FieldAutocomplete:
+		return true
+	}
+	return false
 }
 
 // RequestConfirmation is ConfirmationFor over the request's own values.

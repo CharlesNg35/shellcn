@@ -98,9 +98,12 @@ func actionLabel(p plugin.Plugin, routeID string) string {
 	return routeID
 }
 
+// promptContext is one value the held dialog shows. Target marks the entry
+// the phrase comes from ("param" or "field"), so the dialog names only it.
 type promptContext struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name   string               `json:"name"`
+	Value  string               `json:"value"`
+	Target plugin.ContextTarget `json:"target,omitempty"`
 }
 
 func promptContextOf(in []plugin.ConfirmContext) []promptContext {

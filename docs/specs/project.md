@@ -309,9 +309,13 @@ Design points the code must honor:
   characters (a zero-width space), NFC normalization and trimming, case
   kept. Otherwise the wrapper answers `428 Precondition Required` before the
   handler runs, with a `confirmation` prompt: the expected phrase, the action's
-  label, the targets (at most 20), the count, and the request's route
-  parameters as context (path parameters first), which the dialog shows above
-  the phrase so a person sees the whole target, such as the schema of a table. The header is the caller's
+  label, the targets (at most 20), the count, and the target's context, which
+  the dialog shows above the phrase so a person sees the whole target, such as
+  the schema of a table. The context holds only what the route declares: its
+  path parameters, a parameter target, and its non-secret text, number and
+  select input fields; a parameter the caller added is never echoed. When the
+  phrase is an id, the dialog adds the name the person knows the target by
+  ("vmid 104 (web-prod)"); the phrase stays the id. The header is the caller's
   text, not a proof a person typed it, but it binds the confirmation to what
   runs: a request aimed at another target asks for another phrase. Only after
   a match is the gateway's phrase audited as `confirmed`, a key no plugin can

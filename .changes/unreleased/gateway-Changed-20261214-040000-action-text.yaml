@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: 'Generated action text reads as plain sentences. A create form no longer asks "New this tunnel?", an action on a set says what happened under its own name ("Prune unused: images removed"), and an action whose label cannot be put in the past tense reads "Roll back to this revision: done" or "Remove project containers: done for 2 projects" instead of "… succeeded".'
+time: 2026-12-14T04:00:00.000000000Z
