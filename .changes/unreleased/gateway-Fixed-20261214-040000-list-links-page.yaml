@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Listing a large folder full of links on SFTP, FTP, SMB, WebDAV and the other file protocols reads link targets and owners for the page shown only, not for every entry in the folder
+time: 2026-12-14T04:00:00.000000+00:00
