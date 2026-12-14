@@ -4,12 +4,13 @@ import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
 import { expect, main } from "../smoke";
+import { screenshotQuietly } from "../snap";
 
 const screens = resolve(live.root, "tmp/screens/remote-desktop");
 mkdirSync(screens, { recursive: true });
 
 export async function shot(page: Page, name: string): Promise<void> {
-  await page.screenshot({ path: resolve(screens, `${name}.png`) });
+  await screenshotQuietly(page, { path: resolve(screens, `${name}.png`) });
 }
 
 export function screenPath(name: string): string {

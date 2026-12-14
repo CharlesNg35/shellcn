@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -45,6 +46,26 @@ func decodeQueryBody(w http.ResponseWriter, r *http.Request, v any) error {
 	return nil
 }
 
+// saveQueryBody decodes the body for the caller's connection and writes what
+// save returns with status.
+func saveQueryBody[In, Out any](s *Server, w http.ResponseWriter, r *http.Request, status int, save func(ctx context.Context, userID, connID string, in In) (Out, error)) {
+	user, conn, ok := s.queryHistoryConn(w, r)
+	if !ok {
+		return
+	}
+	var in In
+	if err := decodeQueryBody(w, r, &in); err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	item, err := save(r.Context(), user.ID, conn.ID, in)
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	writeJSON(w, status, item)
+}
+
 func (s *Server) handleListQueryHistory(w http.ResponseWriter, r *http.Request) {
 	user, conn, ok := s.queryHistoryConn(w, r)
 	if !ok {
@@ -65,21 +86,7 @@ func (s *Server) handleListQueryHistory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleRecordQueryHistory(w http.ResponseWriter, r *http.Request) {
-	user, conn, ok := s.queryHistoryConn(w, r)
-	if !ok {
-		return
-	}
-	var in service.RecordInput
-	if err := decodeQueryBody(w, r, &in); err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	item, err := s.deps.QueryHistory.Record(r.Context(), user.ID, conn.ID, in)
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, item)
+	saveQueryBody(s, w, r, http.StatusCreated, s.deps.QueryHistory.Record)
 }
 
 func (s *Server) handleClearQueryHistory(w http.ResponseWriter, r *http.Request) {
@@ -120,39 +127,14 @@ func (s *Server) handleListSavedQueries(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleCreateSavedQuery(w http.ResponseWriter, r *http.Request) {
-	user, conn, ok := s.queryHistoryConn(w, r)
-	if !ok {
-		return
-	}
-	var in service.SavedQueryInput
-	if err := decodeQueryBody(w, r, &in); err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	item, err := s.deps.QueryHistory.CreateSaved(r.Context(), user.ID, conn.ID, in)
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, item)
+	saveQueryBody(s, w, r, http.StatusCreated, s.deps.QueryHistory.CreateSaved)
 }
 
 func (s *Server) handleUpdateSavedQuery(w http.ResponseWriter, r *http.Request) {
-	user, conn, ok := s.queryHistoryConn(w, r)
-	if !ok {
-		return
-	}
-	var in service.SavedQueryInput
-	if err := decodeQueryBody(w, r, &in); err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	item, err := s.deps.QueryHistory.UpdateSaved(r.Context(), user.ID, conn.ID, chi.URLParam(r, "queryId"), in)
-	if err != nil {
-		writeError(w, s.deps.Logger, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, item)
+	queryID := chi.URLParam(r, "queryId")
+	saveQueryBody(s, w, r, http.StatusOK, func(ctx context.Context, userID, connID string, in service.SavedQueryInput) (models.SavedQueryItem, error) {
+		return s.deps.QueryHistory.UpdateSaved(ctx, userID, connID, queryID, in)
+	})
 }
 
 func (s *Server) handleDeleteSavedQuery(w http.ResponseWriter, r *http.Request) {
