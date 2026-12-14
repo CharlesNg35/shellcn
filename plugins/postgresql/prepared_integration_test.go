@@ -108,8 +108,12 @@ func TestPostgreSQLPreparedTransactionsIntegration(t *testing.T) {
 	if _, err := commitPrepared(rc(readOnly, keep)); !errors.Is(err, plugin.ErrForbidden) {
 		t.Fatalf("read-only commit: %v", err)
 	}
-	if _, err := commitPrepared(rc(s, keep)); err != nil {
+	committing := rc(s, keep)
+	if _, err := commitPrepared(committing); err != nil {
 		t.Fatalf("commit from another database: %v", err)
+	}
+	if d := committing.AuditDetails(); d["database"] != db || d["owner"] == "" || d["xid"] == "" {
+		t.Fatalf("audit details %v, want the database, owner and xid", d)
 	}
 	if n := count(); n != 1 || listed(s, keep) != nil {
 		t.Fatalf("after commit: %d rows, still listed %v", n, listed(s, keep) != nil)

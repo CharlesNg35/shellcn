@@ -4,21 +4,24 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const preparedSelect = `
 SELECT p.gid, p.database, p.owner, p.transaction::text AS xid, p.prepared,
-       extract(epoch FROM now() - p.prepared)::bigint AS age_seconds,
        (p.owner = current_user OR (SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user)) AS allowed
 FROM pg_prepared_xacts p`
+
+// maxGIDBytes is PostgreSQL's own limit on a prepared transaction's gid.
+const maxGIDBytes = 200
 
 func preparedRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "postgresql.activity.prepared", Method: plugin.MethodGet, Path: "/activity/prepared", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.prepared", Handle: listPrepared},
-		{ID: "postgresql.prepared.commit", Method: plugin.MethodPost, Path: "/activity/prepared/commit", Permission: "postgresql.activity.resolve", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.prepared.commit", Handle: commitPrepared},
-		{ID: "postgresql.prepared.rollback", Method: plugin.MethodPost, Path: "/activity/prepared/rollback", Permission: "postgresql.activity.resolve", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.prepared.rollback", Handle: rollbackPrepared},
+		{ID: "postgresql.prepared.commit", Method: plugin.MethodPost, Path: "/activity/prepared/commit", Permission: "postgresql.activity.resolve", Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("gid"), AuditEvent: "postgresql.prepared.commit", Handle: commitPrepared},
+		{ID: "postgresql.prepared.rollback", Method: plugin.MethodPost, Path: "/activity/prepared/rollback", Permission: "postgresql.activity.resolve", Risk: plugin.RiskDestructive, Critical: true, ConfirmTarget: plugin.ConfirmParam("gid"), AuditEvent: "postgresql.prepared.rollback", Handle: rollbackPrepared},
 	}
 }
 
@@ -41,8 +44,7 @@ func preparedColumns() []plugin.Column {
 		{Key: "gid", Label: "Transaction ID", Sortable: true, Filterable: true, Width: "16rem"},
 		{Key: "database", Label: "Database", Sortable: true, Filterable: true, Width: "10rem"},
 		{Key: "owner", Label: "Owner", Sortable: true, Filterable: true, Width: "9rem"},
-		{Key: "prepared", Label: "Prepared at", Type: plugin.ColumnDateTime, Sortable: true, Width: "12rem"},
-		{Key: "age_seconds", Label: "Age", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+		{Key: "prepared", Label: "Prepared", Type: plugin.ColumnRelativeTime, Sortable: true, Width: "10rem"},
 		{Key: "xid", Label: "XID", Sortable: true, Width: "8rem"},
 	}
 }
@@ -57,6 +59,7 @@ func preparedTab() plugin.Panel {
 		Config: plugin.TableConfig{
 			Columns:           preparedColumns(),
 			RowActionIDs:      preparedActionIDs(),
+			DefaultSort:       &plugin.SortKey{Field: "prepared"},
 			EmptyText:         "No prepared transactions. A transaction appears here after PREPARE TRANSACTION and stays until it is committed or rolled back.",
 			Exportable:        true,
 			RefreshIntervalMs: activityRefreshMs,
@@ -100,27 +103,38 @@ func resolvePrepared(rc *plugin.RequestContext, command string) (any, error) {
 		return nil, err
 	}
 	gid := rc.ParamOrQuery("gid")
-	if strings.TrimSpace(gid) == "" || len(gid) > 200 {
-		return nil, fmt.Errorf("%w: gid must name a prepared transaction", plugin.ErrInvalidInput)
+	if strings.TrimSpace(gid) == "" || len(gid) > maxGIDBytes || !utf8.ValidString(gid) || strings.ContainsRune(gid, 0) {
+		return nil, fmt.Errorf("%w: gid must name a prepared transaction in at most %d bytes of text", plugin.ErrInvalidInput, maxGIDBytes)
 	}
 	base, err := s.poolFor(rc.Ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryRows(rc.Ctx, base, s.opts.QueryTimeout, `SELECT database, quote_literal(gid) AS literal FROM pg_prepared_xacts WHERE gid = $1`, []any{gid})
+	rows, err := queryRows(rc.Ctx, base, s.opts.QueryTimeout, `SELECT database, owner, transaction::text AS xid, quote_literal(gid) AS literal FROM pg_prepared_xacts WHERE gid = $1`, []any{gid})
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return nil, plugin.Explain(plugin.ErrNotFound, "Prepared transaction %q has already been committed or rolled back.", gid)
 	}
-	pool, err := s.poolFor(rc.Ctx, fmt.Sprint(rows[0]["database"]))
+	found := rows[0]
+	database := fmt.Sprint(found["database"])
+	rc.AuditDetail("database", database)
+	rc.AuditDetail("owner", fmt.Sprint(found["owner"]))
+	rc.AuditDetail("xid", fmt.Sprint(found["xid"]))
+	pool, err := s.poolFor(rc.Ctx, database)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(rc.Ctx, s.opts.QueryTimeout)
 	defer cancel()
-	if _, err := pool.Exec(ctx, command+fmt.Sprint(rows[0]["literal"])); err != nil {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, pgErr(err)
+	}
+	defer conn.Release()
+	// The extended protocol runs exactly one statement, whatever the literal.
+	if _, err := conn.Conn().PgConn().ExecParams(ctx, command+fmt.Sprint(found["literal"]), nil, nil, nil, nil).Close(); err != nil {
 		return nil, pgErr(err)
 	}
 	return map[string]any{"ok": true}, nil

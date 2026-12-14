@@ -465,6 +465,15 @@ test("postgresql activity: a prepared transaction is committed or rolled back fr
       page.getByText("Prepared transaction committed"),
     ).toBeVisible();
     await expect(row(page, "live-prep-commit")).toHaveCount(0);
+    await expect
+      .poll(async () => (await page.request.get("/api/audit/me")).text(), {
+        message:
+          "the commit's audit row carries the typed gid and the database",
+      })
+      .toContain('"confirmed":"live-prep-commit"');
+    expect(await (await page.request.get("/api/audit/me")).text()).toContain(
+      '"database":"shop"',
+    );
 
     await runSelectionAction(
       page,
