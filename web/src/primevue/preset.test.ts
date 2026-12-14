@@ -9,6 +9,8 @@ import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import Tree from "primevue/tree";
 import Select from "primevue/select";
+import MultiSelect from "primevue/multiselect";
+import AutoComplete from "primevue/autocomplete";
 import Password from "primevue/password";
 import InputText from "primevue/inputtext";
 import ContextMenu from "primevue/contextmenu";
@@ -635,6 +637,52 @@ describe("primeVuePassthrough", () => {
     const item = document.querySelector('[role="option"]')!;
     expect(item.getAttribute("aria-label")).toBeNull();
     expect(item.textContent).toContain("db Postgres");
+    wrapper.unmount();
+  });
+
+  it("names an AutoComplete option by what it shows, not by its label alone", async () => {
+    const wrapper = mount(AutoComplete, {
+      attachTo: document.body,
+      props: {
+        suggestions: [],
+        optionLabel: "label",
+        dropdown: true,
+        appendTo: "self",
+        modelValue: null,
+      },
+      slots: {
+        option: `<template #option="{ option }">{{ option.label }} {{ option.kind }}</template>`,
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await wrapper.setProps({
+      suggestions: [{ label: "web", kind: "Container" }],
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const item = document.querySelector('[role="option"]')!;
+    expect(item.getAttribute("aria-label")).toBeNull();
+    expect(item.textContent).toContain("web Container");
+    wrapper.unmount();
+  });
+
+  it("keeps a MultiSelect option's checkbox out of focus and the accessibility tree", async () => {
+    const wrapper = mount(MultiSelect, {
+      attachTo: document.body,
+      props: {
+        options: [{ label: "Name", value: "name" }],
+        optionLabel: "label",
+        optionValue: "value",
+        appendTo: "self",
+        modelValue: [],
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await new Promise((r) => setTimeout(r, 0));
+    const item = document.querySelector('[role="option"]')!;
+    expect(item.getAttribute("aria-label")).toBeNull();
+    expect(item.textContent?.trim()).toBe("Name");
+    const box = item.querySelector('[data-pc-name="pcoptioncheckbox"]')!;
+    expect(box.hasAttribute("inert")).toBe(true);
     wrapper.unmount();
   });
 });

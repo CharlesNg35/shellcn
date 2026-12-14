@@ -305,9 +305,9 @@ const selectOverlay = cn(overlay, "p-0");
 // trailing check (.shell-select-option in style.css) plus primary text.
 const option =
   "shell-select-option cursor-pointer truncate rounded-md py-1.5 pl-2.5 pr-8 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:font-medium data-[p-selected=true]:text-primary-700 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:text-primary-300";
-// A Select option's name comes from what it shows: PrimeVue labels it with the
-// option label alone, which an option template showing more contradicts (axe
-// label-content-name-mismatch).
+// An overlay option's name comes from what it shows: PrimeVue labels it with
+// the option label alone, which an option template showing more contradicts
+// (axe label-content-name-mismatch).
 const selectOption = { class: option, "aria-label": undefined };
 const selectFilterHeader =
   "border-b border-surface-200 p-2 dark:border-surface-800";
@@ -666,10 +666,19 @@ export const primeVuePassthrough = {
     pcFilterIconContainer: { root: selectFilterIconContainer },
     filterIcon: selectFilterIcon,
     listContainer: "max-h-60 overflow-auto p-1",
-    option:
-      "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800",
+    option: {
+      class:
+        "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800",
+      "aria-label": undefined,
+    },
     optionLabel: "min-w-0 flex-1 truncate",
-    pcOptionCheckbox: checkbox,
+    // The option itself is the selectable control (aria-selected); its
+    // checkbox only draws that state, so it stays out of focus and the
+    // accessibility tree, and a click on it lands on the option.
+    pcOptionCheckbox: {
+      ...checkbox,
+      root: { class: checkbox.root, inert: true },
+    },
     emptyMessage: "px-3 py-2 text-sm text-muted-color",
     pcChip: {
       root: "inline-flex items-center gap-1 rounded bg-surface-100 py-0.5 pl-2 pr-1 text-xs text-surface-700 dark:bg-surface-800 dark:text-surface-200",
@@ -720,7 +729,7 @@ export const primeVuePassthrough = {
     overlay,
     transition: overlayTransition,
     listContainer: "max-h-60 overflow-auto p-1",
-    option,
+    option: selectOption,
     optionLabel: "min-w-0 flex-1 truncate",
     emptyMessage: "px-3 py-2 text-sm text-muted-color",
     pcChip: {
