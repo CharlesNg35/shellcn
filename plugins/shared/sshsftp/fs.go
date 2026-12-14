@@ -16,9 +16,12 @@ import (
 
 // sftpFS adapts an SFTP client to the shared file browser handlers.
 type sftpFS struct {
-	c     *sftp.Client
-	names *filesystem.IDNames
+	c        *sftp.Client
+	names    *filesystem.IDNames
+	listings *filesystem.Snapshots
 }
+
+func (f sftpFS) ListingSnapshots() *filesystem.Snapshots { return f.listings }
 
 func resolveFS(rc *plugin.RequestContext) (filesystem.Client, error) {
 	s, err := Unwrap(rc.Session)
@@ -29,7 +32,7 @@ func resolveFS(rc *plugin.RequestContext) (filesystem.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sftpFS{c: c, names: &s.names}, nil
+	return sftpFS{c: c, names: &s.names, listings: &s.listings}, nil
 }
 
 func (f sftpFS) Home(context.Context) (string, error) {

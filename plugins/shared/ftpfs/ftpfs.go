@@ -78,6 +78,7 @@ func (s *Session) Close() error {
 }
 
 type Client struct {
+	filesystem.Snapshots
 	mu   sync.Mutex
 	conn *ftplib.ServerConn
 	root string

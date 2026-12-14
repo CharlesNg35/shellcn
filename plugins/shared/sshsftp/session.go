@@ -24,6 +24,7 @@ type Session struct {
 	// sftpGone is closed once the SFTP client's channel has shut down.
 	sftpGone chan struct{}
 	names    filesystem.IDNames
+	listings filesystem.Snapshots
 
 	// redial opens another authenticated connection to the same host.
 	redial func(context.Context) (*ssh.Client, error)

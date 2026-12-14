@@ -27,12 +27,10 @@ func TestAListingPageReadsTheTargetsOfItsOwnLinksOnly(t *testing.T) {
 		l.files[fmt.Sprintf("/d/f%03d", i)] = nil
 		l.links[fmt.Sprintf("/d/l%03d", i)] = "/elsewhere"
 	}
-	infos, err := l.ReadDir(context.Background(), "/d")
+	page, err := listFolder(context.Background(), l, "/d", plugin.PageRequest{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	page := listWindow(context.Background(), l, "/d", infos, plugin.PageRequest{Limit: 50})
 
 	if l.reads != 50 {
 		t.Fatalf("read %d link targets for a page of 50", l.reads)
@@ -54,14 +52,13 @@ func TestListingPagesTogetherHoldTheWholeFolderInOrder(t *testing.T) {
 	l.files["/d/C.txt"] = nil
 	l.links["/d/alink"] = "/d/B"
 	l.links["/d/zlink"] = "/d/a.txt"
-	infos, err := l.ReadDir(context.Background(), "/d")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var names []string
 	req := plugin.PageRequest{Limit: 2}
 	for {
-		page := listWindow(context.Background(), l, "/d", infos, req)
+		page, err := listFolder(context.Background(), l, "/d", req)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, e := range page.Items {
 			names = append(names, e.Name)
 		}

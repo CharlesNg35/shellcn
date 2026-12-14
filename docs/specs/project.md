@@ -921,6 +921,15 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   re-fetches with the `pathParam` updated (breadcrumb-driven, dirs before files).
   Client-side name filter, sort by name/size/modified, extension-aware icons,
   keyboard nav, `aria-current` — all in the panel.
+- **Paging a folder:** a backend without a cursor-native listing (`DirPager`)
+  reads a folder whole to sort it, then serves it a page at a time. A client
+  that lives as long as its session embeds `filesystem.Snapshots`, so the pages
+  after the first come from that one read: "Load more" through a large folder
+  costs one read, not one per page, and its pages neither repeat nor skip
+  entries while the folder changes. The first page (and so every refresh) reads
+  the folder afresh. Snapshots expire after two minutes and are capped at
+  200,000 entries per connection. A cursor whose snapshot is gone reads the
+  folder again and continues at its offset.
 - **Preview:** selecting a file picks a viewer by MIME/extension. Text/code is
   fetched inline (size-capped, via the CodeMirror editor); image/pdf/audio/video
   **stream bytes from the download route** (served inline) so large media never
