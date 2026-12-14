@@ -111,10 +111,11 @@ function askDelete(): void {
 async function onDelete(): Promise<void> {
   try {
     const id = props.id;
-    await connectionsApi.remove(id);
+    await connectionSessions.deleteConnection(id, () =>
+      connectionsApi.remove(id),
+    );
     clearGraphPositions(id);
     clearStoredScope(id);
-    connectionSessions.forget(id);
     await router.push({ name: "home" });
     notify.success("Connection deleted");
     await conns.refresh();
