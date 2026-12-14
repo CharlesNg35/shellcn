@@ -100,7 +100,7 @@ const preview = useFilePreview({
   feedback,
   privileged: privilegedSave,
   afterSave: async (entry) => {
-    await listing.load(listing.cwd.value);
+    await listing.load(listing.cwd.value, true);
     const updated = listing.entries.value.find((e) => e.path === entry.path);
     if (updated) await preview.select(updated);
   },
@@ -109,12 +109,13 @@ const { selected, confirmBeforeDiscard } = preview;
 
 const listing = useDirectoryListing({
   initialPath: startPath.value,
-  fetchPage: (path, cursor) =>
+  fetchPage: (path, cursor, signal) =>
     fetchPage<FileEntry>(
       props.connectionId,
       { routeId: props.source!.routeId, params: routes.params(path) },
       routes.ctx.value,
       { cursor, limit: PAGE_SIZE },
+      signal,
     ) as Promise<FileListPage>,
   onReset: () => {
     transfers.warning.value = "";
@@ -494,7 +495,7 @@ defineExpose({
       :upload-title="transfers.uploadTitle.value"
       :upload-field-name="transfers.uploadFieldName.value"
       :mutating="mutating"
-      :loading="listing.loading.value"
+      :loading="listing.loading.value || listing.refreshing.value"
       :status-label="statusLabel"
       :hidden-count="view.hiddenCount.value"
       :blocked-reason="routes.blockedReason.value"

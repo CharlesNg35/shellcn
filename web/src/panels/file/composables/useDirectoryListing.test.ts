@@ -1,23 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FileEntry } from "@/types/projection";
-import { useDirectoryListing, type FileListPage } from "./useDirectoryListing";
+import {
+  useDirectoryListing,
+  type DirectoryListingOptions,
+  type FileListPage,
+} from "./useDirectoryListing";
 
 function entry(name: string): FileEntry {
   return { name, path: `/d/${name}`, isDir: false } as FileEntry;
 }
 
 function folder(names: string[], pageSize: number) {
-  return vi.fn(
-    async (_path: string, cursor?: string): Promise<FileListPage> => {
-      const from = cursor ? Number(cursor) : 0;
-      const to = from + pageSize;
-      return {
-        items: names.slice(from, to).map(entry),
-        nextCursor: to < names.length ? String(to) : undefined,
-        path: "/d",
-      } as FileListPage;
-    },
-  );
+  return vi.fn<DirectoryListingOptions["fetchPage"]>(async (_path, cursor) => {
+    const from = cursor ? Number(cursor) : 0;
+    const to = from + pageSize;
+    return {
+      items: names.slice(from, to).map(entry),
+      nextCursor: to < names.length ? String(to) : undefined,
+      path: "/d",
+    } as FileListPage;
+  });
 }
 
 const names = (n: number, prefix = "f") =>
@@ -86,18 +88,70 @@ describe("useDirectoryListing", () => {
     expect(listing.error.value).toBeNull();
   });
 
-  it("Load more waits while a refresh refetches pages", async () => {
-    const fetchPage = folder(names(7), 3);
+  it("Load more pressed during a refresh shows as loading and runs once the refresh is in", async () => {
+    const fetchPage = folder(names(10), 3);
     const listing = useDirectoryListing({ initialPath: "/d", fetchPage });
     await listing.load("/d");
     await listing.loadMore();
     fetchPage.mockClear();
 
     const refresh = listing.load("/d", true);
+    expect(listing.refreshing.value).toBe(true);
     await listing.loadMore();
+    expect(listing.loadingMore.value).toBe(true);
     await refresh;
+    await vi.waitFor(() => expect(listing.loadingMore.value).toBe(false));
 
-    expect(fetchPage.mock.calls.map((c) => c[1])).toEqual([undefined, "3"]);
+    expect(fetchPage.mock.calls.map((c) => c[1])).toEqual([
+      undefined,
+      "3",
+      "6",
+    ]);
+    expect(listing.entries.value).toHaveLength(9);
+    expect(listing.refreshing.value).toBe(false);
+  });
+
+  it("a refresh that starts while Load more is fetching keeps that page too", async () => {
+    const fetchPage = folder(names(10), 3);
+    const listing = useDirectoryListing({ initialPath: "/d", fetchPage });
+    await listing.load("/d");
+
+    const more = listing.loadMore();
+    const refresh = listing.load("/d", true);
+    await Promise.all([more, refresh]);
+
     expect(listing.entries.value).toHaveLength(6);
+  });
+
+  it("a refresh whose first page fails keeps the list and Load more", async () => {
+    const fetchPage = folder(names(7), 3);
+    const onError = vi.fn();
+    const listing = useDirectoryListing({
+      initialPath: "/d",
+      fetchPage,
+      onError,
+    });
+    await listing.load("/d");
+    fetchPage.mockRejectedValueOnce(new Error("gone"));
+
+    await listing.load("/d", true);
+
+    expect(onError).toHaveBeenCalledOnce();
+    expect(listing.error.value).toBeNull();
+    expect(listing.entries.value).toHaveLength(3);
+    expect(listing.canLoadMore.value).toBe(true);
+  });
+
+  it("a newer load aborts the refresh it supersedes", async () => {
+    const fetchPage = folder(names(7), 3);
+    const listing = useDirectoryListing({ initialPath: "/d", fetchPage });
+    await listing.load("/d");
+
+    const first = listing.load("/d", true);
+    const signal = fetchPage.mock.calls.at(-1)![2]!;
+    const second = listing.load("/d", true);
+    await Promise.all([first, second]);
+
+    expect(signal.aborted).toBe(true);
   });
 });

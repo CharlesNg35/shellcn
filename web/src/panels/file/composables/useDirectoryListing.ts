@@ -14,7 +14,11 @@ export const MAX_LOADED_ENTRIES = 20000;
 
 export interface DirectoryListingOptions {
   initialPath: string;
-  fetchPage: (path: string, cursor?: string) => Promise<FileListPage>;
+  fetchPage: (
+    path: string,
+    cursor?: string,
+    signal?: AbortSignal,
+  ) => Promise<FileListPage>;
   onReset?: () => void;
   onError?: (e: unknown) => void;
 }
@@ -43,12 +47,17 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
   const cwd = ref(options.initialPath);
   const entries = shallowRef<FileEntry[]>([]);
   const loading = ref(false);
-  const loadingMore = ref(false);
+  // A refresh that keeps state refetches in the background; the list stays.
+  const refreshing = ref(false);
+  const fetchingMore = ref(false);
+  // Load more pressed during a refresh runs once the refresh is in.
+  const moreQueued = ref(false);
+  const loadingMore = computed(() => fetchingMore.value || moreQueued.value);
   const cursor = ref<string | undefined>(undefined);
   const error = ref<string | null>(null);
   const rootLabel = ref<string | undefined>(undefined);
   let request = 0;
-  let refreshing = false;
+  let controller: AbortController | undefined;
 
   const hasMore = computed(() => cursor.value !== undefined);
   const capped = computed(() => entries.value.length >= MAX_LOADED_ENTRIES);
@@ -64,37 +73,43 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
 
   // keepState reloads the same folder after an operation without dropping the
   // user's filter, selection or open preview, and refetches as many pages as
-  // were loaded so a refresh does not take back what "Load more" showed.
+  // were loaded (a page Load more is still fetching included) so a refresh
+  // does not take back what "Load more" showed.
   async function load(path: string, keepState = false): Promise<void> {
     const current = ++request;
-    const wanted = keepState ? entries.value.length : 0;
-    refreshing = true;
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    let wanted = keepState ? entries.value.length : 0;
+    const pendingMore = keepState && fetchingMore.value;
+    refreshing.value = keepState;
     loading.value = !keepState;
     error.value = null;
     if (!keepState) {
+      moreQueued.value = false;
       cursor.value = undefined;
       options.onReset?.();
     }
     let items: FileEntry[];
     let next: string | undefined;
     try {
-      const page = await options.fetchPage(path);
+      const page = await options.fetchPage(path, undefined, signal);
       if (current !== request) return;
       items = page.items;
       next = page.nextCursor || undefined;
+      if (pendingMore) wanted += page.items.length;
       cwd.value = resolvedListPath(path, page);
       rootLabel.value = page.rootLabel || undefined;
     } catch (e) {
       if (current !== request) return;
-      cursor.value = undefined;
-      error.value = (e as Error).message;
-      loading.value = false;
-      refreshing = false;
+      if (keepState) options.onError?.(e);
+      else error.value = (e as Error).message;
+      settle();
       return;
     }
     try {
       while (next && items.length < Math.min(wanted, MAX_LOADED_ENTRIES)) {
-        const page = await options.fetchPage(cwd.value, next);
+        const page = await options.fetchPage(cwd.value, next, signal);
         if (current !== request) return;
         items = withNew(items, page.items);
         next = page.nextCursor || undefined;
@@ -105,19 +120,33 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
       if (current === request) {
         entries.value = items;
         cursor.value = next;
-        loading.value = false;
-        refreshing = false;
+        settle();
       }
     }
   }
 
+  function settle(): void {
+    loading.value = false;
+    refreshing.value = false;
+    if (!moreQueued.value) return;
+    moreQueued.value = false;
+    void loadMore();
+  }
+
   async function loadMore(): Promise<void> {
-    if (!canLoadMore.value || loadingMore.value || loading.value || refreshing)
+    if (!canLoadMore.value || fetchingMore.value || loading.value) return;
+    if (refreshing.value) {
+      moreQueued.value = true;
       return;
+    }
     const current = request;
-    loadingMore.value = true;
+    fetchingMore.value = true;
     try {
-      const page = await options.fetchPage(cwd.value, cursor.value);
+      const page = await options.fetchPage(
+        cwd.value,
+        cursor.value,
+        controller?.signal,
+      );
       if (current !== request) return;
       const merged = withNew(entries.value, page.items);
       cursor.value = page.nextCursor || undefined;
@@ -125,7 +154,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
     } catch (e) {
       if (current === request) options.onError?.(e);
     } finally {
-      loadingMore.value = false;
+      fetchingMore.value = false;
     }
   }
 
@@ -133,6 +162,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
     cwd,
     entries,
     loading,
+    refreshing,
     loadingMore,
     error,
     rootLabel,

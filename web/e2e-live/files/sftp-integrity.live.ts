@@ -173,6 +173,22 @@ test("a refresh after an operation keeps the pages Load more showed", async ({
   await newFolder(page, "aaa-new");
 
   await expect(count).toHaveText("Showing 1000 items (+more)");
+
+  // Saving a file from the second page keeps the pages, the filter and the
+  // open preview.
+  const filter = main(page).getByRole("searchbox", { name: "Filter files" });
+  await filter.fill("0800");
+  await main(page).getByRole("row", { name: "0800.txt", exact: true }).click();
+  await main(page).locator(".cm-content").first().click();
+  await page.keyboard.type("saved");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  expect(sftp(`cat ${root}/paged/0800.txt`)).toBe("saved");
+  await expect(count).toHaveText("Showing 1000 items (+more)");
+  await expect(filter).toHaveValue("0800");
+  await expect(main(page).locator(".cm-content").first()).toHaveText("saved");
+  await filter.fill("");
+
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
   await page.getByRole("button", { name: "Load more" }).click();
   await expect(
