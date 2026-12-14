@@ -1,6 +1,9 @@
 package service
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestCanonicalNumberIsExact(t *testing.T) {
 	for in, want := range map[string]string{
@@ -36,4 +39,26 @@ func TestCanonicalJSONKeepsLargeIntegers(t *testing.T) {
 	if want := `{"a":[1,2],"b":18446744073709551617}`; string(got) != want {
 		t.Fatalf("canonicalJSON = %s, want %s", got, want)
 	}
+}
+
+func FuzzCanonicalNumber(f *testing.F) {
+	for _, seed := range []string{
+		"0", "-0", "1.0", "1e9223372036854775807", "0.1e-9223372036854775808",
+		"1e100000", "1e-100001", "123456789012345678901234", "-0.000001e-5",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, lit string) {
+		var n json.Number
+		if json.Unmarshal([]byte(lit), &n) != nil || string(n) != lit {
+			return
+		}
+		got := canonicalNumber(lit)
+		if !json.Valid([]byte(got)) {
+			t.Fatalf("canonicalNumber(%q) = %q, not JSON", lit, got)
+		}
+		if again := canonicalNumber(got); again != got {
+			t.Fatalf("not stable: %q -> %q -> %q", lit, got, again)
+		}
+	})
 }

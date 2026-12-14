@@ -181,6 +181,11 @@ func normalizeNumbers(v any) any {
 	return v
 }
 
+// maxCanonicalExponent bounds the exponents canonicalNumber rewrites; past it
+// a literal is kept as written, so the digit and point arithmetic below can
+// never overflow.
+const maxCanonicalExponent = 100_000
+
 // canonicalNumber rewrites a JSON number literal exactly, without a float in
 // between, so no digit is lost however large or precise it is: significant
 // digits without leading or trailing zeros, then plain notation for moderate
@@ -195,7 +200,7 @@ func canonicalNumber(lit string) string {
 	exp := 0
 	if hasExp {
 		e, err := strconv.Atoi(expPart)
-		if err != nil {
+		if err != nil || e > maxCanonicalExponent || e < -maxCanonicalExponent {
 			return lit
 		}
 		exp = e
