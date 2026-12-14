@@ -1082,3 +1082,12 @@ func TestACopyThatOverwritesInPlaceFirstMakesSureTheTargetIsNotTheSource(t *test
 	}
 	noPartFiles(t, diskFor("nr-other"))
 }
+
+func TestAFailedTransferNamesTheFileItCouldNotRead(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-b").put("/out", nil)
+	st := runTransfer(t, h, "op", transferBody("copy", "fail", "/out", "/in/gone.txt"))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "/in/gone.txt on m-a: it is not there any more") {
+		t.Fatalf("status %+v", st)
+	}
+}

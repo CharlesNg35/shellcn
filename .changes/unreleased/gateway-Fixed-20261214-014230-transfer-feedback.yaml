@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A failed cross-connection transfer names the file and the connection that failed and says why (for example "it is not there any more"), instead of a bare "Not found". Select, MultiSelect, AutoComplete and the rows-per-page picker scroll their option list itself, so keyboard users reach it and axe no longer flags the scroll wrapper.'
+time: 2026-12-14T01:42:30.000000000Z

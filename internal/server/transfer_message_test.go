@@ -20,3 +20,16 @@ func TestATransferMessageKeepsTheCaseOfTheNamesItStartsWith(t *testing.T) {
 		}
 	}
 }
+
+func TestATransferFailureNamesTheEntryAndSaysWhy(t *testing.T) {
+	for in, want := range map[error]string{
+		&entryError{path: "/in/a.txt", conn: "box", err: plugin.ErrNotFound}:                           "/in/a.txt on box: it is not there any more; it may have been moved, renamed or deleted",
+		&entryError{path: "/in/a.txt", conn: "box", err: plugin.ErrForbidden}:                          "/in/a.txt on box: permission denied",
+		&entryError{path: "/d", conn: "nas", err: fmt.Errorf("%w: quota reached", plugin.ErrTooLarge)}: "/d on nas: Quota reached",
+		fmt.Errorf("%w: a.txt is larger than box accepts in one file", plugin.ErrTooLarge):             "a.txt is larger than box accepts in one file",
+	} {
+		if got := transferMessage(in, map[string]bool{"a.txt": true}); got != want {
+			t.Errorf("%v → %q, want %q", in, got, want)
+		}
+	}
+}

@@ -305,7 +305,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 			outcome = transferCancelled
 		case err != nil:
 			outcome = transferFailed
-			msg = plainMessage(err, run.knownNames())
+			msg = transferMessage(err, run.knownNames())
 		}
 		s.transfers.finish(id, outcome, msg, time.Now())
 		if final(err) {
@@ -394,6 +394,32 @@ func final(err error) bool {
 // "conflict: "-style prefix, for a status the user reads as a sentence. It
 // starts with a capital only when it starts with prose: a file, folder or
 // connection name keeps its case, since names are case-sensitive.
+// transferMessage is the failure a person reads in the tray and the toast: it
+// names the entry and the connection that failed, and says why in words, so
+// they know what to fix before retrying.
+func transferMessage(err error, names map[string]bool) string {
+	var named *entryError
+	if !errors.As(err, &named) {
+		return plainMessage(err, names)
+	}
+	return named.path + " on " + named.conn + ": " + why(plainMessage(named.err, names))
+}
+
+// why turns a bare status into the reason behind it.
+func why(msg string) string {
+	switch strings.ToLower(msg) {
+	case "not found":
+		return "it is not there any more; it may have been moved, renamed or deleted"
+	case "forbidden":
+		return "permission denied"
+	case "unauthorized":
+		return "the server refused the connection's login"
+	case "internal server error", "bad gateway", "gateway timeout", "service unavailable", "unavailable":
+		return "the server did not answer; check that it is reachable"
+	}
+	return msg
+}
+
 func plainMessage(err error, names map[string]bool) string {
 	msg, _ := clientError(err)
 	for _, sentinel := range []error{

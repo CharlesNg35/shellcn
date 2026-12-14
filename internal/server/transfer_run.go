@@ -31,6 +31,8 @@ type transferRun struct {
 	src, dst browserEnd
 	req      transferRequest
 	entries  int
+	// current is the entry being transferred, named in a failed call's error.
+	current string
 	// staged replaces files through a temporary copy renamed over the old
 	// one, so the old file goes only once a whole copy exists.
 	staged bool
@@ -79,8 +81,23 @@ func (t *transferRun) op(ctx context.Context, end browserEnd, routeID string, pa
 	if err != nil || user.Disabled {
 		return nil, func() {}, fmt.Errorf("%w: your account can no longer run this transfer", plugin.ErrForbidden)
 	}
-	return t.s.callRoute(ctx, user, end.conn.ID, routeID, params, call)
+	result, done, err := t.s.callRoute(ctx, user, end.conn.ID, routeID, params, call)
+	var named *entryError
+	if err != nil && t.current != "" && ctx.Err() == nil && !errors.As(err, &named) {
+		err = &entryError{path: t.current, conn: end.conn.Name, err: err}
+	}
+	return result, done, err
 }
+
+// entryError ties a failed route call to the entry being transferred and
+// the connection that refused it, so a failure never reads as a bare status.
+type entryError struct {
+	path, conn string
+	err        error
+}
+
+func (e *entryError) Error() string { return e.path + " on " + e.conn + ": " + e.err.Error() }
+func (e *entryError) Unwrap() error { return e.err }
 
 func (t *transferRun) do(ctx context.Context, end browserEnd, routeID string, params map[string]string, call routeCall) error {
 	_, done, err := t.op(ctx, end, routeID, params, call)
@@ -217,6 +234,7 @@ func (t *transferRun) item(ctx context.Context, e listedEntry, folder string, de
 		return err
 	}
 	t.entries++
+	t.current = e.Path
 	if t.seen == nil {
 		t.seen = map[string]bool{}
 	}
