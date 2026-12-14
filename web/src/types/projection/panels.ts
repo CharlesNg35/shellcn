@@ -428,6 +428,9 @@ export interface TerminalPanelConfig {
   maxPanes?: number;
   // The stream may ask for confirmations through a dialog (an OSC frame).
   confirm?: boolean;
+  // The stream reports commands that changed data (an OSC frame), so the
+  // connection's other panels refresh.
+  changes?: boolean;
   snippets?: TerminalSnippetsConfig;
   // "posix": every session is a POSIX shell, so text may be typed into it
   // when it starts.

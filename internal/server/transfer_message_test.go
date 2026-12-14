@@ -32,6 +32,8 @@ func TestATransferFailureNamesTheEntryAndSaysWhy(t *testing.T) {
 		&entryError{path: "/d/a.txt", conn: "ftp", err: fmt.Errorf("%w: %s", plugin.ErrForbidden, ftpRefusal)}:            "/d/a.txt on ftp: permission denied",
 		&entryError{path: "/d/a.txt", conn: "ftp", err: fmt.Errorf("%w: %s", plugin.ErrUnavailable, "Connection reset.")}: "/d/a.txt on ftp: connection reset",
 		&entryError{path: "/d/a.txt", conn: "s3", err: fmt.Errorf("%w: S3 bucket is read-only", plugin.ErrConflict)}:      "/d/a.txt on s3: S3 bucket is read-only",
+		&entryError{path: "/d/a.txt", conn: "box", err: fmt.Errorf("%w: %s", plugin.ErrConflict, "Échec du transfert")}:   "/d/a.txt on box: échec du transfert",
+		&entryError{path: "/d/a.txt", conn: "box", err: fmt.Errorf("%w: %s", plugin.ErrConflict, "ÉTAT inconnu")}:         "/d/a.txt on box: ÉTAT inconnu",
 		&entryError{path: "/d/a.txt", conn: "box", err: fmt.Errorf("%w: notes is in the way", plugin.ErrConflict)}:        "/d/a.txt on box: notes is in the way",
 		fmt.Errorf("%w: a.txt is larger than box accepts in one file", plugin.ErrTooLarge):                                "a.txt is larger than box accepts in one file",
 	} {

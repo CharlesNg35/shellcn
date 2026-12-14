@@ -315,8 +315,8 @@ const selectOption = { class: option, "aria-label": undefined };
 const selectListContainer = "flex max-h-60 flex-col p-1";
 const selectList = "min-h-0 overflow-auto outline-none";
 // A virtual scroller cannot hand its scrolling to the listbox, so it is the
-// region; it joins the tab order for axe, yet stays out of the overlay's own
-// focus cycle, so Tab still picks the focused option and closes the popup.
+// region: focusable for axe, skipped by the overlay's Tab cycle, so Tab still
+// picks the focused option and closes the popup.
 const selectVirtualScroller = {
   root: { tabindex: 0, "data-p-hidden-focusable": "true" },
 };

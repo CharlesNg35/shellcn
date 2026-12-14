@@ -30,6 +30,10 @@ var modeCommands = map[string]string{
 	"SELECT":     "use the Database selector to change databases",
 }
 
+// transactionControl starts, ends or watches a MULTI block; none of them
+// changes data itself.
+var transactionControl = map[string]bool{"MULTI": true, "DISCARD": true, "WATCH": true, "UNWATCH": true}
+
 // commandOutcome is a command the server answered, with what the console
 // needs to print and audit it.
 type commandOutcome struct {
@@ -37,6 +41,8 @@ type commandOutcome struct {
 	value   any
 	elapsed time.Duration
 	status  bool
+	// changed is a write the server ran, not one MULTI queued.
+	changed bool
 }
 
 // confirmationError holds a command back until the user confirms it.
@@ -103,6 +109,8 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 		tx.failed(table, args)
 		return out, err
 	}
+	queued := tx != nil && tx.open && out.value == "QUEUED"
+	out.changed = risk != riskRead && !queued && !transactionControl[table.canonical(args[0])]
 	out.value = tx.after(table, args, out.value)
 	out.status = isStatusReply(strings.ToUpper(args[0]), out.value, risk == riskRead)
 	return out, nil
@@ -144,13 +152,13 @@ func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Sess
 	return runConsole(client, fmt.Sprintf(consoleBanner, db), redisPrompt(db), consoleHandler{
 		dialog:   true,
 		complete: table.completeLine,
-		run: func(line string, ask asker) string {
-			return consoleLine(client.Context(), rc, s, conn, table, tx, line, ask)
+		run: func(line string, t turn) string {
+			return consoleLine(client.Context(), rc, s, conn, table, tx, line, t)
 		},
 	})
 }
 
-func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, conn *redisclient.Client, table *commandTable, tx *multiQueue, line string, ask asker) string {
+func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, conn *redisclient.Client, table *commandTable, tx *multiQueue, line string, t turn) string {
 	args, _ := parseCommand(line)
 	if len(args) > 0 {
 		switch strings.ToUpper(args[0]) {
@@ -165,7 +173,7 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 	var held confirmationError
 	if errors.As(err, &held) {
 		rc.Audit(plugin.AuditDenied, commandAudit(line, out, err, false), err)
-		if !ask(held) {
+		if !t.ask(held) {
 			return dim("Cancelled.") + "\n"
 		}
 		confirmed = true
@@ -175,6 +183,9 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 	if err != nil {
 		return consoleError(table, args, err) + "\n"
 	}
+	if out.changed && t.changed != nil {
+		t.changed()
+	}
 	return formatReply(out.value, out.status) + "\n"
 }
 
@@ -183,7 +194,7 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 func consoleError(table *commandTable, args []string, err error) string {
 	text, ok := renderReplyError(err)
 	if !ok {
-		text = ansiRed + "(error) " + plugin.UserMessage(err) + ansiReset
+		text = ansiRed + "(error) " + escapeReply(plugin.UserMessage(err), false) + ansiReset
 	}
 	if strings.Contains(err.Error(), "wrong number of arguments") || strings.Contains(err.Error(), "syntax error") {
 		if spec := table.lookup(args); spec != nil && spec.syntax != "" {

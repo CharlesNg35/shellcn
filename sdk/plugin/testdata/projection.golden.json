@@ -2178,6 +2178,9 @@
     "terminal": {
       "type": "object",
       "properties": {
+        "changes": {
+          "type": "boolean"
+        },
         "confirm": {
           "type": "boolean"
         },

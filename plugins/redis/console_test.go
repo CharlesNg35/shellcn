@@ -41,7 +41,7 @@ func (c *consoleClient) output() string {
 func runScript(t *testing.T, frames ...string) ([]string, string) {
 	t.Helper()
 	var ran []string
-	out := runHandler(t, consoleHandler{run: func(command string, _ asker) string {
+	out := runHandler(t, consoleHandler{run: func(command string, _ turn) string {
 		ran = append(ran, command)
 		return "ok:" + command + "\nline2"
 	}}, frames...)
@@ -192,7 +192,7 @@ func startConsoleWith(t *testing.T, dialog bool) *liveConsole {
 	t.Helper()
 	r, w := io.Pipe()
 	c := &liveConsole{t: t, in: w, client: &consoleClient{in: r, ctx: context.Background()}, done: make(chan error, 1)}
-	h := consoleHandler{run: func(command string, ask asker) string {
+	h := consoleHandler{run: func(command string, tn turn) string {
 		held := confirmationError{message: command + " changes data."}
 		if strings.HasPrefix(command, "CONFIG SET") || strings.HasPrefix(command, "FLUSHDB") {
 			name := "CONFIG SET"
@@ -202,7 +202,7 @@ func startConsoleWith(t *testing.T, dialog bool) *liveConsole {
 			held = confirmationError{message: name + " is a dangerous command.", phrase: name, danger: true}
 		}
 		held.name, held.line = strings.Fields(command)[0], command
-		if !strings.HasPrefix(command, "GET") && !ask(held) {
+		if !strings.HasPrefix(command, "GET") && !tn.ask(held) {
 			return "Cancelled."
 		}
 		c.mu.Lock()
@@ -358,7 +358,7 @@ func TestConsoleRefusesAPastedAnswer(t *testing.T) {
 func TestConsoleTabCompletesAndPrintsSyntax(t *testing.T) {
 	var ran []string
 	h := consoleHandler{
-		run: func(command string, _ asker) string {
+		run: func(command string, _ turn) string {
 			ran = append(ran, command)
 			return ""
 		},

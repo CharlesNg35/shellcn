@@ -442,10 +442,13 @@ func continued(msg string, names map[string]bool) string {
 	msg = strings.TrimSuffix(msg, ".")
 	first, _, _ := strings.Cut(msg, " ")
 	first = strings.TrimRight(first, ":;,")
-	if first == "" || names[first] || strings.IndexFunc(first[1:], func(r rune) bool { return !unicode.IsLower(r) }) >= 0 {
+	if first == "" || names[first] {
 		return msg
 	}
-	r, size := utf8.DecodeRuneInString(msg)
+	r, size := utf8.DecodeRuneInString(first)
+	if strings.IndexFunc(first[size:], func(r rune) bool { return !unicode.IsLower(r) }) >= 0 {
+		return msg
+	}
 	return string(unicode.ToLower(r)) + msg[size:]
 }
 
