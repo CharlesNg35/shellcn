@@ -96,6 +96,7 @@ const tail = ref(liveSource.params?.tail ?? "");
 
 const {
   lines,
+  received,
   parse,
   push,
   snapshot,
@@ -228,7 +229,7 @@ const matcher = computed(() =>
     sources: query.sources,
   }),
 );
-const { visible, newLines } = useLogView(lines, matcher, following);
+const { visible, newLines } = useLogView(lines, matcher, following, received);
 watch(lines, (all) => {
   if (
     !sawTimestamp.value &&
