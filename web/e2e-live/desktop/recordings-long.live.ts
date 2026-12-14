@@ -1,6 +1,11 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { recordDesktop, recordTerminal } from "../recordings";
-import { openPlayer, player, settle } from "../recordings-player-helpers";
+import {
+  openPlayer,
+  player,
+  playerFocusTarget,
+  settle,
+} from "../recordings-player-helpers";
 import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
 
@@ -117,7 +122,7 @@ test("recordings: a long terminal and desktop recording play back, seek and end 
     // Seeking deep into the recording and to its end stays responsive.
     const seekStart = Date.now();
     if (kind === "terminal") {
-      await player(page).locator(".ap-player").focus();
+      await playerFocusTarget(page).focus();
       await page.keyboard.press("5");
       await page.keyboard.press("End");
       await expect(player(page).getByRole("status")).toHaveText("Ended", {
@@ -133,6 +138,9 @@ test("recordings: a long terminal and desktop recording play back, seek and end 
         .toBe(true);
     }
     const seekMs = Date.now() - seekStart;
+    console.log(
+      `LONG-RECORDING ${kind} ${JSON.stringify({ openMs, seekMs, play1x: summary(atOne), play2x: summary(atTwo) })}`,
+    );
     await liveShot(page, `recordings-long-${kind}-ended`);
     await page.keyboard.press("Escape");
     await expect(player(page)).toBeHidden();
