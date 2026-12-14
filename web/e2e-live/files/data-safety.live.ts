@@ -102,7 +102,7 @@ for (const [protocol, start] of Object.entries(backends)) {
     await confirm.getByRole("button", { name: "Delete" }).click();
     if (protocol === "smb") {
       // Samba shows links as folders, so only empty folders delete there.
-      await expect(page.getByText(/empty it first/).last()).toBeVisible();
+      await expect(page.getByText(/Empty it first/).last()).toBeVisible();
       await expect(
         main(page).getByRole("row", { name: "box", exact: true }),
       ).toBeVisible();

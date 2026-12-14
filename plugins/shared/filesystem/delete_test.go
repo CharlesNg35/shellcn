@@ -67,7 +67,7 @@ func TestRecursiveDeleteOnlyRemovesEmptyFoldersWhereLinksMayBeHidden(t *testing.
 	h.files["/f.txt"] = []byte("f")
 
 	_, err := op(t, h, "delete", map[string]string{"path": "/maybe-link", "recursive": "1"}, nil)
-	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "empty it first") {
+	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "Empty it first") {
 		t.Fatalf("err = %v, want a refusal that explains why", err)
 	}
 	if h.files["/maybe-link/keep.txt"] == nil {

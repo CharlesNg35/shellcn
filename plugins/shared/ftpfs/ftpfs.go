@@ -481,6 +481,8 @@ func (c *Client) MapError(err error) error {
 			return plugin.ErrNotFound
 		case 553:
 			return plugin.ErrInvalidInput
+		case 452, 552:
+			return filesystem.NoSpace()
 		}
 	}
 	return nil

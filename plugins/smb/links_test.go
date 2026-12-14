@@ -37,3 +37,24 @@ func TestBackslashPathsAreRefused(t *testing.T) {
 	}
 	var _ filesystem.PathChecker = c
 }
+
+func TestRecursiveDeleteTurnsOnOnlyWhenTheConnectionSaysLinksAreVisible(t *testing.T) {
+	for _, c := range []struct {
+		config map[string]any
+		hidden bool
+	}{
+		{map[string]any{}, true},
+		{map[string]any{"links_visible": false}, true},
+		{map[string]any{"links_visible": true}, false},
+	} {
+		c.config["host"], c.config["share"], c.config["auth"] = "h", "s", "guest"
+		opts, err := parseOptions(plugin.ConnectConfig{Config: c.config})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := &Client{linksVisible: opts.LinksVisible}
+		if client.MayHideLinks() != c.hidden {
+			t.Fatalf("config %v: MayHideLinks = %v", c.config, !c.hidden)
+		}
+	}
+}

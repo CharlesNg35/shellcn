@@ -152,3 +152,21 @@ func (f sftpFS) OwnerNames(ctx context.Context) (map[int]string, map[int]string)
 var _ filesystem.Chowner = sftpFS{}
 
 var _ filesystem.OwnerNamer = sftpFS{}
+
+// MapError names the SFTP v5+ status codes for a full disk or quota, which
+// the shared mapping cannot see in the message text.
+func (f sftpFS) MapError(err error) error {
+	var status *sftp.StatusError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case sshFxNoSpaceOnFilesystem, sshFxQuotaExceeded:
+			return filesystem.NoSpace()
+		}
+	}
+	return nil
+}
+
+const (
+	sshFxNoSpaceOnFilesystem = 14
+	sshFxQuotaExceeded       = 15
+)
