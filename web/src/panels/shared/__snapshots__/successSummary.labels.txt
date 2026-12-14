@@ -91,6 +91,7 @@ podman podman.images.prune [Prune dangling]: Image removed
 podman podman.images.prune.unused [Prune unused]: Image removed
 podman podman.volumes.prune [Prune unused]: Volume deleted
 podman podman.networks.prune [Prune unused]: Network removed
+podman podman.engine.shell [Podman shell]: opens a dock
 podman podman.pod.start [Start]: "web-1" started
 podman podman.pod.stop [Stop]: "web-1" stopped
 podman podman.pod.restart [Restart]: "web-1" restarted

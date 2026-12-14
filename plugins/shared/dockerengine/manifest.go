@@ -11,9 +11,9 @@ type Engine struct {
 	Prefix string
 	// Title names the engine in labels ("Docker").
 	Title string
-	// EngineShell offers a daemon shell in a helper container with the socket
-	// mounted.
-	EngineShell bool
+	// Shell offers the engine's CLI in a helper container that reaches the
+	// daemon; nil offers none.
+	Shell *ShellCLI
 	// StartStates and StopStates are the container states the Start and
 	// Stop/Restart/Kill actions are offered in.
 	StartStates []string
@@ -49,7 +49,7 @@ func (e Engine) Tree() []plugin.TreeGroup {
 
 // HeaderActions lists the connection-header actions.
 func (e Engine) HeaderActions() []string {
-	if e.EngineShell {
+	if e.Shell != nil {
 		return []string{e.id("engine.shell")}
 	}
 	return nil
@@ -81,7 +81,7 @@ func (e Engine) Streams() []plugin.Stream {
 		{ID: e.id("events.object.watch"), Kind: plugin.StreamResource, RouteID: e.id("events.object.watch")},
 		{ID: e.id("events.timeline.watch"), Kind: plugin.StreamResource, RouteID: e.id("events.timeline.watch")},
 	}
-	if e.EngineShell {
+	if e.Shell != nil {
 		streams = append(streams, plugin.Stream{ID: e.id("engine.shell"), Kind: plugin.StreamTerminal, RouteID: e.id("engine.shell")})
 	}
 	return streams
@@ -89,7 +89,7 @@ func (e Engine) Streams() []plugin.Stream {
 
 func (e Engine) Recording() []plugin.RecordingCapability {
 	ids := []string{e.id("container.exec")}
-	if e.EngineShell {
+	if e.Shell != nil {
 		ids = append(ids, e.id("engine.shell"))
 	}
 	return []plugin.RecordingCapability{{

@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: 'Podman connections get a Podman shell in the header: the podman CLI in a helper container, as a remote client of the connection''s service.'
+time: 2026-12-14T02:56:19.500659582Z
