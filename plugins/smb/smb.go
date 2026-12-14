@@ -185,6 +185,7 @@ func normalizeRootPath(raw string) string {
 }
 
 type Session struct {
+	plugin.NoChannels
 	conn    net.Conn
 	session *smb2.Session
 	fs      *Client
@@ -197,10 +198,6 @@ func (s *Session) Filesystem() (filesystem.Client, error) {
 func (s *Session) HealthCheck(context.Context) error {
 	_, err := s.fs.share.Stat(smbPath(s.fs.root))
 	return err
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

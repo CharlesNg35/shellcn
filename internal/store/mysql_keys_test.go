@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -69,9 +70,18 @@ func keyBytes(columnType string) (int, error) {
 }
 
 func TestMySQLDSNForcesStrictMode(t *testing.T) {
-	got, err := strictMySQLDSN("u:p@tcp(db:3306)/shellcn?parseTime=true&sql_mode=%27%27")
+	got, replaced, err := strictMySQLDSN("u:p@tcp(db:3306)/shellcn?parseTime=true&SQL_MODE=%27ANSI_QUOTES%27")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if replaced != "'ANSI_QUOTES'" {
+		t.Fatalf("the replaced sql_mode must be reported, got %q", replaced)
+	}
+	if strings.Contains(strings.ToUpper(got), "SQL_MODE=%27ANSI") {
+		t.Fatalf("the upper-case key must not survive to run after ours: %s", got)
+	}
+	if _, again, _ := strictMySQLDSN(got); again != "" {
+		t.Fatalf("an already strict DSN reports nothing replaced, got %q", again)
 	}
 	cfg, err := mysqldriver.ParseDSN(got)
 	if err != nil {
@@ -80,7 +90,7 @@ func TestMySQLDSNForcesStrictMode(t *testing.T) {
 	if cfg.Params["sql_mode"] != mysqlSQLMode || !cfg.ParseTime || cfg.DBName != "shellcn" || cfg.Addr != "db:3306" {
 		t.Fatalf("strict DSN lost or kept the wrong settings: %s", got)
 	}
-	if _, err := strictMySQLDSN("not a dsn"); err == nil {
+	if _, _, err := strictMySQLDSN("not a dsn"); err == nil {
 		t.Fatal("an invalid DSN must fail")
 	}
 }

@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**One list of secret names.** `plugin.IsSecretKey(name)` reports a secret key, field or column name, compared word by word across camelCase, snake_case, kebab-case and dotted names: password, passphrase, htpasswd, a trailing pass, pwd, pw or auth, secret, token, credentials, API, access, secret, signing, encryption, private, auth, master, license and client keys, env-style `*_KEY`, session, cookie and OTP seed names, and the plurals of the strong words (`secrets`, `passwords`, `privateKeys`, `api_tokens`); `public_key`, `key_id`, `primary_key`, `tokens`, `max_tokens` and names about a secret (`password_changed_at`, `token_count`, `secret_name`) stay readable. `DefaultColumnMask` (the `plugin.SecretKeys` entry, `@secret-keys` in a connection''s patterns) and `MaskSecretValue` mask by it; plugins masking by name (configuration values, env pairs) call it rather than keep a list.'
+time: 2026-12-13T21:46:36.000000000Z

@@ -4,6 +4,7 @@ import {
   boolValue,
   formatFieldValue,
   formatValue,
+  fullRowKeys,
   isWideField,
   usageCaption,
   usageLevelText,
@@ -111,5 +112,26 @@ describe("isWideField", () => {
     expect(isWideField(field, "a short sentence with several words")).toBe(
       false,
     );
+  });
+});
+
+describe("fullRowKeys", () => {
+  const f = (key: string) => ({ key });
+  const long = "x".repeat(60);
+
+  it("gives the whole row to a narrow field with no narrow partner", () => {
+    const values: Record<string, unknown> = {
+      rdn: "cn=a",
+      dn: long,
+      parent: long,
+      type: "person",
+      os: "linux",
+      last: "1",
+    };
+    const keys = fullRowKeys(
+      ["rdn", "dn", "parent", "type", "os", "last"].map(f),
+      (field) => values[field.key],
+    );
+    expect([...keys]).toEqual(["rdn", "dn", "parent", "last"]);
   });
 });

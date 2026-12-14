@@ -80,3 +80,24 @@ export function probeValue(
     },
   };
 }
+
+// Fetches a trust-on-first-use value (an SSH host key) through the same probe
+// the connection form runs, for a connection a spec creates through the API.
+export async function probedConfigValue(
+  request: APIRequestContext,
+  csrfToken: string,
+  protocol: string,
+  field: string,
+  config: Record<string, unknown>,
+): Promise<unknown> {
+  const res = await request.post(`/api/plugins/${protocol}/config/probe`, {
+    headers: { "X-CSRF-Token": csrfToken },
+    data: { field, transport: "direct", config },
+  });
+  if (res.status() !== 200) {
+    throw new Error(
+      `probe ${protocol}.${field}: ${res.status()} ${await res.text()}`,
+    );
+  }
+  return ((await res.json()) as { value: unknown }).value;
+}

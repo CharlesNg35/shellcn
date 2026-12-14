@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -949,6 +950,31 @@ func TestServeRefusesAmbiguousRedirects(t *testing.T) {
 		upstream.Close()
 		if rec.Code != http.StatusBadGateway || rec.Header().Get("Location") != "" {
 			t.Errorf("Location %q: got %d %q, want 502 with no Location", loc, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// An upstream that cannot be reached answers with its reason, as a page for a
+// browser navigation and as text for a script, never an empty 502.
+func TestServeExplainsAnUnreachableUpstream(t *testing.T) {
+	base, _ := url.Parse("http://10.0.0.9:3000")
+	cause := errors.New(`the SSH server could not open 10.0.0.9:3000: <refused>`)
+	for _, tc := range []struct{ accept, contentType, want string }{
+		{"text/html,application/xhtml+xml", "text/html", "could not open 10.0.0.9:3000: &lt;refused&gt;"},
+		{"application/json", "text/plain", "could not open 10.0.0.9:3000: <refused>"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", tc.accept)
+		rec := httptest.NewRecorder()
+		webproxy.Serve(rec, req, webproxy.Options{
+			Base: base, Transport: failingTransport{cause}, UpstreamPath: "/", PublicPrefix: "/proxy/x",
+		})
+		if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Header().Get("Content-Type"), tc.contentType) || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("accept %q: %d %q %q", tc.accept, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 		}
 	}
 }

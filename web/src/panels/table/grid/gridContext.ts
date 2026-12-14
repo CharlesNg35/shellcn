@@ -6,6 +6,7 @@ import {
   type Ref,
 } from "vue";
 import type {
+  Action,
   Column as ColumnSpec,
   Icon,
   ResourceIdentity,
@@ -13,6 +14,7 @@ import type {
 } from "@/types/projection";
 import type { ColumnBinding } from "../columns/useColumnBindings";
 import type { CellEditor } from "./useCellEditor";
+import type { CellReveal } from "../cells/useCellReveal";
 
 // GridContext is what the grid's rows and header read from the table panel:
 // the column layout, what each cell shows and the row-level actions. Rows get
@@ -23,11 +25,16 @@ export interface GridContext {
   selectBinding: ComputedRef<ColumnBinding>;
   deleteBinding: ComputedRef<ColumnBinding>;
   detailBinding: ComputedRef<ColumnBinding>;
+  inlineBinding: ComputedRef<ColumnBinding>;
   menuBinding: ComputedRef<ColumnBinding>;
   selectable: Ref<boolean>;
   showDelete: Ref<boolean>;
   showDetail: Ref<boolean>;
   showMenu: Ref<boolean>;
+  // A row's main actions, shown as buttons beside its menu.
+  inlineActions: ComputedRef<Action[]>;
+  inlineBusy: (row: Row) => string | null;
+  runInline: (action: Action, row: Row) => void;
   staged: Ref<boolean>;
   rid: (row: Row) => string;
   rowClass: (row: Row) => string;
@@ -47,6 +54,7 @@ export interface GridContext {
   onRowMenuButton: (event: Event, row: Row) => void;
   toggleInSelection: (row: Row) => void;
   editor: CellEditor;
+  reveal: CellReveal;
 }
 
 const KEY: InjectionKey<GridContext> = Symbol("grid");

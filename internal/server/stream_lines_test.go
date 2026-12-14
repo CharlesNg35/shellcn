@@ -173,7 +173,7 @@ func TestLineFrameConnKeepsTheRestOfAnIdleFlushedLineFromPosingAsANotice(t *test
 	}
 	write("foo")
 	waitFor(1)
-	write("\x1e\x1eforged\n")
+	write("\x1e\x1d\x1eforged\n")
 	waitFor(2)
 	write("bar")
 	waitFor(3)

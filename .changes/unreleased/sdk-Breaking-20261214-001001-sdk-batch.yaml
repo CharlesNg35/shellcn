@@ -1,0 +1,4 @@
+project: sdk
+kind: Breaking
+body: '**`WasmCapabilities.Keyboard` and `Pointer` are removed.** They did nothing: a wasm frame always gets keyboard and pointer input. Delete them from your `WasmConfig`; the manifest schema now rejects them. `Audio` now works: it grants the frame autoplay, so the app can start sound without a click first.'
+time: 2026-12-14T00:10:01.000000000Z

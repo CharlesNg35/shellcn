@@ -181,6 +181,10 @@ var tableCellTypes = map[FieldType]bool{
 type Group struct {
 	Name   string  `json:"name"`
 	Fields []Field `json:"fields"`
+	// Collapsed folds the group under its name until opened, for optional
+	// settings most connections leave alone ("Advanced"). A field in it that
+	// fails validation opens it.
+	Collapsed bool `json:"collapsed,omitempty"`
 }
 
 // Schema is the connection config form: ordered groups of typed fields.

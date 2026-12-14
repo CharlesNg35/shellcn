@@ -250,8 +250,8 @@ func TestRoutineIDKeepsNamesContainingColons(t *testing.T) {
 
 func TestRedactRowsMasksConfiguredColumns(t *testing.T) {
 	rows := []plugin.TableRow{{"id": int64(1), "access_token": "plain", "name": "alice", plugin.RowKey: map[string]any{"id": int64(1)}}}
-	redactRows(rows, sqldb.DefaultRedactColumnPatterns())
-	if rows[0]["access_token"] != sqldb.RedactedValue || rows[0]["name"] != "alice" {
+	plugin.DefaultColumnMask().MaskRecords(rows)
+	if rows[0]["access_token"] != plugin.RedactedValue || rows[0]["name"] != "alice" {
 		t.Fatalf("unexpected row redaction: %#v", rows)
 	}
 	if _, ok := rows[0][plugin.RowKey].(map[string]any); !ok {
@@ -268,7 +268,7 @@ func TestAttachRowKeysOnlyWithSafePrimaryKey(t *testing.T) {
 	}
 
 	secretPK := []plugin.TableRow{{"access_token": "live", "name": "a"}}
-	attachRowKeys(secretPK, []string{"access_token"}, sqldb.DefaultRedactColumnPatterns())
+	attachRowKeys(secretPK, []string{"access_token"}, plugin.DefaultColumnMask())
 	if _, ok := secretPK[0][plugin.RowKey]; ok {
 		t.Fatal("tables keyed by a sensitive column must stay read-only")
 	}

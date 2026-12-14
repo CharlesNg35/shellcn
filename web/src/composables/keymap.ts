@@ -106,7 +106,39 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
       label: "Close the palette or a dialog",
       section: "Command palette",
     },
+    ...tableShortcutHelp(mac),
     ...terminalShortcutHelp(mac),
+  ];
+}
+
+function tableShortcutHelp(mac: boolean): ShortcutHelp[] {
+  const mod = mac ? "⌘" : "Ctrl";
+  const section = "Tables";
+  return [
+    {
+      keys: ["↑ ↓ ← →", "Home", "End"],
+      label: "Move between cells, or between column headers",
+      section,
+    },
+    { keys: ["Shift ↑ ↓ ← →"], label: "Extend the cell range", section },
+    { keys: [`${mod} C`], label: "Copy the cell or range", section },
+    {
+      keys: ["Enter", "F2"],
+      label: "Edit or open a cell; reach a column header's controls",
+      section,
+    },
+    { keys: ["Esc"], label: "Leave a header's controls", section },
+    {
+      keys: ["Space"],
+      label: "Select the row; sort from a column header",
+      section,
+    },
+    {
+      keys: ["Shift F10"],
+      label: "Open the row menu, or a column header's menu",
+      section,
+    },
+    { keys: ["Alt ↓"], label: "Open a column header's menu", section },
   ];
 }
 
