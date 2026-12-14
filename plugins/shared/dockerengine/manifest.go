@@ -200,7 +200,7 @@ func (e Engine) containerResource() plugin.ResourceType {
 				e.overviewTab("container", ContainerOverviewDetailConfig(), uidParams()),
 				{Key: "stats", Label: "Stats", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: e.id("container.stats"), Method: plugin.MethodWS, Params: uidParams()}, Config: ContainerStatsConfig(), VisibleWhen: running},
 				{Key: "processes", Label: "Processes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: e.source("container.processes", uidParams()), Config: plugin.TableConfig{Columns: ProcessColumns(), EmptyText: "No processes found."}, VisibleWhen: running},
-				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("container.logs"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
+				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("container.logs"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true, Controls: logStreamControls}},
 				{Key: "terminal", Label: "Exec", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: e.id("container.exec"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true, Shell: plugin.TerminalShellPOSIX}, VisibleWhen: running},
 				ContainerFilesTab(e.id("container")),
 				{Key: "env", Label: "Env", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: e.source("container.env", uidParams()), Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
@@ -320,8 +320,11 @@ func (e Engine) composeResource() plugin.ResourceType {
 				e.overviewTab("compose", ComposeOverviewDetailConfig(), project),
 				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
 				{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Type: plugin.PanelTable, Source: e.source("compose.services", project), Config: plugin.TableConfig{Columns: composeServiceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
-				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("compose.logs"), Method: plugin.MethodWS, Params: map[string]string{"project": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
+				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("compose.logs"), Method: plugin.MethodWS, Params: map[string]string{"project": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true, Controls: logStreamControls}},
 			},
 		},
 	}
 }
+
+// logStreamControls lets the log viewer show stdout, stderr or both.
+var logStreamControls = []plugin.StreamControl{{Param: "stream", Label: "Output", Options: logStreamOptions}}

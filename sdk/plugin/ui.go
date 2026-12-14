@@ -887,9 +887,13 @@ const (
 // StreamControl is a generic selector that re-parameterizes a panel: the chosen
 // option value is sent as Param on the source and the stream reconnects. Options
 // come from OptionsSource (a read route) or, if absent, the panel's own state.
+// StreamControl is a picker that re-parameterizes a stream. Its choices are
+// either fixed (Options) or listed by a route (OptionsSource); the first one
+// is selected at first.
 type StreamControl struct {
 	Param         string      `json:"param"`
 	Label         string      `json:"label,omitempty"`
+	Options       []Option    `json:"options,omitempty"`
 	OptionsSource *DataSource `json:"optionsSource,omitempty"`
 }
 

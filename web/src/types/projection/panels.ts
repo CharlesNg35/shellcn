@@ -309,6 +309,8 @@ export interface CodeEditorConfig {
 export interface StreamControl {
   param: string;
   label?: string;
+  // Fixed choices; otherwise optionsSource lists them. The first is selected.
+  options?: Option[];
   optionsSource?: DataSource;
 }
 
