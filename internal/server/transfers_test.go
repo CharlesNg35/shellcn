@@ -677,22 +677,35 @@ func TestAJobOnAnUnreachableInstanceIsReportedUntilItsLeaseLapses(t *testing.T) 
 }
 
 func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
-	h := newTransferHarness(t)
-	a, b := diskFor("m-a"), diskFor("m-b")
-	a.put("/a.txt", []byte("0123456789"))
-	a.put("/d/f.txt", []byte("0123456789"))
-	b.storesShort = 1
+	for _, c := range []struct {
+		name, conflict, item, source, wantErr string
+		taken                                 bool
+	}{
+		{"a file", "fail", "/a.txt", "/a.txt", "holds 9 bytes, but 10 were sent", false},
+		{"a folder", "fail", "/d/", "/d/f.txt", "holds 9 bytes, but 10 were sent", false},
+		{"keep both, name free", "keep_both", "/a.txt", "/a.txt", "holds 9 bytes, but 10 were sent", false},
+		{"keep both, name taken", "keep_both", "/a.txt", "/a.txt", "Moved what it could, but kept /a.txt", true},
+		{"keep both, name taken, no size", "keep_both", "/a.txt", "/a.txt", "Moved what it could, but kept /a.txt", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTransferHarness(t)
+			a, b := diskFor("m-a"), diskFor("m-b")
+			a.put("/a.txt", []byte("0123456789"))
+			a.put("/d/f.txt", []byte("0123456789"))
+			a.unsized = strings.HasSuffix(c.name, "no size")
+			b.storesShort = 1
+			if c.taken {
+				b.put("/in/a.txt", []byte("old"))
+			}
 
-	for _, item := range []string{"/a.txt", "/d/"} {
-		st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", item))
-		if st.Outcome != "failed" || !strings.Contains(st.Error, "holds 9 bytes, but 10 were sent") {
-			t.Fatalf("%s: %+v", item, st)
-		}
-	}
-	for _, p := range []string{"/a.txt", "/d/f.txt"} {
-		if got, _ := a.get(p); string(got) != "0123456789" {
-			t.Fatalf("%s: %q", p, got)
-		}
+			st := runTransfer(t, h, "op", transferBody("move", c.conflict, "/in", c.item))
+			if st.Outcome != "failed" || !strings.Contains(st.Error, c.wantErr) {
+				t.Fatalf("status %+v", st)
+			}
+			if got, _ := a.get(c.source); string(got) != "0123456789" {
+				t.Fatalf("the original: %q", got)
+			}
+		})
 	}
 }
 
