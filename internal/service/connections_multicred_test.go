@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -209,5 +210,41 @@ func TestARegistryLoginRefusesAUserNameInTheHost(t *testing.T) {
 	})
 	if !errors.Is(err, plugin.ErrInvalidInput) || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("create = %v, want a refusal that does not echo the password", err)
+	}
+	_, err = f.creds.Create(context.Background(), service.NewCredentialInput{
+		OwnerID: "u1", Name: "fullwidth", Kind: string(plugin.CredentialKindContainerRegistry),
+		Values: map[string]string{"registry": "bob:hunter2\uff20ghcr.io", "username": "bob", "password": "hunter2"},
+	})
+	if !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("create with a fullwidth @ = %v, want it refused", err)
+	}
+}
+
+func TestALegacyRegistryWithAPasswordInItIsNeverShown(t *testing.T) {
+	ctx := context.Background()
+	f := newMultiCredFixture(t)
+	id := f.login(t, "u1", "ghcr.io")
+	legacy, _ := f.st.Credentials.Get(ctx, id)
+	legacy.Values["registry"] = "bob:hunter2@ghcr.io"
+	if err := f.st.Credentials.Update(ctx, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.st.CredentialGrants.Create(ctx, &models.CredentialGrant{ID: "g1", CredentialID: id, SubjectID: "u2", Access: models.AccessView})
+
+	summary, ok := f.creds.SummaryIfUsable(ctx, "u2", id)
+	if !ok {
+		t.Fatal("the grantee cannot see the shared login")
+	}
+	listed, err := f.creds.ListUsable(ctx, "u2", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range append(listed, summary) {
+		if strings.Contains(fmt.Sprint(s.Values), "hunter2") {
+			t.Fatalf("a grantee sees %v", s.Values)
+		}
+		if s.Values["username"] != "ci" {
+			t.Fatalf("the valid public values went too: %v", s.Values)
+		}
 	}
 }

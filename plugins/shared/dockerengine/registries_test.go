@@ -26,7 +26,7 @@ func TestRegistryLoginsAreKeyedByTheHostImagesName(t *testing.T) {
 		loginBinding("registry.local:5000/team", "ci", "p3"),
 		loginBinding("ghcr.io", "second", "ignored"),
 		loginBinding(" ", "nobody", "x"),
-		loginBinding("https://bob:p/ss@w0rd@Harbor.corp/v2", "bob", "p4"),
+		loginBinding("https://bob:pw@Harbor.corp/v2", "bob", "p4"),
 	)}
 	s := &Session{logins: registryLogins(cfg)}
 	var got []string
@@ -195,5 +195,31 @@ func TestPushesUseAStoredLoginOnlyWhenTheConnectionAllowsIt(t *testing.T) {
 	s.pushLogins = true
 	if err := pushAs(`{}`); err != nil || auths[2]["username"] != "octo" || auths[2]["password"] != "secret" {
 		t.Fatalf("allowed push = %v, auth %v", err, auths[2])
+	}
+}
+
+func TestARegistryNamesExactlyOneHost(t *testing.T) {
+	for raw, want := range map[string]string{
+		"ghcr.io":                       "ghcr.io",
+		"https://GHCR.io/":              "ghcr.io",
+		"registry.local:5000/team":      "registry.local:5000",
+		"[::1]:5000":                    "[::1]:5000",
+		"index.docker.io":               "docker.io",
+		"https://bob:pw@Harbor.corp/v2": "harbor.corp",
+		"https://ghcr.io/v2/@evil.com":  "ghcr.io",
+		"ghcr.io/org@docker.io":         "ghcr.io",
+		"ghcr.io?x=@evil.com":           "ghcr.io",
+		"ghcr.io#@evil.com":             "ghcr.io",
+		`ghcr.io\@evil.com`:             "ghcr.io",
+		"bob:pw@ghcr.io@evil.com":       "",
+		"bob:p/ss@w0rd@harbor.corp":     "",
+		"bob＠evil.com":                  "evil.com",
+		"ghcr.io／x@evil.com":            "ghcr.io",
+		"not a host":                    "",
+		"":                              "",
+	} {
+		if got := normalizeRegistry(raw); got != want {
+			t.Errorf("normalizeRegistry(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/secrets"
@@ -193,13 +194,30 @@ func (s *CredentialService) normalizeCredentialInput(name, kind string, values m
 }
 
 // checkCredentialField runs a kind field's declared validators on a value
-// that was given.
+// that was given, in its NFKC form, so a compatibility character (a
+// fullwidth "@") cannot pass for another.
 func checkCredentialField(field plugin.Field, value string) error {
 	if value == "" || len(field.Validators) == 0 {
 		return nil
 	}
 	schema := plugin.Schema{Groups: []plugin.Group{{Fields: []plugin.Field{{Key: field.Key, Label: field.Label, Type: plugin.FieldText, Validators: field.Validators}}}}}
-	return schema.ValidateValues(map[string]any{field.Key: value}, nil)
+	return schema.ValidateValues(map[string]any{field.Key: norm.NFKC.String(value)}, nil)
+}
+
+// summary is a credential's client view. A public value saved before its
+// field's validators existed, and failing them now, is withheld.
+func (s *CredentialService) summary(cred models.Credential) models.CredentialSummary {
+	out := cred.Summary()
+	info, ok := s.kinds.CredentialKindLookup(plugin.CredentialKind(cred.Kind))
+	if !ok {
+		return out
+	}
+	for _, field := range info.Fields {
+		if value, ok := out.Values[field.Key]; ok && checkCredentialField(field, value) != nil {
+			delete(out.Values, field.Key)
+		}
+	}
+	return out
 }
 
 func (s *CredentialService) encryptSecretValues(ctx context.Context, values map[string]string) ([]byte, error) {
@@ -261,8 +279,7 @@ func (s *CredentialService) SummaryIfUsable(ctx context.Context, userID, credent
 	if err != nil || !ok {
 		return models.CredentialSummary{}, false
 	}
-	summary := cred.Summary()
-	return summary, true
+	return s.summary(cred), true
 }
 
 // EnsureUsableFor verifies that userID may use credentialID and that the
@@ -348,7 +365,7 @@ func (s *CredentialService) ListUsable(ctx context.Context, userID string, kinds
 				return
 			}
 		}
-		out = append(out, cred.Summary())
+		out = append(out, s.summary(cred))
 	}
 
 	owned, err := s.creds.ListByOwner(ctx, userID)

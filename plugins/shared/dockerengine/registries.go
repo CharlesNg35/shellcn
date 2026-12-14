@@ -3,12 +3,14 @@ package dockerengine
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 	dockerclient "github.com/moby/moby/client"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -59,18 +61,31 @@ func registryLogins(cfg plugin.ConnectConfig) []registryLogin {
 	return out
 }
 
+// registryHost is a host name or bracketed IP with an optional port.
+var registryHost = regexp.MustCompile(`^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:[0-9]{1,5})?$`)
+
 // normalizeRegistry reduces what a user may type for a registry (a URL, a
-// Docker Hub alias) to the host the image references name. Userinfo typed
-// into it is dropped, so a password there is never listed or sent.
+// Docker Hub alias) to the host the image references name, or "" when it
+// names no single host. Userinfo typed into it is dropped, so a password
+// there is never listed or sent, and nothing after the authority can move
+// the login to another host.
 func normalizeRegistry(raw string) string {
-	host := strings.ToLower(strings.TrimSpace(raw))
+	host := strings.ToLower(strings.TrimSpace(norm.NFKC.String(raw)))
 	if _, rest, ok := strings.Cut(host, "://"); ok {
 		host = rest
 	}
-	if i := strings.LastIndex(host, "@"); i >= 0 {
-		host = host[i+1:]
+	if i := strings.IndexAny(host, "/?#\\"); i >= 0 {
+		host = host[:i]
 	}
-	host, _, _ = strings.Cut(host, "/")
+	if strings.Count(host, "@") > 1 {
+		return ""
+	}
+	if _, after, ok := strings.Cut(host, "@"); ok {
+		host = after
+	}
+	if !registryHost.MatchString(host) {
+		return ""
+	}
 	switch host {
 	case "index.docker.io", "registry-1.docker.io", "hub.docker.com":
 		return dockerHub
