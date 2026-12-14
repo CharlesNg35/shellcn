@@ -999,10 +999,12 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     answers ok without reading it all has not made a copy. A move deletes
     originals only once the target lists each copy at the size that was sent
     (one listing per folder); a copy the target lists at another size fails,
-    and one it lists without a size keeps its original. A copy kept beside a
+    and one it lists without a size keeps its original. A move that keeps
+    both lists the target folder right before each upload. A copy kept beside a
     taken name is confirmed under the name the upload's `UploadResult` reports,
-    which must be new to the folder and listed at the size sent; without that
-    answer, exactly one new name at that size must appear. Entry names with `/`, `\`, NUL, `.` or
+    which must be new since that listing and listed at the size sent; without
+    that answer, exactly one new name at that size must appear. If that
+    listing fails, the copy stays and so does its original. Entry names with `/`, `\`, NUL, `.` or
     `..` are refused.
   - A move deletes each file right after its copy is confirmed, then each
     folder once empty, never recursively: whatever the move did not take (a
