@@ -276,6 +276,9 @@ Design points the code must honor:
   mutations aimed at a target (not panel openers, downloads or text typed into
   a visible terminal) also require typing the target and confirm in danger; a
   privileged action without a target (create a user) confirms in warn.
+  A critical dialog says the action cannot be undone, unless its route
+  declares `Reversible` (a rollback that can roll forward again): the typed
+  confirm stays, and the projection and the gateway's 428 carry the flag.
   `Target` names the row in the dialog title and result toast
   (`"${record.pid} (${record.user})"` → "Terminate session 1234 (alice)"),
   `ConfirmPhrase` is what to type (default: the resource name; a literal such

@@ -1,0 +1,4 @@
+project: gateway
+kind: Changed
+body: '**A reversible critical action no longer claims it cannot be undone.** The 428 prompt carries `reversible`, and the confirm dialog, for an action or for a request the gateway holds, drops "This cannot be undone." for a route that declares `Reversible`; the typed confirm is still required.'
+time: 2026-12-14T07:00:01Z

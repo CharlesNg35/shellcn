@@ -18,6 +18,8 @@ export interface ConfirmPrompt {
   // show the whole target (schema and table, namespace and name). target
   // marks the entry the phrase comes from.
   context?: { name: string; value: string; target?: "param" | "field" }[];
+  // reversible: the action can be undone, so the dialog does not say otherwise.
+  reversible?: boolean;
 }
 
 export class ApiError extends Error {

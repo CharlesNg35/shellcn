@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`Route.Reversible`.** A critical route whose effect another operation can undo (a rollback that can roll forward again) declares it. The confirmation still asks for the typed phrase, but no longer says the action cannot be undone. The projection carries it on the route''s actions (`reversible`), and `Confirmation.Reversible` carries it to the gateway''s held prompt. Validation refuses it on a route that is not critical.'
+time: 2026-12-14T07:00:00Z

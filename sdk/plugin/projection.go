@@ -30,6 +30,7 @@ type ProjectedAction struct {
 	Risk            RiskLevel         `json:"risk"`
 	Critical        bool              `json:"critical,omitempty"`
 	CriticalWhen    *Condition        `json:"criticalWhen,omitempty"`
+	Reversible      bool              `json:"reversible,omitempty"`
 	RequiresConfirm bool              `json:"requiresConfirm"`
 	ConfirmText     string            `json:"confirmText,omitempty"`
 	ConfirmNotes    []ConfirmNote     `json:"confirmNotes,omitempty"`
@@ -187,6 +188,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				}
 				pa.Critical = rt.Critical
 				pa.CriticalWhen = rt.CriticalWhen
+				pa.Reversible = rt.Reversible
 				// A route declaring an input without fields takes no body: the core
 				// rejects any, and the renderer shows no form.
 				if rt.Input.HasFields() {
