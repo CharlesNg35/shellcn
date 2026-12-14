@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'Powerline prompt glyphs render in the terminal on browsers without GPU WebGL, from a small bundled symbols font, instead of as empty boxes.'
+time: 2026-12-14T09:15:00.000000000Z

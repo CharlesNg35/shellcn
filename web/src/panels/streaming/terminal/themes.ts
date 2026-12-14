@@ -15,6 +15,7 @@ export const TERMINAL_FONT_FAMILY = [
   '"DejaVu Sans Mono"',
   '"Liberation Mono"',
   '"Noto Sans Mono"',
+  '"ShellCN Powerline Symbols"',
   "monospace",
   '"Apple Color Emoji"',
   '"Segoe UI Emoji"',

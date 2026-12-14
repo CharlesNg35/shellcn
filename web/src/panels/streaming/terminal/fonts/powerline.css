@@ -1,0 +1,9 @@
+/* Subset of Symbols Nerd Font Mono (MIT, see LICENSE-powerline-symbols): the
+   DOM renderer draws Powerline glyphs from the font, and most system monospace
+   fonts lack them. */
+@font-face {
+  font-family: "ShellCN Powerline Symbols";
+  src: url("./powerline-symbols.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+E0A0-E0A3, U+E0B0-E0D7;
+}
