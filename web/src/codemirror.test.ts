@@ -14,6 +14,7 @@ import {
 import {
   buildSqlSchema,
   onDemandColumnSource,
+  ON_DEMAND_RETRY_MS,
   signatureIndex,
   statementTables,
 } from "./codemirrorCompletion";
@@ -292,15 +293,52 @@ describe("onDemandColumnSource", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("asks again after a failed answer", async () => {
-    const load = vi
-      .fn<(r: string) => Promise<CompletionCatalog>>()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockImplementation(async (r) => columnsOf(r));
-    const source = onDemandColumnSource(catalog, load)!;
+  it("waits before asking again for a table that failed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const load = vi
+        .fn<(r: string) => Promise<CompletionCatalog>>()
+        .mockRejectedValueOnce(new Error("denied"))
+        .mockImplementation(async (r) => columnsOf(r));
+      const source = onDemandColumnSource(catalog, load)!;
 
-    expect(await complete(source, "SELECT orders.| FROM orders")).toBeNull();
-    const retried = await complete(source, "SELECT orders.| FROM orders");
-    expect(retried?.options).toHaveLength(2);
+      for (const doc of ["orders.|", "orders.i|", "orders.id|", "orders.t|"]) {
+        expect(await complete(source, `SELECT ${doc} FROM orders`)).toBeNull();
+      }
+      expect(load).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(ON_DEMAND_RETRY_MS);
+      const retried = await complete(source, "SELECT orders.| FROM orders");
+      expect(retried?.options).toHaveLength(2);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("matches a name typed in another case, preferring the folded one", async () => {
+    const mixed: CompletionCatalog = {
+      defaultNamespace: "public",
+      columnsOnDemand: true,
+      items: [
+        { label: "orders", type: "table", parent: "public" },
+        { label: "users", type: "table", parent: "public" },
+        { label: "Users", type: "table", parent: "public" },
+        { label: "Audit", type: "table", parent: "Logs" },
+      ],
+    };
+    const load = vi.fn(async (r: string) => columnsOf(r));
+    const source = onDemandColumnSource(mixed, load)!;
+
+    expect(
+      (await complete(source, "SELECT ORDERS.| FROM ORDERS"))?.options,
+    ).toHaveLength(2);
+    expect(load).toHaveBeenLastCalledWith("public.orders");
+    await complete(source, "SELECT USERS.| FROM USERS");
+    expect(load).toHaveBeenLastCalledWith("public.users");
+    await complete(source, 'SELECT "Users".| FROM "Users"');
+    expect(load).toHaveBeenLastCalledWith("public.Users");
+    await complete(source, "SELECT logs.audit.| FROM logs.audit");
+    expect(load).toHaveBeenLastCalledWith("Logs.Audit");
   });
 });

@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,9 +17,10 @@ import (
 
 // A session keeps at most maxDatabasePools pools, the configured database's
 // included, so browsing many databases cannot hold max_connections' worth of
-// server connections. A pool unused for poolIdleTTL is closed; past the cap
-// the least recently used one is, once it has been idle for poolEvictGrace so
-// a pool a route was just handed is never closed under it.
+// server connections. Eviction runs when a pool is handed out, not on a timer:
+// a pool unused for poolIdleTTL is closed then, and past the cap the least
+// recently used one is, once no running route holds it and it has been idle
+// for poolEvictGrace.
 const (
 	maxDatabasePools = 8
 	poolIdleTTL      = 10 * time.Minute
@@ -28,6 +30,10 @@ const (
 type cachedPool struct {
 	pool *pgxpool.Pool
 	used time.Time
+	// leases are the contexts of routes handed this pool. A route can sit
+	// between two queries with no connection acquired, so AcquiredConns
+	// alone does not show the pool is in use.
+	leases []context.Context
 }
 
 // Session brokers a PostgreSQL connection. A connection can browse every
@@ -78,6 +84,7 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 	s.mu.Lock()
 	if cached := s.pools[database]; cached != nil {
 		cached.used = s.now()
+		cached.leaseLocked(ctx)
 		evicted := s.evictLocked(database)
 		s.mu.Unlock()
 		closePools(evicted)
@@ -102,11 +109,14 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 	s.mu.Lock()
 	if existing := s.pools[database]; existing != nil {
 		existing.used = s.now()
+		existing.leaseLocked(ctx)
 		s.mu.Unlock()
 		pool.Close()
 		return existing.pool, nil
 	}
-	s.pools[database] = &cachedPool{pool: pool, used: s.now()}
+	cached := &cachedPool{pool: pool, used: s.now()}
+	s.pools[database] = cached
+	cached.leaseLocked(ctx)
 	evicted := s.evictLocked(database)
 	s.mu.Unlock()
 	closePools(evicted)
@@ -116,11 +126,33 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 // evictLocked removes the pools to close: those idle past poolIdleTTL, then
 // least recently used ones while over the cap. The configured database's
 // pool, the one just handed out, and pools with a connection in use stay.
+// leaseLocked keeps c from eviction until ctx ends. Routes get their pool
+// with the request context, which ends when the route returns, so the lease
+// covers every query the route runs. A context that never ends takes no
+// lease and is covered by the eviction grace alone.
+func (c *cachedPool) leaseLocked(ctx context.Context) {
+	if ctx.Done() == nil {
+		return
+	}
+	for _, l := range c.leasedLocked() {
+		if l == ctx {
+			return
+		}
+	}
+	c.leases = append(c.leases, ctx)
+}
+
+// leasedLocked drops the leases of routes that ended and returns the rest.
+func (c *cachedPool) leasedLocked() []context.Context {
+	c.leases = slices.DeleteFunc(c.leases, func(l context.Context) bool { return l.Err() != nil })
+	return c.leases
+}
+
 func (s *Session) evictLocked(keep string) []*pgxpool.Pool {
 	now := s.now()
 	var out []*pgxpool.Pool
 	evictable := func(name string, c *cachedPool, idle time.Duration) bool {
-		return name != keep && name != s.baseDB && now.Sub(c.used) >= idle && c.pool.Stat().AcquiredConns() == 0
+		return name != keep && name != s.baseDB && len(c.leasedLocked()) == 0 && now.Sub(c.used) >= idle && c.pool.Stat().AcquiredConns() == 0
 	}
 	for name, c := range s.pools {
 		if evictable(name, c, poolIdleTTL) {

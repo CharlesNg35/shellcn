@@ -23,6 +23,7 @@ import {
 import {
   cachedCatalog,
   catalogKey,
+  type CatalogBucket,
   changesSchema,
   forgetCatalogs,
 } from "../query/completionCache";
@@ -258,11 +259,14 @@ const auth = useAuthStore();
 function fetchCatalog(
   routeId: string,
   params: Record<string, string>,
+  bucket: CatalogBucket = "catalog",
 ): Promise<CompletionCatalog> {
   return cachedCatalog(
     catalogKey(auth.user?.id ?? "", props.connectionId, routeId, params),
     () =>
       fetchDoc<CompletionCatalog>(props.connectionId, { routeId, params }, ctx),
+    Date.now(),
+    bucket,
   );
 }
 
@@ -277,10 +281,11 @@ async function loadCompletions(): Promise<CompletionCatalog> {
     return {
       ...catalog,
       loadColumns: (relation) =>
-        fetchCatalog(routeId, {
-          ...params,
-          [COMPLETION_RELATION_PARAM]: relation,
-        }),
+        fetchCatalog(
+          routeId,
+          { ...params, [COMPLETION_RELATION_PARAM]: relation },
+          "relation",
+        ),
     };
   } catch {
     return EMPTY_CATALOG;

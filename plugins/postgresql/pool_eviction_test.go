@@ -1,6 +1,7 @@
 package postgresql
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -77,6 +78,36 @@ func TestEvictionClosesIdlePoolsUnderTheCap(t *testing.T) {
 
 	if s.pools["old"] != nil || s.pools["app"] == nil || s.pools["recent"] == nil {
 		t.Fatalf("kept %v, want app and recent", keys(s.pools))
+	}
+}
+
+func TestARouteLeaseKeepsItsPoolPastTheGraceUntilTheRouteEnds(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	s := &Session{baseDB: "app", now: func() time.Time { return now }, pools: map[string]*cachedPool{}}
+	held := &cachedPool{pool: lazyPool(t, "held"), used: now}
+	s.pools["held"] = held
+	route, end := context.WithCancel(t.Context())
+	held.leaseLocked(route)
+	held.leaseLocked(route)
+	held.leaseLocked(context.Background())
+	if len(held.leases) != 1 {
+		t.Fatalf("leases %d, want the route's one", len(held.leases))
+	}
+
+	now = now.Add(poolIdleTTL + time.Minute)
+	for i := range maxDatabasePools {
+		name := fmt.Sprintf("db%02d", i)
+		s.pools[name] = &cachedPool{pool: lazyPool(t, name), used: now.Add(-poolEvictGrace)}
+	}
+	s.evictLocked("db00")
+	if s.pools["held"] == nil {
+		t.Fatalf("a pool its route still runs on was evicted; kept %v", keys(s.pools))
+	}
+
+	end()
+	s.evictLocked("db00")
+	if s.pools["held"] != nil {
+		t.Fatalf("the pool stayed idle past the TTL after its route ended; kept %v", keys(s.pools))
 	}
 }
 

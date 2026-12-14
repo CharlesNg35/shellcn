@@ -247,6 +247,10 @@ const DOTTED_REF = new RegExp(String.raw`(${IDENT}(?:\.${IDENT})?)\.[\w$]*`);
 // out, asking for each table's columns the first time a completion needs
 // them: after `table.` or an alias, and for a bare word in a statement that
 // reads the table.
+// A table whose columns failed to load is not asked for again on every
+// keystroke; a denied or timing-out table would otherwise send a request each.
+export const ON_DEMAND_RETRY_MS = 30_000;
+
 export function onDemandColumnSource(
   catalog: CompletionCatalog,
   load: (relation: string) => Promise<CompletionCatalog>,
@@ -267,23 +271,53 @@ export function onDemandColumnSource(
     byName.set(item.label, [...(byName.get(item.label) ?? []), key]);
   }
   if (!left.size) return null;
-  const resolve = (ref: string): string[] => {
+  const folded = new Map<string, string[]>();
+  for (const key of left) {
+    const lower = key.toLowerCase();
+    folded.set(lower, [...(folded.get(lower) ?? []), key]);
+  }
+  const exact = (ref: string): string[] => {
     if (left.has(ref)) return [ref];
     const own = `${catalog.defaultNamespace ?? ""}.${ref}`;
     if (left.has(own)) return [own];
     return ref.includes(".") ? [] : (byName.get(ref) ?? []);
   };
+  // An unquoted name folds case on the server (to lower case on PostgreSQL,
+  // by lower_case_table_names on MySQL), so a ref that names no table as
+  // typed matches one that differs only in case.
+  const resolve = (ref: string): string[] => {
+    const hit = exact(ref);
+    if (hit.length) return hit;
+    const lower = ref.toLowerCase();
+    const own = `${catalog.defaultNamespace ?? ""}.${ref}`.toLowerCase();
+    const named = ref.includes(".")
+      ? []
+      : [...left].filter(
+          (k) => k.slice(k.lastIndexOf(".") + 1).toLowerCase() === lower,
+        );
+    const found = folded.get(lower) ?? folded.get(own) ?? named;
+    const asFolded = found.filter((k) => k === k.toLowerCase());
+    return asFolded.length ? asFolded : found;
+  };
   const loaded = new Map<string, Promise<Completion[]>>();
+  const failedAt = new Map<string, number>();
   const columnsOf = (key: string, boost?: number): Promise<Completion[]> => {
     let hit = loaded.get(key);
     if (!hit) {
+      const failed = failedAt.get(key);
+      if (failed !== undefined && Date.now() - failed < ON_DEMAND_RETRY_MS) {
+        return Promise.resolve([]);
+      }
       hit = load(key).then(
-        (answer) =>
-          answer.items
+        (answer) => {
+          failedAt.delete(key);
+          return answer.items
             .filter((i) => i.type === "column" && i.parent === key)
-            .map(toCompletion),
+            .map(toCompletion);
+        },
         () => {
           loaded.delete(key);
+          failedAt.set(key, Date.now());
           return [];
         },
       );

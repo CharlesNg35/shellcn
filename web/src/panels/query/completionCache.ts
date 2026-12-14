@@ -6,14 +6,20 @@ import { registerSessionCleanup } from "@/stores/session";
 // request. A run that changes the schema invalidates them, and signing out
 // drops them all: what a user may see is not the next user's to complete.
 const TTL_MS = 5 * 60_000;
-const MAX_ENTRIES = 32;
 
 interface Entry {
   at: number;
   catalog: Promise<CompletionCatalog>;
 }
 
-const entries = new Map<string, Entry>();
+// Per-table column catalogs have a bucket of their own, so completing many
+// left-out tables cannot push a connection's main catalog out.
+const buckets = {
+  catalog: { max: 32, entries: new Map<string, Entry>() },
+  relation: { max: 256, entries: new Map<string, Entry>() },
+};
+
+export type CatalogBucket = keyof typeof buckets;
 
 export function catalogKey(
   userId: string,
@@ -31,7 +37,9 @@ export function cachedCatalog(
   key: string,
   load: () => Promise<CompletionCatalog>,
   now = Date.now(),
+  bucket: CatalogBucket = "catalog",
 ): Promise<CompletionCatalog> {
+  const { max, entries } = buckets[bucket];
   const hit = entries.get(key);
   if (hit && now - hit.at < TTL_MS) {
     entries.delete(key);
@@ -43,7 +51,7 @@ export function cachedCatalog(
     throw e;
   });
   entries.set(key, { at: now, catalog });
-  while (entries.size > MAX_ENTRIES) {
+  while (entries.size > max) {
     entries.delete(entries.keys().next().value!);
   }
   return catalog;
@@ -51,9 +59,11 @@ export function cachedCatalog(
 
 // forgetCatalogs drops a connection's catalogs (every one when no id).
 export function forgetCatalogs(connectionId?: string): void {
-  for (const key of [...entries.keys()]) {
-    if (!connectionId || key.split("\u0000")[1] === connectionId) {
-      entries.delete(key);
+  for (const { entries } of Object.values(buckets)) {
+    for (const key of [...entries.keys()]) {
+      if (!connectionId || key.split("\u0000")[1] === connectionId) {
+        entries.delete(key);
+      }
     }
   }
 }
