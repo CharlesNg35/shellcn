@@ -3,6 +3,7 @@ import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
 import { computed, ref, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
+import Message from "primevue/message";
 import { useLocalStorage } from "@vueuse/core";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
@@ -156,6 +157,14 @@ defineExpose({ focus: () => root.value?.focus() });
       </TabList>
     </Tabs>
 
+    <Message
+      v-if="current?.kind === 'result' && current.result?.warning"
+      severity="warn"
+      size="small"
+      class="m-2 shrink-0"
+      data-test="query-result-warning"
+      >{{ current.result.warning }}</Message
+    >
     <div
       v-if="
         current?.kind === 'result' &&

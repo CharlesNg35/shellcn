@@ -39,6 +39,9 @@ export interface StatementResult {
   // Names the server-side cursor holding the rows past the limit, while more
   // can be fetched.
   cursor?: string;
+  // A failure the statement ran despite, e.g. the rest of an earlier paged
+  // read failing before a COMMIT.
+  warning?: string;
 }
 
 // What the stream's session allows, sent once when it opens.

@@ -81,6 +81,9 @@ type StatementResult struct {
 	RowLimit  int  `json:"rowLimit,omitempty"`
 	// Range is where the statement sits in the request query.
 	Range *TextRange `json:"range,omitempty"`
+	// Warning reports a failure the statement ran despite, such as the rest
+	// of an earlier paged read failing before a COMMIT.
+	Warning string `json:"warning,omitempty"`
 	// Cursor names the server-side cursor holding the rows past RowLimit, set
 	// while more can be fetched with QueryRequest.FetchMore.
 	Cursor string `json:"cursor,omitempty"`

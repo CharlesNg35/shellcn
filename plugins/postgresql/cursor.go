@@ -4,17 +4,20 @@ import (
 	"context"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // cursorPrefix names the one cursor a query connection keeps open: the rest
 // of the last read run inside the user's transaction. Each read gets its own
-// name, so a cursor left behind can never collide with the next DECLARE.
+// random name, so neither a cursor left behind nor one the user declared can
+// collide with the next DECLARE.
 const cursorPrefix = "shellcn_rows_"
 
 type openCursor struct {
@@ -50,8 +53,7 @@ func (c *queryConn) pagesInCursor(statement string) bool {
 func (c *queryConn) runInCursor(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	start := time.Now()
 	sources := c.sourceColumns(ctx, statement)
-	c.cursorSeq++
-	name := cursorPrefix + strconv.FormatUint(c.cursorSeq, 10)
+	name := cursorPrefix + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := c.conn.Exec(ctx, "DECLARE "+name+" NO SCROLL CURSOR FOR "+statement, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return sqldb.StatementResult{}, pgErr(err)
 	}
@@ -143,9 +145,30 @@ func (c *queryConn) finishCursor(ctx context.Context, next string) error {
 		return nil
 	}
 	if _, err := c.conn.Exec(ctx, "MOVE FORWARD ALL IN "+cur.name+"; CLOSE "+cur.name, pgx.QueryExecModeSimpleProtocol); err != nil {
-		return pgErr(err)
+		return restFailed(err)
 	}
 	return nil
+}
+
+// restFailed reports the rest of a paged read failing when the next
+// statement ran, so the error is not taken for that statement's own. The
+// database's error position belongs to the earlier read and is dropped.
+func restFailed(err error) error {
+	return plugin.Explain(plugin.ErrUnavailable, "The rest of the previous read failed: %s", err.Error())
+}
+
+// recovers reports a statement that is still worth sending after the rest
+// of a read failed: COMMIT ends the failed transaction and ROLLBACK TO a
+// savepoint recovers it, as after any failed statement.
+func recovers(statement string) bool {
+	kw := sqldb.Classify(sqldb.PostgresSyntax, statement).Keyword
+	switch kw {
+	case "COMMIT", "END":
+		return true
+	case "ROLLBACK":
+		return sqldb.TransactionEffect(sqldb.PostgresSyntax, statement) != sqldb.TxEnds
+	}
+	return false
 }
 
 // rollsBack reports a statement that ends the transaction undoing all of it;

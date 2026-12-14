@@ -62,8 +62,7 @@ type queryConn struct {
 	// connection opened itself, the only place a row-limit cancel is safe.
 	ownTx bool
 	// cursor is the rest of the last read run inside the user's transaction.
-	cursor    *openCursor
-	cursorSeq uint64
+	cursor *openCursor
 }
 
 // openQueryConn connects to database with schema first on the search path,
@@ -133,8 +132,17 @@ func (c *queryConn) Close() error {
 // function it calls may write and a cancel would undo that.
 func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	if err := c.finishCursor(ctx, statement); err != nil {
-		return sqldb.StatementResult{}, err
+		if !recovers(statement) {
+			return sqldb.StatementResult{}, err
+		}
+		res, runErr := c.run(ctx, statement, limit)
+		res.Warning = plugin.UserMessage(err)
+		return res, runErr
 	}
+	return c.run(ctx, statement, limit)
+}
+
+func (c *queryConn) run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	if c.pagesInCursor(statement) {
 		return c.runInCursor(ctx, statement, limit)
 	}

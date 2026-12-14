@@ -469,6 +469,51 @@ CREATE VIEW paged_view AS SELECT g, paged_bump() AS b FROM paged_src`)
 		}
 	})
 
+	t.Run("the rest of a paged read failing is reported, and ROLLBACK TO and COMMIT still run", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		name := fmt.Sprintf("it_boom_%d", time.Now().UnixNano())
+		mustRun(t, editor, "CREATE FUNCTION "+name+"(g int) RETURNS int LANGUAGE plpgsql AS $$ BEGIN IF g > 100 THEN RAISE EXCEPTION 'boom at %', g; END IF; RETURN g; END $$")
+		defer mustRun(t, editor, "DROP FUNCTION "+name+"(int)")
+		last := func(frame map[string]any) map[string]any {
+			statements, _ := frame["statements"].([]any)
+			if len(statements) == 0 {
+				return frame
+			}
+			return statements[len(statements)-1].(map[string]any)
+		}
+		paged := func() {
+			t.Helper()
+			if first := last(mustRun(t, editor, "SELECT "+name+"(g) FROM generate_series(1, 200) g")); first["cursor"] == nil {
+				t.Fatalf("the read was not paged: %#v", first)
+			}
+		}
+		const prefix = "The rest of the previous read failed: "
+
+		mustRun(t, editor, "BEGIN; SAVEPOINT before_read")
+		paged()
+		back := last(mustRun(t, editor, "ROLLBACK TO SAVEPOINT before_read"))
+		if w := fmt.Sprint(back["warning"]); !strings.HasPrefix(w, prefix) || !strings.Contains(w, "boom at 101") {
+			t.Fatalf("ROLLBACK TO after a failed rest = %#v", back)
+		}
+		if frame := mustRun(t, editor, "SELECT 1"); frame["inTransaction"] != true || fmt.Sprint(firstCell(frame)) != "1" {
+			t.Fatalf("ROLLBACK TO did not recover the transaction: %#v", frame)
+		}
+
+		paged()
+		refused := editor.Request(sqldb.QueryRequest{Query: "SELECT 2"})
+		if e := fmt.Sprint(refused["error"]); !strings.HasPrefix(e, prefix) || !strings.Contains(e, "boom at 101") || refused["errorRange"] != nil {
+			t.Fatalf("a statement after a failed rest answered %#v", refused)
+		}
+		mustRun(t, editor, "ROLLBACK")
+
+		mustRun(t, editor, "BEGIN")
+		paged()
+		commit := mustRun(t, editor, "COMMIT")
+		if res := last(commit); res["commandTag"] != "ROLLBACK" || !strings.HasPrefix(fmt.Sprint(res["warning"]), prefix) || commit["inTransaction"] != nil {
+			t.Fatalf("COMMIT after a failed rest = %#v", commit)
+		}
+	})
+
 	t.Run("a write past the row limit is not undone", func(t *testing.T) {
 		editor := openEditor(ctx, t, s)
 		mustRun(t, editor, "CREATE TEMP TABLE lim AS SELECT g FROM generate_series(1, 200) g")
