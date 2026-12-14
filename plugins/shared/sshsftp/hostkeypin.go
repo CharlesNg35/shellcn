@@ -39,6 +39,8 @@ func hostKeyAlgorithms(key ssh.PublicKey) []string {
 type hostKeyPin struct {
 	key         ssh.PublicKey
 	fingerprint string
+	// field is the config field holding the pin, which a trust card updates.
+	field string
 }
 
 // pinnedHostKey parses a pinned host key given as an OpenSSH public key (with
@@ -73,25 +75,40 @@ func pinnedHostKey(raw string) (ssh.PublicKey, string, error) {
 
 var errUnrecognizedHostKey = fmt.Errorf("%w: the host key must be an OpenSSH public key, a known_hosts line or a SHA256 fingerprint", plugin.ErrInvalidInput)
 
-// CheckHostKeyConfig reports an unusable pinned host key as a field error, so
-// the form shows it on save instead of the connection failing later. An empty
-// pin is left to the schema's required check.
+// CheckHostKeyConfig reports an unusable or missing pinned host key as a
+// field error, so the form shows it on save instead of the connection failing
+// later. Behind a jump host the target cannot be probed from the form, so its
+// key may be left empty and is trusted on the first connect instead.
 func CheckHostKeyConfig(config map[string]any) []plugin.FieldError {
-	raw, _ := config[hostKeyField].(string)
-	if strings.TrimSpace(raw) == "" {
-		return nil
+	var errs []plugin.FieldError
+	jump := jumpEnabled(config)
+	for _, field := range []string{hostKeyField, jumpHostKeyField} {
+		if field == jumpHostKeyField && !jump {
+			continue
+		}
+		raw, _ := config[field].(string)
+		if strings.TrimSpace(raw) == "" {
+			if field == jumpHostKeyField || !jump {
+				errs = append(errs, plugin.FieldError{Field: field, Path: field, Message: "Fetch and trust the host key, or paste it."})
+			}
+			continue
+		}
+		if _, err := parseHostKeyPin(raw); err != nil {
+			message := strings.TrimPrefix(err.Error(), plugin.ErrInvalidInput.Error()+": ")
+			message = strings.ToUpper(message[:1]) + message[1:] + "."
+			errs = append(errs, plugin.FieldError{Field: field, Path: field, Message: message})
+		}
 	}
-	if _, err := parseHostKeyPin(raw); err != nil {
-		message := strings.TrimPrefix(err.Error(), plugin.ErrInvalidInput.Error()+": ")
-		message = strings.ToUpper(message[:1]) + message[1:] + "."
-		return []plugin.FieldError{{Field: hostKeyField, Path: hostKeyField, Message: message}}
-	}
-	return nil
+	return errs
 }
 
 func parseHostKeyPin(raw string) (hostKeyPin, error) {
+	return parseHostKeyPinFor(hostKeyField, raw)
+}
+
+func parseHostKeyPinFor(field, raw string) (hostKeyPin, error) {
 	key, fingerprint, err := pinnedHostKey(raw)
-	return hostKeyPin{key: key, fingerprint: fingerprint}, err
+	return hostKeyPin{key: key, fingerprint: fingerprint, field: field}, err
 }
 
 // algorithmSets returns the host key algorithm sets to offer, one handshake
@@ -112,27 +129,42 @@ func (p hostKeyPin) check(presented ssh.PublicKey) error {
 	if p.matches(presented) {
 		return nil
 	}
-	return &hostKeyChangedError{expected: p.fingerprint, got: ssh.FingerprintSHA256(presented), keyType: presented.Type()}
+	return &hostKeyChangedError{expected: p.fingerprint, got: ssh.FingerprintSHA256(presented), keyType: presented.Type(), field: p.field}
 }
 
 type hostKeyChangedError struct {
 	expected string
 	got      string
 	keyType  string
+	field    string
+}
+
+func (e *hostKeyChangedError) configField() string {
+	if e.field == "" {
+		return hostKeyField
+	}
+	return e.field
+}
+
+func (e *hostKeyChangedError) subject() string {
+	if e.configField() == jumpHostKeyField {
+		return "jump host"
+	}
+	return "server"
 }
 
 func (e *hostKeyChangedError) Error() string {
 	if e.got == "" {
-		return fmt.Sprintf("server host key changed: expected %s, but the server no longer offers a key of that type; fetch and review the host key in the connection settings", e.expected)
+		return fmt.Sprintf("%s host key changed: expected %s, but the %s no longer offers a key of that type; fetch and review the host key in the connection settings", e.subject(), e.expected, e.subject())
 	}
-	return fmt.Sprintf("server host key changed: expected %s, got %s; fetch and review the host key in the connection settings", e.expected, e.got)
+	return fmt.Sprintf("%s host key changed: expected %s, got %s; fetch and review the host key in the connection settings", e.subject(), e.expected, e.got)
 }
 
 // Unwrap exposes the change as an identity mismatch, so it is reported as a
 // possible interception with the trust flow, never as a rejected login.
 func (e *hostKeyChangedError) Unwrap() error {
 	return &plugin.UntrustedError{Challenge: plugin.TrustChallenge{
-		Field:       hostKeyField,
+		Field:       e.configField(),
 		Value:       e.got,
 		Expected:    e.expected,
 		Kind:        "host key",
@@ -149,7 +181,7 @@ func (e *hostKeyChangedError) hint() string {
 		return ""
 	}
 	family := hostKeyFile(e.keyType)
-	return fmt.Sprintf("The server now presents its %s key. Compare this fingerprint with that key on the server: ssh-keygen -lf /etc/ssh/ssh_host_%s_key.pub", e.keyType, family)
+	return fmt.Sprintf("The %s now presents its %s key. Compare this fingerprint with that key on the %s: ssh-keygen -lf /etc/ssh/ssh_host_%s_key.pub", e.subject(), e.keyType, e.subject(), family)
 }
 
 func hostKeyFile(keyType string) string {

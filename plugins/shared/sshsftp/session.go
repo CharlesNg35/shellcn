@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"sync"
 
 	"github.com/pkg/sftp"
@@ -26,6 +27,14 @@ type Session struct {
 
 	// redial opens another authenticated connection to the same host.
 	redial func(context.Context) (*ssh.Client, error)
+	// storage is the connection's plugin storage, for the saved web tunnels.
+	storage plugin.Storage
+	// tunnels pools one HTTP transport per web tunnel target. Guarded by mu.
+	tunnels map[string]*http.Transport
+	// jump is the hop every connection is dialed through, if any.
+	jump *jumpHop
+	// alive is the keepalive every pooled connection runs.
+	alive keepalive
 	// ctx ends when the session closes, aborting the dials it owns.
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -176,9 +185,15 @@ func (s *Session) Close() error {
 	s.cancel()
 	s.mu.Lock()
 	err := s.dropSFTP()
+	for _, tr := range s.tunnels {
+		tr.CloseIdleConnections()
+	}
 	s.mu.Unlock()
 	if cerr := s.closePool(); cerr != nil && err == nil {
 		err = cerr
+	}
+	if s.jump != nil {
+		_ = s.jump.Close()
 	}
 	return err
 }

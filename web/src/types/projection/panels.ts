@@ -100,6 +100,9 @@ export interface Column {
   primaryKey?: boolean;
   foreignKey?: string;
   redacted?: boolean;
+  // reveal is a route returning {"value"} for one row's redacted cell.
+  reveal?: string;
+  revealParams?: Record<string, string>;
   minWidth?: string;
   maxWidth?: string;
   priority?: ColumnPriority;
@@ -176,6 +179,7 @@ export interface TablePanelConfig {
   actionIds?: string[];
   rowActionIds?: string[];
   menuActionIds?: string[];
+  inlineActionIds?: string[];
   selectable?: boolean;
   editable?: boolean;
   rowKey?: string[];
@@ -388,6 +392,9 @@ export interface MetricSeries {
   criticalAt?: number;
   // lowerIsWorse makes a value at or below the thresholds the bad one.
   lowerIsWorse?: boolean;
+  // thresholdOf makes warnAt/criticalAt percentages of this sample field; a
+  // sample without it draws no threshold lines.
+  thresholdOf?: string;
 }
 
 export interface MetricsPanelConfig {
@@ -606,8 +613,6 @@ export interface WasmBoot {
 }
 
 export interface WasmCapabilities {
-  keyboard?: boolean;
-  pointer?: boolean;
   audio?: boolean;
   fullscreen?: boolean;
   pointerLock?: boolean;
@@ -748,8 +753,11 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  successText?: string;
   promptInput?: boolean;
   preview?: ActionPreview;
+  // showOnce lists result paths holding a secret shown to the user once.
+  showOnce?: string[];
 }
 
 // ActionPreview lists what a confirmed action will affect, inside its confirm.

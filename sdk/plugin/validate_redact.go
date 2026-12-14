@@ -39,6 +39,12 @@ func validateRedaction(rt Route, add func(string, ...any)) {
 			add("route %q redact path %q must be dot-separated object keys, the last one optionally a glob such as *password* (lists are traversed automatically)", rt.ID, p)
 		}
 	}
+	for _, p := range rt.RedactCredentials {
+		if !validRedactPath(p, true) {
+			add("route %q redactCredentials path %q must be dot-separated object keys, the last one optionally a glob", rt.ID, p)
+		}
+	}
+	validateShowOnce(rt, add)
 	for i, rule := range rt.RedactWhen {
 		if rule.Path != "" && !validRedactPath(rule.Path, false) {
 			add("route %q redactWhen[%d] path %q must be dot-separated object keys", rt.ID, i, rule.Path)
@@ -57,6 +63,25 @@ func validateRedaction(rt Route, add func(string, ...any)) {
 		if rt.Risk != RiskPrivileged {
 			add("route %q reveals a secret and must be privileged", rt.ID)
 		}
+	}
+}
+
+// validateShowOnce keeps a show-once secret to the response of the write that
+// creates it, so it is never re-read, cached or listed.
+func validateShowOnce(rt Route, add func(string, ...any)) {
+	if len(rt.ShowOnce) == 0 {
+		return
+	}
+	for _, p := range rt.ShowOnce {
+		if !validRedactPath(p, false) {
+			add("route %q showOnce path %q must be dot-separated object keys", rt.ID, p)
+		}
+	}
+	if rt.Method == MethodGet || rt.Method == MethodWS {
+		add("route %q shows a secret once and must be the write that creates it, not a %s route", rt.ID, rt.Method)
+	}
+	if rt.RevealsSecret {
+		add("route %q cannot both reveal a secret and show one once", rt.ID)
 	}
 }
 
@@ -85,6 +110,9 @@ func readOnlyPanel(typ PanelType, config PanelConfig) bool {
 // onSuccess effect.
 func checkActionRedaction(actions []Action, routes map[string]Route, add func(string, ...any)) {
 	for _, action := range actions {
+		if action.Bulk && len(routes[action.RouteID].ShowOnce) > 0 {
+			add("action %q runs on several rows but its route shows a secret once; a bulk run cannot show each one", action.ID)
+		}
 		if action.Panel != "" && (action.Open == OpenDock || action.Open == OpenDialog) {
 			checkRedactedSource(fmt.Sprintf("action %q panel", action.ID), action.Panel, action.Config, &DataSource{RouteID: action.RouteID}, routes, add)
 		}

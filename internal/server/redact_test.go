@@ -39,3 +39,23 @@ func TestWriteRefusesAMaskedValueEchoedBack(t *testing.T) {
 		t.Fatalf("real save: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
 }
+
+func TestShowOnceResponseIsNotCached(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections/c-op/x/tester.key.create", "op", strings.NewReader(`{}`))
+	if resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), "tok_live_1") {
+		t.Fatalf("status %d body %s", resp.Status, resp.Body)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+func TestCredentialsInsideAValueAreMasked(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodGet, "/api/connections/c-op/x/tester.dsn", "op", nil)
+	body := string(resp.Body)
+	if resp.Status != http.StatusOK || strings.Contains(body, "s3cr3t") || !strings.Contains(body, "postgres://app:********@db/prod") {
+		t.Fatalf("status %d body %s", resp.Status, body)
+	}
+}

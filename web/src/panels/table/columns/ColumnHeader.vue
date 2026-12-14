@@ -97,6 +97,7 @@ const title = computed(() =>
       v-if="filter"
       type="button"
       size="small"
+      tabindex="-1"
       variant="text"
       rounded
       :aria-label="`Edit filter on ${col.label}`"
@@ -126,6 +127,7 @@ const title = computed(() =>
       v-if="filterable && !filter"
       type="button"
       size="small"
+      tabindex="-1"
       variant="text"
       rounded
       severity="secondary"
@@ -140,6 +142,7 @@ const title = computed(() =>
     <Button
       type="button"
       size="small"
+      tabindex="-1"
       variant="text"
       rounded
       severity="secondary"

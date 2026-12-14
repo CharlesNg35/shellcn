@@ -73,3 +73,26 @@ func TestAZeroThresholdIsSetAndSent(t *testing.T) {
 		t.Fatalf("gauge JSON = %s; want criticalAt 0 sent and an unset warnAt left out", b)
 	}
 }
+
+func TestRelativeSeriesThresholdsNeedAThresholdAndAnotherField(t *testing.T) {
+	cases := map[string]plugin.MetricSeries{
+		"":                 {Key: "used", WarnAt: plugin.Threshold(80), ThresholdOf: "limit"},
+		"names the series": {Key: "used", WarnAt: plugin.Threshold(80), ThresholdOf: "used"},
+		"without warnAt":   {Key: "used", ThresholdOf: "limit"},
+	}
+	for want, series := range cases {
+		m, routes := sampleManifest()
+		m.Tabs = append(m.Tabs, plugin.Panel{
+			Key: "metrics", Label: "Metrics", Type: plugin.PanelMetrics,
+			Source: &plugin.DataSource{RouteID: "sample.shell", Method: plugin.MethodWS},
+			Config: plugin.MetricsConfig{Series: []plugin.MetricSeries{series}},
+		})
+		err := plugin.Validate(m, routes)
+		if want == "" && err != nil {
+			t.Errorf("%+v: %v", series, err)
+		}
+		if want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%+v: %v, want %q", series, err, want)
+		}
+	}
+}

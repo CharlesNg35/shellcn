@@ -3,6 +3,7 @@ import type { Column, Row } from "@/types/projection";
 import {
   cellCopyText,
   cellText,
+  formatRelativeTime,
   inferColumnType,
   isNumericColumn,
   structuredPreview,
@@ -16,6 +17,13 @@ import {
 const text: Column = { key: "v", label: "V" };
 
 describe("cellFormat", () => {
+  it("reads a moment-old time as just now, then as a compact age", () => {
+    const now = Date.parse("2026-01-01T00:01:00Z");
+    expect(formatRelativeTime("2026-01-01T00:00:58Z", now)).toBe("just now");
+    expect(formatRelativeTime("2026-01-01T00:00:30Z", now)).toBe("30s");
+    expect(formatRelativeTime("2026-01-01T00:00:00Z", now)).toBe("1m");
+  });
+
   it("rounds percents and keeps plain numbers exact and ungrouped", () => {
     const pct: Column = { key: "v", label: "V", type: "percent" };
     expect(cellText({ v: 3.3112582781456954 } as Row, pct, 0)).toBe("3.3%");

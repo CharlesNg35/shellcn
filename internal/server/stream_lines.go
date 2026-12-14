@@ -128,9 +128,10 @@ func (c *lineFrameConn) endLine() {
 	line := bytes.TrimSuffix(c.partial, []byte{'\r'})
 	if c.continued {
 		c.continued = false
-		// The rest of a line already shown may not pose as a notice, and an
-		// empty rest only ends that line, which the viewer already has.
-		line = bytes.TrimLeft(line, plugin.LogNoticeMark)
+		// The rest of a line already shown may not pose as a notice or a
+		// cursor, and an empty rest only ends that line, which the viewer
+		// already has.
+		line = bytes.TrimLeft(line, plugin.LogNoticeMark+plugin.LogCursorMark)
 		if len(line) == 0 && c.dropped == 0 {
 			c.partial = c.partial[:0]
 			return

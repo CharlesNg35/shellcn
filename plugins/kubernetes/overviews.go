@@ -218,6 +218,7 @@ func rollbackAction() plugin.Action {
 			"name": "${record.workload}", "revision": "${record.revision}",
 		},
 		Target:      "${record.workload} to revision ${record.revision}",
+		SuccessText: "${record.workload} rolled back to revision ${record.revision}",
 		Confirm:     true,
 		ConfirmText: "Restore the pod template of this revision? This starts a rolling replacement of matching Pods.",
 		EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "current", Op: plugin.OpNeq, Value: true}}},

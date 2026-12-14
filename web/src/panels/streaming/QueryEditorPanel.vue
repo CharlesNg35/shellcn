@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import Button from "primevue/button";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  reactive,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { fetchDoc, interpolate, resolveParams } from "@/api/dataSource";
 import { exportMatrix } from "../shared/exportData";
 import type { DataSource, QueryEditorConfig } from "@/types/projection";
@@ -160,6 +169,7 @@ const {
   manualCommit,
 } = runner;
 
+const resultsArea = useTemplateRef<{ focus: () => void }>("resultsArea");
 const editorResize = useEditorResize("shellcn:query-editor:height");
 const editorHeight = editorResize.height;
 watch(editorHeight, async () => {
@@ -350,23 +360,35 @@ watch(
       @save="saving.openSave()"
     />
 
-    <div
-      data-test="query-editor-pane"
-      class="max-h-[70%] shrink-0 overflow-hidden"
-      :style="{ height: `${editorHeight}px` }"
-    >
-      <SkeletonList v-if="editorLoading" :rows="3" />
-      <textarea
-        v-else-if="useFallback"
-        v-model="query"
-        :aria-label="`${editorLabel} editor`"
-        class="h-full w-full resize-none bg-surface-0 p-3 font-mono text-xs outline-none dark:bg-surface-950"
-      />
+    <div class="relative shrink-0">
+      <!-- The editor takes Tab to indent, so keyboard users need a way past it. -->
+      <Button
+        size="small"
+        severity="secondary"
+        class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:right-3 focus:z-10 focus:px-2.5 focus:py-1.5 focus:shadow-md"
+        data-test="skip-to-results"
+        @click="resultsArea?.focus()"
+      >
+        Skip to results
+      </Button>
       <div
-        v-show="!editorLoading && !useFallback"
-        :ref="editor.container"
-        class="shellcn-codemirror-host h-full"
-      />
+        data-test="query-editor-pane"
+        class="max-h-[70%] shrink-0 overflow-hidden"
+        :style="{ height: `${editorHeight}px` }"
+      >
+        <SkeletonList v-if="editorLoading" :rows="3" />
+        <textarea
+          v-else-if="useFallback"
+          v-model="query"
+          :aria-label="`${editorLabel} editor`"
+          class="h-full w-full resize-none bg-surface-0 p-3 font-mono text-xs outline-none dark:bg-surface-950"
+        />
+        <div
+          v-show="!editorLoading && !useFallback"
+          :ref="editor.container"
+          class="shellcn-codemirror-host h-full"
+        />
+      </div>
     </div>
 
     <QueryEditorResizer :resize="editorResize" />
@@ -382,6 +404,7 @@ watch(
     </p>
 
     <QueryResultsArea
+      ref="resultsArea"
       v-model:active="activeTab"
       :results="results"
       :failure="failure"

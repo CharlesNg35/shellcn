@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
-import { useLogBuffer } from "./useLogBuffer";
+import { REORDER_WINDOW, useLogBuffer } from "./useLogBuffer";
 import { nextAnimationFrame } from "@/test/animationFrame";
 
 function harness(max: number, maxBytes?: number) {
@@ -111,5 +111,50 @@ describe("useLogBuffer", () => {
     api().clear();
     await nextAnimationFrame();
     expect(api().lines.value).toEqual([]);
+  });
+
+  it("inserts a re-attached source's older lines by time, keeping ids ascending", async () => {
+    const { api } = harness(100);
+    api().append("[a] 2026-12-12T10:00:01Z a1");
+    api().append("[a] 2026-12-12T10:00:04Z a4");
+    api().appendSystem("b reattached");
+    api().append(
+      "[b] 2026-12-12T10:00:00Z b0\n[b] 2026-12-12T10:00:02Z b2\n[b] 2026-12-12T10:00:05Z b5",
+    );
+    await nextAnimationFrame();
+    const shown = api().lines.value;
+    expect(shown.map((l) => l.text)).toEqual([
+      "b0",
+      "a1",
+      "b2",
+      "a4",
+      "b reattached",
+      "b5",
+    ]);
+    const ids = shown.map((l) => l.id);
+    expect(ids).toEqual([...ids].sort((x, y) => x - y));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("puts lines older than the reorder window at its start", async () => {
+    const { api } = harness(REORDER_WINDOW * 2);
+    for (let i = 0; i < REORDER_WINDOW + 10; i += 1) {
+      api().append(
+        `[a] 2026-12-12T10:00:00.${String(i).padStart(6, "0")}Z n${i}`,
+      );
+    }
+    api().append("[b] 2026-12-12T09:00:00Z late");
+    await nextAnimationFrame();
+    const texts = api().lines.value.map((l) => l.text);
+    expect(texts.indexOf("late")).toBe(10);
+  });
+
+  it("keeps a source's own order and leaves lines without a source where they arrive", async () => {
+    const { api } = harness(10);
+    api().append("[a] 2026-12-12T10:00:05Z a5");
+    api().append("[a] 2026-12-12T10:00:03Z a3");
+    api().append("2026-12-12T10:00:01Z plain");
+    await nextAnimationFrame();
+    expect(api().lines.value.map((l) => l.text)).toEqual(["a5", "a3", "plain"]);
   });
 });

@@ -46,6 +46,7 @@ const props = defineProps<{
   copied?: boolean;
   revealed?: string;
   revealing?: boolean;
+  span?: "full" | "half";
 }>();
 
 const emit = defineEmits<{
@@ -69,7 +70,9 @@ const time = computed(() =>
 const link = computed(() =>
   isEmptyValue(value.value) ? null : rowLinks(props.record)?.[props.field.key],
 );
-const wide = computed(() => isWideField(props.field, value.value));
+const wide = computed(() =>
+  props.span ? props.span === "full" : isWideField(props.field, value.value),
+);
 // Every plain value can be copied. The button follows the value and shows
 // while its row is hovered or holds focus; touch screens always show it.
 const copyReveal =

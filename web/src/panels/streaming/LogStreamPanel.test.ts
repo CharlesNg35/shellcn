@@ -190,6 +190,22 @@ describe("LogStreamPanel", () => {
     expect(shown(w)).toEqual([]);
   });
 
+  it("resumes a change feed from the cursor its source sent, never showing it", async () => {
+    const w = mountPanel({ tail: true });
+    await send("change 1\n\u001d1-abc\nchange 2\n\u001d2-def\n");
+    expect(shown(w)).toEqual(["change 1", "change 2"]);
+    await endStream();
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(mocks.source?.params?.cursor).toBe("2-def");
+    await send("change 3\n\u001d3-ghi\n");
+    expect(shown(w)).toEqual([
+      "change 1",
+      "change 2",
+      "──stream resumed──",
+      "change 3",
+    ]);
+  });
+
   it("does not filter a resumed live feed that has no `since`", async () => {
     const w = mountPanel();
     await send("2026-12-12T10:00:05Z INFO before failover\n");
