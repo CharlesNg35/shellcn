@@ -1,6 +1,6 @@
-import { test, expect } from "./fixtures";
-import { csrfToken } from "./k8s/proxy";
-import { liveShot } from "./screens";
+import { test, expect } from "../fixtures";
+import { csrfToken } from "../k8s/proxy";
+import { liveShot } from "../screens";
 
 test("an admin unlocks a locked sign-in from the Users page", async ({
   page,
