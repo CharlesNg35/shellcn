@@ -210,8 +210,12 @@ func TestFilesystemHandlersRoundTrip(t *testing.T) {
 
 	uploadRC := plugin.NewMultipartRequestContext(context.Background(), plugin.User{}, fs,
 		map[string]string{"path": "/docs"}, nil, nil, map[string][]plugin.UploadedFile{"files": {makeUpload(t, "data.bin", []byte("binary"))}})
-	if _, err := routes["test.files.upload"].Handle(uploadRC); err != nil {
+	uploaded, err := routes["test.files.upload"].Handle(uploadRC)
+	if err != nil {
 		t.Fatalf("upload: %v", err)
+	}
+	if r, ok := plugin.UploadResultOf(uploaded); !ok || len(r.Files) != 1 || r.Files[0] != (plugin.StoredFile{Name: "data.bin", Size: 6}) {
+		t.Fatalf("upload answered %#v", uploaded)
 	}
 
 	names := listNames(t, run("test.files.list", map[string]string{"path": "/docs"}, nil))

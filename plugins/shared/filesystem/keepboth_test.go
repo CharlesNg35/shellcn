@@ -29,11 +29,16 @@ func TestCopyNameKeepsTheExtension(t *testing.T) {
 
 func keptNames(t *testing.T, res any) []string {
 	t.Helper()
-	m, ok := res.(map[string]any)
-	if !ok || m["ok"] != true {
+	r, ok := res.(plugin.UploadResult)
+	if !ok || !r.OK || len(r.Files) != len(r.Names) {
 		t.Fatalf("result = %#v", res)
 	}
-	return m["names"].([]string)
+	for i, f := range r.Files {
+		if f.Name != r.Names[i] {
+			t.Fatalf("files %v disagree with names %q", r.Files, r.Names)
+		}
+	}
+	return r.Names
 }
 
 func TestKeepBothWritesEachFileOnceUnderTheFirstFreeName(t *testing.T) {
@@ -155,7 +160,10 @@ func TestKeepBothRetriesOnceWhenTheServerCannotCreateExclusively(t *testing.T) {
 	if !slices.Equal(fs.attempts, []string{"/d/a (2).txt", "/d/a (2).txt"}) || string(fs.files["/d/a (2).txt"]) != "mine" {
 		t.Fatalf("attempts = %q, copy = %q", fs.attempts, fs.files["/d/a (2).txt"])
 	}
-	if mode := res.(map[string]any)["keepBoth"]; mode != plugin.KeepBothChecked {
+	if got := res.(plugin.UploadResult).Files; !slices.Equal(got, []plugin.StoredFile{{Name: "a (2).txt", Size: 4}}) {
+		t.Fatalf("the retried write is what was stored, got %v", got)
+	}
+	if mode := res.(plugin.UploadResult).KeepBoth; mode != plugin.KeepBothChecked {
 		t.Fatalf("the browser must learn keep both is checked now, got %v", mode)
 	}
 }
