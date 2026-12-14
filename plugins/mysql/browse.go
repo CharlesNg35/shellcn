@@ -389,7 +389,7 @@ ORDER BY ORDINAL_POSITION`, []any{database, table})
 		readOnly := strings.Contains(strings.ToLower(fmt.Sprint(rows[i]["extra"])), "auto_increment") ||
 			strings.Contains(strings.ToLower(fmt.Sprint(rows[i]["extra"])), "generated")
 		sqldb.AnnotateTableColumn(rows[i], dbType, readOnly)
-		sqldb.MarkRedactedColumn(rows[i], s.opts.RedactPatterns)
+		sqldb.MarkRedactedColumn(rows[i], s.opts.MaskedColumns)
 	}
 	return plugin.PageRows(rc, rows)
 }

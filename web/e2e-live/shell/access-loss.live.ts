@@ -4,7 +4,7 @@ import { connectionId, csrfToken } from "../k8s/proxy";
 import { live } from "../env";
 import { probedConfigValue } from "../manifest";
 import { liveShot } from "../screens";
-import { openConnection } from "../fixtures";
+import { openConnection, uniqueName } from "../fixtures";
 import {
   expect,
   main,
