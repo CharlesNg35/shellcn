@@ -1,3 +1,4 @@
+import { escapeRegExp, highlight, type Highlighted } from "@/lib/textMatch";
 import type { AnsiSegment } from "./ansi";
 import type { LogLevel } from "./logLevel";
 import { fullText, type LogLine } from "./logLine";
@@ -18,10 +19,6 @@ export interface LogMatcher {
   test: (line: LogLine) => boolean;
   // Global pattern for highlighting matches, absent without a text query.
   pattern: RegExp | null;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function buildMatcher(query: LogQuery): LogMatcher {
@@ -62,51 +59,6 @@ export function buildMatcher(query: LogQuery): LogMatcher {
   };
 }
 
-export interface HighlightedSegment extends AnsiSegment {
-  match?: boolean;
-}
+export type HighlightedSegment = Highlighted<AnsiSegment>;
 
-// Splits styled segments at every match so the row can mark them; a match may
-// span segments, and zero-length matches are skipped.
-export function highlight(
-  segments: AnsiSegment[],
-  pattern: RegExp | null,
-): HighlightedSegment[] {
-  if (!pattern) return segments;
-  const full = segments.map((s) => s.text).join("");
-  const ranges: [number, number][] = [];
-  pattern.lastIndex = 0;
-  for (const match of full.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (end > start) ranges.push([start, end]);
-    if (ranges.length > 500) break;
-  }
-  if (!ranges.length) return segments;
-  const out: HighlightedSegment[] = [];
-  let offset = 0;
-  let r = 0;
-  for (const segment of segments) {
-    const segStart = offset;
-    const segEnd = offset + segment.text.length;
-    let cursor = segStart;
-    while (r < ranges.length && ranges[r][0] < segEnd) {
-      const [mStart, mEnd] = ranges[r];
-      const from = Math.max(mStart, segStart);
-      const to = Math.min(mEnd, segEnd);
-      if (from > cursor) {
-        out.push({ ...segment, text: full.slice(cursor, from) });
-      }
-      if (to > from) {
-        out.push({ ...segment, text: full.slice(from, to), match: true });
-      }
-      cursor = Math.max(cursor, to);
-      if (mEnd <= segEnd) r += 1;
-      else break;
-    }
-    if (cursor < segEnd)
-      out.push({ ...segment, text: full.slice(cursor, segEnd) });
-    offset = segEnd;
-  }
-  return out;
-}
+export { highlight };

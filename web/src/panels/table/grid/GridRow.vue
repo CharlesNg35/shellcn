@@ -15,6 +15,7 @@ import ListChips from "../../shared/ListChips.vue";
 import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
+import MarkedText from "../cells/MarkedText.vue";
 import RowInlineActions from "../RowInlineActions.vue";
 import TreeToggle from "../tree/TreeToggle.vue";
 import { treeCellPadding } from "../tree/treeIndent";
@@ -158,7 +159,11 @@ const CELL = gridClasses.bodyCell;
           :pt="LINK_PT"
           @click.stop="g.openLink(g.linkRef(row, col)!)"
         >
-          <span class="truncate" data-cell-text>{{ g.fitText(row, col) }}</span>
+          <span class="truncate" data-cell-text
+            ><MarkedText
+              :text="g.fitText(row, col)"
+              :matcher="g.matchFor(col.key)"
+          /></span>
           <AppIcon
             :icon="{ type: 'lucide', value: 'arrow-up-right' }"
             :size="12"
@@ -226,9 +231,11 @@ const CELL = gridClasses.bodyCell;
             />
           </Button>
         </template>
-        <span v-else class="min-w-0 truncate" data-cell-text>{{
-          g.fitText(row, col)
-        }}</span>
+        <span v-else class="min-w-0 truncate" data-cell-text
+          ><MarkedText
+            :text="g.fitText(row, col)"
+            :matcher="g.matchFor(col.key)"
+        /></span>
         <Button
           v-if="!bare && g.canJsonEditCell(col) && !g.linkRef(row, col)"
           type="button"

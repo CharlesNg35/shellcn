@@ -477,6 +477,10 @@ function messageRoot(options: SeverityOptions): string {
 const paginatorButton =
   "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 text-sm text-surface-600 transition-colors hover:bg-surface-100 disabled:pointer-events-none disabled:opacity-40 data-[p-active=true]:bg-primary-600 data-[p-active=true]:font-medium data-[p-active=true]:text-white data-[p-active=true]:hover:bg-primary-700 dark:text-surface-300 dark:hover:bg-surface-800 dark:data-[p-active=true]:bg-primary-500 dark:data-[p-active=true]:text-white dark:data-[p-active=true]:hover:bg-primary-400";
 // The bar under a grid: its paginator, or what stands in for one.
+// A search or filter match marked inside text (logs, grid cells).
+export const matchMark =
+  "rounded-sm bg-yellow-300/80 text-inherit dark:bg-yellow-500/40";
+
 export const gridFooterClass =
   "flex flex-wrap items-center justify-end gap-2 border-t border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950";
 const paginator = {

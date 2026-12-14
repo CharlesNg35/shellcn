@@ -30,6 +30,8 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
+import { cellMatcher } from "./cells/cellMatch";
+import { focusFirstMenuItem } from "@/lib/menuFirstItem";
 import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
@@ -1167,6 +1169,7 @@ provideGrid({
   cellClass,
   display,
   fitText,
+  matchFor: (key) => cellMatch.value(key),
   iconCell,
   linkRef,
   openLink,
@@ -1317,6 +1320,8 @@ function sortOf(field: string): SortKey | undefined {
   return sort.value.find((s) => s.field === field);
 }
 
+// Marks in the cells where the search and column filters match.
+const cellMatch = computed(() => cellMatcher(filterText.value, where.value));
 const filterByField = computed(
   () => new Map(where.value.map((f) => [f.field, f])),
 );
@@ -1376,14 +1381,12 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
 }
 
 // A menu opened from the keyboard starts on its first item (the APG menu
-// button pattern); PrimeVue's popup menu focuses the list with none active.
+// button pattern).
 let headerMenuByKey = false;
 function onHeaderMenuFocus(e: Event): void {
   if (!headerMenuByKey) return;
   headerMenuByKey = false;
-  e.target?.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
-  );
+  focusFirstMenuItem(e.target);
 }
 
 const headerItems = computed<MenuItem[]>(() => {
