@@ -920,7 +920,7 @@ export const primeVuePassthrough = {
   },
 
   drawer: {
-    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30 backdrop-blur-[1px]",
+    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30",
     root: drawerRoot(),
     header:
       "flex shrink-0 items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800",
