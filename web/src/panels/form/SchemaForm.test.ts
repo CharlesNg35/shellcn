@@ -203,6 +203,37 @@ describe("SchemaForm", () => {
     expect(toggles[1].attributes("aria-expanded")).toBe("false");
   });
 
+  it("opens a folded group whose saved values differ from its defaults", async () => {
+    const folded = (name: string): Schema["groups"][number] => ({
+      name,
+      collapsed: true,
+      fields: [
+        { key: `${name}_port`, label: "Port", type: "number", default: 22 },
+        { key: `${name}_note`, label: "Note", type: "text" },
+      ],
+    });
+    const twoGroups: Schema = { groups: [folded("Tuned"), folded("Plain")] };
+    const w = mount(SchemaForm, {
+      props: {
+        schema: twoGroups,
+        modelValue: {
+          Tuned_port: 2222,
+          Tuned_note: "",
+          Plain_port: 22,
+          Plain_note: "",
+        },
+      },
+      attachTo: document.body,
+    });
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const expanded = (name: string) =>
+      w.get(`button[aria-label="${name}"]`).attributes("aria-expanded");
+    expect(expanded("Tuned")).toBe("true");
+    expect(expanded("Plain")).toBe("false");
+    w.unmount();
+  });
+
   it("emits validated values on submit", async () => {
     const w = mount(SchemaForm, { props: { schema, submitLabel: "Save" } });
     await flushPromises();

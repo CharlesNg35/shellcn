@@ -85,15 +85,20 @@ func (h *watchHub) Close() {
 func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 	h.mu.Lock()
 	f := h.feeds[key]
-	if f == nil {
+	started := f != nil
+	if !started {
 		f = newFeed(h, key)
 		h.feeds[key] = f
+	}
+	// The first subscriber joins before the feed runs, so it hears the
+	// outcome of the feed's first list.
+	ch, id := f.add()
+	if !started {
 		plugin.Go("kubernetes watch feed", func() {
 			defer h.retire(f)
 			f.run()
 		})
 	}
-	ch, id := f.add()
 	h.mu.Unlock()
 
 	return ch, func() {

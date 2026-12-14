@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
 import { computed, ref, useId } from "vue";
 import Button from "primevue/button";
 import Popover from "primevue/popover";
 import Select from "primevue/select";
-import SelectButton from "primevue/selectbutton";
 import ToggleSwitch from "primevue/toggleswitch";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
@@ -102,24 +102,12 @@ const shortcuts = computed(() =>
         <span :id="cursorLabelId" class="text-surface-700 dark:text-surface-200"
           >Cursor</span
         >
-        <SelectButton
+        <IconSelectButton
           :model-value="current.cursorStyle"
           :options="cursorOptions"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
           :aria-labelledby="cursorLabelId"
           @update:model-value="prefs.update({ cursorStyle: $event })"
-        >
-          <template #option="{ option }">
-            <AppIcon
-              :icon="{ type: 'lucide', value: option.icon }"
-              :size="14"
-              :title="option.label"
-            />
-            <span class="sr-only">{{ option.label }}</span>
-          </template>
-        </SelectButton>
+        />
       </div>
       <div class="flex items-center justify-between gap-3">
         <label :for="blinkId" class="text-surface-700 dark:text-surface-200"
