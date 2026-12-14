@@ -20,15 +20,18 @@ type ListPage struct {
 // An item that is not an object becomes {"value": item}.
 func DecodePage(raw []byte) (ListPage, error) {
 	var wire struct {
-		Items      *[]json.RawMessage `json:"items"`
-		NextCursor string             `json:"nextCursor"`
-		Total      *int               `json:"total"`
+		Items      json.RawMessage `json:"items"`
+		NextCursor string          `json:"nextCursor"`
+		Total      *int            `json:"total"`
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil || wire.Items == nil {
+	// An empty page may come as "items": null (a nil slice); a response
+	// without the key is not a list.
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &wire); err != nil || wire.Items == nil || json.Unmarshal(wire.Items, &items) != nil {
 		return ListPage{}, fmt.Errorf("%w: the route does not return a list", ErrInvalid)
 	}
-	page := ListPage{NextCursor: wire.NextCursor, Total: wire.Total, Items: make([]map[string]any, 0, len(*wire.Items))}
-	for _, item := range *wire.Items {
+	page := ListPage{NextCursor: wire.NextCursor, Total: wire.Total, Items: make([]map[string]any, 0, len(items))}
+	for _, item := range items {
 		dec := json.NewDecoder(bytes.NewReader(item))
 		dec.UseNumber()
 		var v any

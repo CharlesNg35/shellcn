@@ -944,7 +944,7 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     takes a route that returns everything at once in one call. Pages are paced
     at ten per second.
   - An empty page that still carries a cursor does not end the export (sparse
-    SCANs and filtered windows return those); 50 in a row fail it. A cursor
+    SCANs and filtered windows return those); 60 s without a row fails it. A cursor
     seen before, or an offset route that returns the same page again, fails it
     too, so a misbehaving route never yields a silently wrong file.
   - Offset paging reads a moving target: rows written during the export can be
@@ -970,6 +970,56 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   - One `data.export` audit event records the route, format, row count and
     outcome (complete, truncated, aborted or failed).
   - Core lists, such as the audit log, call `export.Serve` with their own pager.
+    `export.Walk` is the same walker without the file: file transfers list
+    folders through it.
+- **Across connections:** in dual-pane mode the right pane can browse any other
+  connection's file browser (the manifest's `file_browser` tabs), and a
+  selection copies or moves there. The browser never relays the bytes:
+  `POST /api/transfers` names both ends (connection, listing route, params),
+  the items and a conflict policy (`fail`, `overwrite`, `keep_both`), and the
+  core runs the copy as a job (`GET`/`DELETE /api/transfers/{id}` for its
+  progress and cancel).
+  - Each step is an ordinary route call on its own connection (list,
+    download, mkdir, upload, rename, delete) through the same path as
+    `InvokeRoute`: authorization, validation, masking, the plugin's own
+    permission checks, the upload limit and audit all apply as if the user did
+    it by hand. The job re-reads the user on every step and is audited as
+    `files.transfer` on both connections.
+  - Folders are listed through `export.Walk`, the one server-side list walker:
+    an empty page that still carries a cursor never ends a folder, and a
+    listing that loops or stalls fails the transfer.
+  - Every file is checked as it streams: past the upload limit, or ending at
+    another size than its listing or download gave, it fails. A file counts as
+    copied only when the target's upload read it to its end; an upload that
+    answers ok without reading it all has not made a copy. When no size is
+    known anywhere, a move deletes the original only once the target lists the
+    copy at the size that was sent. Entry names with `/`, `\`, NUL, `.` or
+    `..` are refused.
+  - A move deletes each file right after its copy is confirmed, then each
+    folder once empty, never recursively: whatever the move did not take (a
+    linked folder, which is never copied, a file whose copy could not be
+    confirmed, or anything its listing did not show) stays in place, and the
+    job ends saying so. A retried move therefore resumes with what is left.
+  - Replacing existing files writes each copy under a temporary name and
+    renames it over the old file only once whole (always for a move; for a
+    copy when the target can rename and delete). Before that, the source
+    folder is listed: if the temporary copy shows up there, the target is the
+    source's own storage seen through another connection, so the copy is
+    removed and the transfer fails without touching the original. On the same
+    connection, a target that is the source's folder or below an item is
+    refused up front.
+  - A name clash answers 409 with the clashing names before anything is
+    written. Folders are walked to 64 levels and 100 000 entries.
+  - A retry sends `resume`: it continues into what the earlier attempt left,
+    merging the folders it made and skipping files already there at their
+    size, without asking about them. A failure a retry would meet again (too
+    large, refused, not supported) is marked `final`, and no retry is offered.
+  - With several gateway instances the job runs on the instance holding the
+    two sessions (the start is forwarded there; two ends held by different
+    instances answer 503). A `transfer:<id>` lease lets status and cancel
+    reach it from any instance (a job whose instance is gone reads as failed
+    at once), and the limit of two per user is a pair of lease slots shared
+    by all instances.
 
 ---
 

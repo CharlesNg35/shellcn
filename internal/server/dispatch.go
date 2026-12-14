@@ -489,30 +489,54 @@ func maskRouteResult(route plugin.Route, result any) (any, error) {
 // dispatch. confirmation is what the user typed to approve a critical call,
 // never anything the request itself carries.
 func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte, confirmation string) (any, error) {
+	result, done, err := s.callRoute(ctx, user, connID, routeID, params, routeCall{body: body, confirmation: confirmation})
+	done()
+	return result, err
+}
+
+// routeCall is the request part of an in-process route call.
+type routeCall struct {
+	query        url.Values
+	body         []byte
+	files        map[string][]plugin.UploadedFile
+	confirmation string
+}
+
+// callRoute is InvokeRoute with a query and uploaded files. The route's
+// context lives until done is called, so a download's body can be read
+// after the handler returned; done must always be called.
+func (s *Server) callRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, call routeCall) (any, func(), error) {
+	noop := func() {}
 	res, err := s.resolveRoute(ctx, user, connID, routeID, params)
 	if err != nil {
 		if res.route.ID != "" {
 			s.auditEvent(ctx, res, models.AuditDenied, err)
 			s.incAuthzFailure(err)
 		}
-		return nil, err
+		return nil, noop, err
 	}
 	if res.route.IsStream() {
-		return nil, plugin.ErrNotSupported
+		return nil, noop, plugin.ErrNotSupported
 	}
 
 	ctx, cancel := routeContext(ctx, res.route)
-	defer cancel()
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		return nil, err
+		cancel()
+		return nil, noop, err
 	}
-	rc := plugin.NewRequestContext(ctx, toPluginUser(user), handle, res.params, nil, body).
-		WithStorage(s.pluginStorage(res)).
+	var rc *plugin.RequestContext
+	if call.files != nil {
+		rc = plugin.NewMultipartRequestContext(ctx, toPluginUser(user), handle, res.params, call.query, nil, call.files)
+	} else {
+		rc = plugin.NewRequestContext(ctx, toPluginUser(user), handle, res.params, call.query, call.body)
+	}
+	rc = rc.WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	return s.invoke(ctx, res, rc, cleanConfirmation(confirmation))
+	result, err := s.invoke(ctx, res, rc, cleanConfirmation(call.confirmation))
+	return result, cancel, err
 }
 
 func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugin.Download) {

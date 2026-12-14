@@ -593,4 +593,48 @@ describe("primeVuePassthrough", () => {
       expect(box).not.toContain("dark:border-surface-600");
     }
   });
+
+  it("keeps a filtered Select's focus sentinels visible to assistive tech", async () => {
+    const wrapper = mount(Select, {
+      attachTo: document.body,
+      props: {
+        options: ["a", "b"],
+        filter: true,
+        appendTo: "self",
+        modelValue: null,
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await new Promise((r) => setTimeout(r, 0));
+    const sentinels = document.querySelectorAll(
+      '[data-p-hidden-focusable="true"]',
+    );
+    expect(sentinels.length).toBeGreaterThan(0);
+    for (const el of sentinels) {
+      expect(el.getAttribute("aria-hidden")).toBeNull();
+      expect(el.getAttribute("tabindex")).toBe("0");
+    }
+    wrapper.unmount();
+  });
+
+  it("names a Select option by what it shows, not by its label alone", async () => {
+    const wrapper = mount(Select, {
+      attachTo: document.body,
+      props: {
+        options: [{ label: "db", kind: "Postgres" }],
+        optionLabel: "label",
+        appendTo: "self",
+        modelValue: null,
+      },
+      slots: {
+        option: `<template #option="{ option }">{{ option.label }} {{ option.kind }}</template>`,
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await new Promise((r) => setTimeout(r, 0));
+    const item = document.querySelector('[role="option"]')!;
+    expect(item.getAttribute("aria-label")).toBeNull();
+    expect(item.textContent).toContain("db Postgres");
+    wrapper.unmount();
+  });
 });

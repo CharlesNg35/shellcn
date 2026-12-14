@@ -7,7 +7,9 @@ import {
   type FileBrowserConfig,
   type FileEntry,
 } from "@/types/projection";
+import type { FileBrowserEnd } from "@/api/transfers";
 import type { PanelProps } from "../core/types";
+import { useTransferStore } from "./transfers/useTransferStore";
 import FileAlerts from "./FileAlerts.vue";
 import FileBrowserDialogs from "./FileBrowserDialogs.vue";
 import FileControls from "./FileControls.vue";
@@ -57,6 +59,8 @@ import { PanelCommand, usePanelCommand } from "@/composables/panelCommands";
 export interface PanePeer {
   cwd: string;
   refresh: () => Promise<void>;
+  // The file browser the other pane shows, which may be another connection's.
+  end: FileBrowserEnd;
 }
 
 const props = defineProps<
@@ -364,8 +368,57 @@ watch(
   { immediate: true },
 );
 
+const end = computed<FileBrowserEnd>(() => ({
+  connectionId: props.connectionId,
+  listing: props.source?.routeId ?? "",
+  params: routes.baseParams(),
+}));
+
+// The other pane browses another connection: the server copies the bytes
+// across, so reading here is enough to copy, and deleting too to move.
+const crossPeer = computed(
+  () => !!props.peer && props.peer.end.connectionId !== props.connectionId,
+);
+const canCopyToPeer = computed(() =>
+  crossPeer.value ? !!routes.download.value : routes.canCopy.value,
+);
+const canMoveToPeer = computed(() =>
+  crossPeer.value
+    ? !!routes.download.value && routes.canBulkDelete.value
+    : routes.canMove.value,
+);
+const transferStore = useTransferStore();
+
+function toPeer(mode: "move" | "copy"): void {
+  const peer = props.peer;
+  if (!peer || !crossPeer.value) {
+    void drop.toPeer(mode);
+    return;
+  }
+  const entries = selection.entries.value;
+  if (!entries.length) return;
+  transferStore.crossTransfer(
+    {
+      mode,
+      source: end.value,
+      items: entries.map((e) => ({
+        path: e.path,
+        isDir: e.isDir,
+        size: e.size,
+      })),
+      target: peer.end,
+      folder: peer.cwd,
+    },
+    entries.length === 1 ? entries[0]!.name : `${entries.length} items`,
+    "checked",
+  );
+  selection.clear();
+  body.value?.focusActive();
+}
+
 defineExpose({
   cwd,
+  end,
   refresh,
   editPath,
   focusList: () => body.value?.focusActive(),
@@ -498,6 +551,8 @@ defineExpose({
       :some-selected="selection.hasSelection.value"
       :can-move="routes.canMove.value"
       :can-copy="routes.canCopy.value"
+      :can-move-to-peer="canMoveToPeer"
+      :can-copy-to-peer="canCopyToPeer"
       :can-chmod="routes.canChmod.value"
       :can-archive="routes.canArchive.value"
       :can-delete="routes.canBulkDelete.value"
@@ -507,8 +562,8 @@ defineExpose({
       @clear="selection.clear"
       @move="actions.beginFileOperation(FileOperation.Move, routes.move.value)"
       @copy="actions.beginFileOperation(FileOperation.Copy, routes.copy.value)"
-      @move-to-peer="drop.toPeer('move')"
-      @copy-to-peer="drop.toPeer('copy')"
+      @move-to-peer="toPeer('move')"
+      @copy-to-peer="toPeer('copy')"
       @chmod="actions.chmodOpen.value = true"
       @archive="archiveSelected"
       @delete="actions.bulkDeleteOpen.value = true"

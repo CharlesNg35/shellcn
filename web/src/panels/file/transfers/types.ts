@@ -12,7 +12,8 @@ export const TransferState = {
 } as const;
 export type TransferState = (typeof TransferState)[keyof typeof TransferState];
 
-export type TransferKind = "upload" | "download";
+// copy and move run on the server between two connections.
+export type TransferKind = "upload" | "download" | "copy" | "move";
 
 // Where a transfer goes: the route, its resolve context and the params every
 // file operation of that browser shares (controls, source params).
@@ -52,6 +53,13 @@ export interface Transfer {
   fatal?: boolean;
   // An upload whose route can keep the existing file and land as a copy.
   keepBoth?: KeepBothMode;
+  // A copy or move to another connection lands there; files and current
+  // follow its progress, since its total size is not known up front.
+  targetConnectionId?: string;
+  // Every entry it carries is a folder.
+  isDir?: boolean;
+  files?: number;
+  current?: string;
   startedAt?: number;
   finishedAt?: number;
 }

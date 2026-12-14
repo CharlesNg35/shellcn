@@ -43,7 +43,7 @@ for (const [protocol, start] of Object.entries(backends)) {
     ).toBeVisible();
     await uploadText(page, "notes.txt", "second");
     const replace = page.getByRole("dialog", {
-      name: "Replace existing files?",
+      name: /^Replace existing (files?|folders?|items?)\?$/,
     });
     await expect(replace).toContainText("notes.txt already exists");
     await replace.getByRole("button", { name: "Replace" }).click();

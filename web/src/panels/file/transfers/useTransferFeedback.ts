@@ -1,5 +1,6 @@
 import type { KeepBothMode } from "@/types/projection";
 import { computed, ref, watch } from "vue";
+import { useConnectionsStore } from "@/stores/connections";
 import type { FileFeedback } from "../composables/useFileFeedback";
 import { TransferState, type Transfer } from "./types";
 import { useTransferStore } from "./useTransferStore";
@@ -10,11 +11,29 @@ function plural(n: number, one: string, many: string): string {
 
 // Reports how each batch of transfers for this connection ended, and holds the
 // uploads that would replace existing files until the user decides.
+// What the clashing entries are, so a folder is never called a file, and
+// one clash is never called "files".
+export function conflictNounOf(list: { isDir?: boolean }[]) {
+  const one = list.every((t) => t.isDir)
+    ? "folder"
+    : list.some((t) => t.isDir)
+      ? "item"
+      : "file";
+  const many = `${one}s`;
+  return {
+    one,
+    many,
+    count: list.length,
+    label: list.length === 1 ? one : many,
+  };
+}
+
 export function useTransferFeedback(
   connectionId: () => string,
   feedback: FileFeedback,
 ) {
   const store = useTransferStore();
+  const connections = useConnectionsStore();
   const raised = ref<Transfer[]>([]);
   // A conflict replaced or removed from the transfer list no longer asks.
   const conflicts = computed(() =>
@@ -30,6 +49,10 @@ export function useTransferFeedback(
       if (outcome.kind === "upload" && outcome.done)
         feedback.notifySuccess(
           `Uploaded ${outcome.done} ${plural(outcome.done, "file", "files")}.`,
+        );
+      if ((outcome.kind === "copy" || outcome.kind === "move") && outcome.done)
+        feedback.notifySuccess(
+          `${outcome.kind === "copy" ? "Copied" : "Moved"} ${outcome.names.join(", ")} to ${connections.byId(outcome.targetConnectionId ?? "")?.name ?? "the other connection"}.`,
         );
       if (outcome.kind === "upload" && outcome.cancelled && !outcome.done)
         feedback.notifyInfo("Upload cancelled. Nothing was written.");
@@ -47,12 +70,14 @@ export function useTransferFeedback(
     },
   );
 
+  const conflictNoun = computed(() => conflictNounOf(conflicts.value));
+
   const conflictMessage = computed(() => {
     const list = conflicts.value;
     if (!list.length) return "";
     if (list.length === 1)
       return list[0]!.error ?? `${list[0]!.name} already exists`;
-    return `${list.length} files already exist here, among them ${list[0]!.name}`;
+    return `${list.length} ${conflictNoun.value.many} already exist here, among them ${list[0]!.name}`;
   });
 
   // Keep both is offered only when every conflict's route supports it; it is
@@ -74,13 +99,23 @@ export function useTransferFeedback(
   }
 
   function skipConflicts(): void {
-    for (const t of conflicts.value) store.remove(t.id);
+    const skipped = conflicts.value;
+    for (const t of skipped) store.remove(t.id);
     raised.value = [];
+    if (skipped.length === 1)
+      feedback.notifyInfo(
+        `Skipped ${skipped[0]!.name}: it already exists there. Nothing was written.`,
+      );
+    else if (skipped.length > 1)
+      feedback.notifyInfo(
+        `Skipped ${skipped.length} items that already exist there. Nothing was written for them.`,
+      );
   }
 
   return {
     conflicts,
     conflictMessage,
+    conflictNoun,
     keepBothMode,
     replaceConflicts,
     keepBothConflicts,

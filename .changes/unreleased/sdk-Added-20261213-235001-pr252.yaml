@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`Manifest.FileBrowsers`, `Manifest.FileBrowserListing` and `plugin.NewStreamedUpload`.** The core finds every file browser a manifest declares (tabs, detail tabs and variants), and an `UploadedFile` can stream from a reader opened on demand, so a route handler reads an upload the same way whether it came from a browser form or from another connection.'
+time: 2026-12-13T22:45:51.000000000Z

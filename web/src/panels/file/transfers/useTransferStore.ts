@@ -7,6 +7,7 @@ import {
   UploadCancelledError,
   uploadFiles,
 } from "@/api/dataSource";
+import type { CrossTransferRequest } from "@/api/transfers";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
 import { registerSessionCleanup } from "@/stores/session";
 import { describeFileError } from "../composables/useFileFeedback";
@@ -17,10 +18,12 @@ import {
   handOffDownload,
 } from "./download";
 import type { PickedFolderTree } from "./folderEntries";
+import { CrossTransferFailed, runCrossTransfer } from "./crossTransfer";
 import {
   isActive,
   TransferState,
   type Transfer,
+  type TransferKind,
   type TransferTarget,
   type UploadTarget,
 } from "./types";
@@ -51,11 +54,15 @@ interface Job {
 // what the user stopped, and what waits for consent to replace.
 export interface BatchOutcome {
   connectionId: string;
-  kind: "upload" | "download";
+  kind: TransferKind;
   done: number;
   failed: Transfer[];
   cancelled: number;
   conflicts: Transfer[];
+  // The names of the transfers that finished, and where a cross-connection
+  // batch landed.
+  names: string[];
+  targetConnectionId?: string;
   seq: number;
 }
 
@@ -145,6 +152,10 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       cancelled: fresh.filter((t) => t.state === TransferState.Cancelled)
         .length,
       conflicts: fresh.filter((t) => t.state === TransferState.Conflict),
+      names: fresh
+        .filter((t) => t.state === TransferState.Done)
+        .map((t) => t.name),
+      targetConnectionId: fresh[0]!.targetConnectionId,
       seq: ++changeSeq,
     };
   }
@@ -178,13 +189,14 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       } else if (
         e instanceof ApiError &&
         e.status === 409 &&
-        t.kind === "upload" &&
+        t.kind !== "download" &&
         !job.overwrite &&
         !job.keepBoth
       ) {
         finish(t, TransferState.Conflict, describeFileError(e));
       } else {
         finish(t, TransferState.Failed, describeFileError(e));
+        if (e instanceof CrossTransferFailed && e.final) t.fatal = true;
       }
     } finally {
       job.controller = undefined;
@@ -435,6 +447,71 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     pump();
   }
 
+  // Copies or moves entries from one connection's file browser to another's;
+  // the server streams the bytes. Listed under the source connection.
+  function crossTransfer(
+    req: Omit<CrossTransferRequest, "conflict">,
+    name: string,
+    keepBoth?: Transfer["keepBoth"],
+  ): void {
+    // Once the server took the job, a retry continues into what it left.
+    let started = false;
+    const job: Job = {
+      overwrite: false,
+      keepBoth: false,
+      changed: [],
+      run: async (signal, t) => {
+        const conflict = job.overwrite
+          ? "overwrite"
+          : job.keepBoth
+            ? "keep_both"
+            : "fail";
+        let landed = false;
+        try {
+          const st = await runCrossTransfer(
+            started ? { ...req, resume: true } : req,
+            conflict,
+            signal,
+            (s) => {
+              started = true;
+              t.loaded = s.bytes;
+              t.files = s.files;
+              t.current = s.current;
+              landed = landed || s.files + s.folders > 0;
+            },
+          );
+          t.size = st.bytes;
+        } finally {
+          // Whatever landed shows, even when the transfer then failed.
+          if (landed) {
+            announce(req.target.connectionId, [req.folder]);
+            if (req.mode === "move")
+              announce(
+                req.source.connectionId,
+                req.items.map((i) => parentOf(i.path)),
+              );
+          }
+        }
+      },
+    };
+    add(
+      {
+        kind: req.mode,
+        connectionId: req.source.connectionId,
+        batch: ++nextBatch,
+        name,
+        dir: req.folder,
+        size: 0,
+        state: TransferState.Queued,
+        keepBoth,
+        targetConnectionId: req.target.connectionId,
+        isDir: req.items.every((i) => i.isDir),
+      },
+      job,
+    );
+    pump();
+  }
+
   function cancel(id: string): void {
     const t = find(id);
     if (!t || !isActive(t)) return;
@@ -525,6 +602,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     upload,
     uploadTree,
     download,
+    crossTransfer,
     cancel,
     retry,
     replace,

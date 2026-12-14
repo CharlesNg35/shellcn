@@ -143,6 +143,12 @@ function passwordToggle(label: string) {
   };
 }
 
+// PrimeVue's list overlays keep focus in with empty sentinel spans that are
+// focusable yet aria-hidden, which hides a focus target from assistive tech
+// (axe aria-hidden-focus). They hold no content and hand focus on at once, so
+// they stay focusable and lose only aria-hidden.
+const focusSentinel = { "aria-hidden": undefined };
+
 // A local pcToggleButton pass-through replaces the preset's option classes, so
 // SelectButtons with text options build theirs from this to keep hover and
 // checked styles.
@@ -299,6 +305,10 @@ const selectOverlay = cn(overlay, "p-0");
 // trailing check (.shell-select-option in style.css) plus primary text.
 const option =
   "shell-select-option cursor-pointer truncate rounded-md py-1.5 pl-2.5 pr-8 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:font-medium data-[p-selected=true]:text-primary-700 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:text-primary-300";
+// A Select option's name comes from what it shows: PrimeVue labels it with the
+// option label alone, which an option template showing more contradicts (axe
+// label-content-name-mismatch).
+const selectOption = { class: option, "aria-label": undefined };
 const selectFilterHeader =
   "border-b border-surface-200 p-2 dark:border-surface-800";
 const selectFilterContainer = "relative flex w-full min-w-0 items-center";
@@ -588,6 +598,8 @@ export const primeVuePassthrough = {
   },
 
   select: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: (o: SizedOptions) =>
       cn(
         "flex w-full min-w-0 items-center justify-between transition duration-150",
@@ -606,7 +618,7 @@ export const primeVuePassthrough = {
     transition: overlayTransition,
     header: selectFilterHeader,
     listContainer: "max-h-60 overflow-auto p-1",
-    option,
+    option: selectOption,
     pcFilterContainer: { root: selectFilterContainer },
     pcFilter: { root: selectFilterInput },
     pcFilterIconContainer: { root: selectFilterIconContainer },
@@ -615,6 +627,8 @@ export const primeVuePassthrough = {
   },
 
   listbox: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: "flex min-h-0 flex-col rounded-md border border-surface-200 bg-surface-0 text-sm outline-none dark:border-surface-800 dark:bg-surface-950",
     listContainer: "min-h-0 overflow-auto p-1",
     list: "flex flex-col gap-0.5 outline-none",
@@ -626,6 +640,8 @@ export const primeVuePassthrough = {
   checkbox,
   radiobutton: radioButton,
   multiselect: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: (o: SizedOptions) =>
       cn(
         "flex w-full items-center justify-between transition duration-150",
