@@ -35,8 +35,8 @@ func TestManifestDeclaresPodmanWorkspace(t *testing.T) {
 	if m.Agent.Proxy.Address != "/run/podman/podman.sock" {
 		t.Fatalf("agent proxy address = %q, want podman socket", m.Agent.Proxy.Address)
 	}
-	if len(m.Tree) != 7 || len(m.Resources) != 7 {
-		t.Fatalf("tree=%d resources=%d, want 7/7", len(m.Tree), len(m.Resources))
+	if len(m.Tree) != 8 || len(m.Resources) != 8 {
+		t.Fatalf("tree=%d resources=%d, want 8/8", len(m.Tree), len(m.Resources))
 	}
 	var hasPods bool
 	for _, g := range m.Tree {

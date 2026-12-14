@@ -38,6 +38,7 @@ type Session struct {
 	net plugin.NetTransport
 	// bridge fronts the agent tunnel as a local socket so the exec hijack works.
 	bridge *loopback.Bridge
+	logins []registryLogin
 }
 
 // Client exposes the moby client so plugin-specific handlers (swarm services,
@@ -92,6 +93,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		connID:   cfg.ConnectionID,
 		net:      cfg.Net,
 		bridge:   bridge,
+		logins:   registryLogins(cfg),
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: dial,
 		}},

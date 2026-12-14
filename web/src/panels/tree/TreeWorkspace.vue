@@ -841,6 +841,7 @@ onBeforeUnmount(() => {
               rowActionIds: activeListResource.actions?.row ?? [],
               menuActionIds: activeListResource.actions?.detail ?? [],
               selectable: activeListResource.actions?.selectable,
+              emptyText: activeListResource.emptyText,
             }"
             :actions="actions"
             @select="openDetail"

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/moby/moby/api/types/jsonstream"
-	dockerclient "github.com/moby/moby/client"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -120,9 +119,13 @@ func PullImageStream(rc *plugin.RequestContext, stream plugin.ClientStream) erro
 	if err := writeFrame(stream, taskFrame{Status: "Resolving", Line: "Pulling " + ref}); err != nil {
 		return err
 	}
-	pull, err := s.cli.ImagePull(ctx, ref, dockerclient.ImagePullOptions{})
+	opts, err := s.pullOptions(ref)
 	if err != nil {
-		return writeFrame(stream, taskFrame{Status: "failed", Error: plugin.UserMessage(DockerErr(err))})
+		return err
+	}
+	pull, err := s.cli.ImagePull(ctx, ref, opts)
+	if err != nil {
+		return writeFrame(stream, taskFrame{Status: "failed", Error: plugin.UserMessage(s.pullErr(ref, err))})
 	}
 	progress := newPullProgress()
 	lastPct := -1
@@ -131,7 +134,7 @@ func PullImageStream(rc *plugin.RequestContext, stream plugin.ClientStream) erro
 			return writeFrame(stream, taskFrame{Status: "failed", Error: err.Error()})
 		}
 		if msg.Error != nil {
-			return writeFrame(stream, taskFrame{Status: "failed", Error: msg.Error.Message})
+			return writeFrame(stream, taskFrame{Status: "failed", Error: s.pullMessage(ref, msg.Error.Message)})
 		}
 		progress.observe(msg)
 		f := taskFrame{Status: "Pulling", Line: pullLine(msg), Percent: progress.percent()}

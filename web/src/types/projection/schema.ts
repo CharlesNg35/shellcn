@@ -45,6 +45,7 @@ export interface CredentialKindInfo {
 export interface CredentialSelector {
   kind: CredentialKind;
   protocols?: string[];
+  multiple?: boolean;
 }
 
 export const Operator = {

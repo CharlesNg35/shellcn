@@ -347,16 +347,8 @@ func RedeployContainer(rc *plugin.RequestContext) (any, error) {
 	name := strings.TrimPrefix(inspect.Container.Name, "/")
 	imageRef := cfg.Image
 	if req.Pull && imageRef != "" {
-		pull, err := s.cli.ImagePull(rc.Ctx, imageRef, dockerclient.ImagePullOptions{})
-		if err != nil {
-			return nil, DockerErr(err)
-		}
-		if err := pull.Wait(rc.Ctx); err != nil {
-			_ = pull.Close()
-			return nil, DockerErr(err)
-		}
-		if err := pull.Close(); err != nil {
-			return nil, DockerErr(err)
+		if err := s.pullImage(rc.Ctx, imageRef); err != nil {
+			return nil, err
 		}
 	}
 	wasRunning := inspect.Container.State != nil && inspect.Container.State.Running

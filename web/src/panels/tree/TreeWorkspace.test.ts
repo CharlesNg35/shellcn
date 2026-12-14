@@ -295,6 +295,7 @@ describe("TreeWorkspace", () => {
               selectable: true,
             },
             detail: { header: { title: "x" }, tabs: [] },
+            emptyText: "No containers on this engine.",
           },
         ] as never,
         actions: [],
@@ -332,6 +333,7 @@ describe("TreeWorkspace", () => {
     expect(captured!.rowActionIds).toEqual([]);
     // Selectable still makes the rows selectable (checkboxes) without row actions.
     expect(captured!.selectable).toBe(true);
+    expect(captured!.emptyText).toBe("No containers on this engine.");
     wrapper.unmount();
   });
 

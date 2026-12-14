@@ -122,6 +122,10 @@ type CredentialRefState struct {
 	State    string                    `json:"state"`
 	Readable bool                      `json:"readable"`
 	Summary  *models.CredentialSummary `json:"summary,omitempty"`
+	// Summaries and Hidden describe a field that holds several credentials:
+	// the ones the viewer may read, and how many others it keeps.
+	Summaries []models.CredentialSummary `json:"summaries,omitempty"`
+	Hidden    int                        `json:"hidden,omitempty"`
 }
 
 // secretPlaceholder stands in for a retained (untouched) secret while validating
@@ -255,7 +259,11 @@ func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Con
 	}
 
 	context := connectionSchemaContext(existing.Protocol, transport)
-	mergedConfig, err := s.mergePreservedCredentialRefs(existing, m.Config, in)
+	actorID := in.ActorID
+	if actorID == "" {
+		actorID = existing.OwnerID
+	}
+	mergedConfig, err := s.mergePreservedCredentialRefs(ctx, actorID, existing, m.Config, in)
 	if err != nil {
 		return models.Connection{}, err
 	}
@@ -274,10 +282,6 @@ func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Con
 	visibleConfig := m.Config.VisibleValues(mergedConfig, context)
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
-	}
-	actorID := in.ActorID
-	if actorID == "" {
-		actorID = existing.OwnerID
 	}
 	if err := s.checkCredentialRefsForUpdate(ctx, actorID, existing, m.Config, visibleConfig, in.PreserveCredentials); err != nil {
 		return models.Connection{}, err
@@ -494,9 +498,8 @@ func (s *ConnectionService) CredentialRefs(c models.Connection) []string {
 	)
 	var ids []string
 	for _, key := range credentialRefKeys(m.Config) {
-		if id, _ := config[key].(string); id != "" {
-			ids = append(ids, id)
-		}
+		refs, _ := plugin.CredentialIDs(config[key])
+		ids = append(ids, refs...)
 	}
 	return ids
 }
@@ -530,6 +533,10 @@ func (s *ConnectionService) Detail(ctx context.Context, userID string, conn mode
 func (s *ConnectionService) credentialRefStates(ctx context.Context, userID string, schema plugin.Schema, config map[string]any) map[string]CredentialRefState {
 	out := map[string]CredentialRefState{}
 	for _, key := range credentialRefKeys(schema) {
+		if multipleCredentials(schema, key) {
+			out[key] = s.multipleCredentialState(ctx, userID, config, key)
+			continue
+		}
 		id, _ := config[key].(string)
 		if strings.TrimSpace(id) == "" {
 			out[key] = CredentialRefState{State: "not_set"}
@@ -547,6 +554,30 @@ func (s *ConnectionService) credentialRefStates(ctx context.Context, userID stri
 		return nil
 	}
 	return out
+}
+
+// multipleCredentialState lists the credentials of a Multiple field that the
+// viewer may read, leaves only their ids in config and counts the rest.
+func (s *ConnectionService) multipleCredentialState(ctx context.Context, userID string, config map[string]any, key string) CredentialRefState {
+	ids, _ := plugin.CredentialIDs(config[key])
+	if len(ids) == 0 {
+		delete(config, key)
+		return CredentialRefState{State: "not_set"}
+	}
+	state := CredentialRefState{State: "set", Readable: true}
+	readable := []string{}
+	for _, id := range ids {
+		cred, ok := s.creds.SummaryIfUsable(ctx, userID, id)
+		if !ok {
+			state.Hidden++
+			state.Readable = false
+			continue
+		}
+		readable = append(readable, id)
+		state.Summaries = append(state.Summaries, cred)
+	}
+	config[key] = readable
+	return state
 }
 
 // resolveRecordingPolicy validates a submitted per-class policy against the
@@ -645,16 +676,18 @@ func (s *ConnectionService) checkCredentialRefs(ctx context.Context, ownerID, pr
 			if field.Type != plugin.FieldCredentialRef {
 				continue
 			}
-			id, _ := values[field.Key].(string)
-			if strings.TrimSpace(id) == "" {
+			ids := fieldCredentialIDs(field, values[field.Key])
+			if len(ids) == 0 {
 				continue
 			}
 			kinds := credentialSelectorKinds(field.Credential)
 			if field.Credential != nil && len(field.Credential.Protocols) > 0 && !slices.Contains(field.Credential.Protocols, protocol) {
 				return fmt.Errorf("%w: credential field %q is not valid for protocol %q", plugin.ErrInvalidInput, field.Key, protocol)
 			}
-			if err := s.creds.EnsureUsableFor(ctx, ownerID, id, kinds, protocol); err != nil {
-				return err
+			for _, id := range ids {
+				if err := s.creds.EnsureUsableFor(ctx, ownerID, id, kinds, protocol); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -668,27 +701,30 @@ func (s *ConnectionService) checkCredentialRefsForUpdate(ctx context.Context, ac
 			if field.Type != plugin.FieldCredentialRef {
 				continue
 			}
-			id, _ := values[field.Key].(string)
-			if strings.TrimSpace(id) == "" {
+			ids := fieldCredentialIDs(field, values[field.Key])
+			if len(ids) == 0 {
 				continue
 			}
 			kinds := credentialSelectorKinds(field.Credential)
 			if field.Credential != nil && len(field.Credential.Protocols) > 0 && !slices.Contains(field.Credential.Protocols, existing.Protocol) {
 				return fmt.Errorf("%w: credential field %q is not valid for protocol %q", plugin.ErrInvalidInput, field.Key, existing.Protocol)
 			}
-			userID := actorID
-			if preserved[field.Key] {
-				userID = existing.OwnerID
-			}
-			if err := s.creds.EnsureUsableFor(ctx, userID, id, kinds, existing.Protocol); err != nil {
-				return err
+			kept, _ := plugin.CredentialIDs(existing.Config[field.Key])
+			for _, id := range ids {
+				userID := actorID
+				if preserved[field.Key] && slices.Contains(kept, id) {
+					userID = existing.OwnerID
+				}
+				if err := s.creds.EnsureUsableFor(ctx, userID, id, kinds, existing.Protocol); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
 }
 
-func (s *ConnectionService) mergePreservedCredentialRefs(existing models.Connection, schema plugin.Schema, in ConnectionInput) (map[string]any, error) {
+func (s *ConnectionService) mergePreservedCredentialRefs(ctx context.Context, actorID string, existing models.Connection, schema plugin.Schema, in ConnectionInput) (map[string]any, error) {
 	out := map[string]any{}
 	maps.Copy(out, in.Config)
 	preserved := stringSet(in.PreserveCredentials)
@@ -703,11 +739,28 @@ func (s *ConnectionService) mergePreservedCredentialRefs(existing models.Connect
 		if !credentialFields[key] {
 			return nil, fmt.Errorf("%w: cannot preserve unknown credential field %q", plugin.ErrInvalidInput, key)
 		}
+		if multipleCredentials(schema, key) {
+			out[key] = s.withHiddenCredentials(ctx, actorID, existing.Config[key], out[key])
+			continue
+		}
 		if id, _ := existing.Config[key].(string); strings.TrimSpace(id) != "" {
 			out[key] = id
 		}
 	}
 	return out, nil
+}
+
+// withHiddenCredentials adds to the submitted ids of a Multiple field the
+// stored ones the actor may not see, which the edit form could not resubmit.
+func (s *ConnectionService) withHiddenCredentials(ctx context.Context, actorID string, stored, submitted any) []string {
+	ids, _ := plugin.CredentialIDs(submitted)
+	kept, _ := plugin.CredentialIDs(stored)
+	for _, id := range kept {
+		if _, visible := s.creds.SummaryIfUsable(ctx, actorID, id); !visible && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func stringSet(values []string) map[string]bool {
@@ -731,6 +784,23 @@ func credentialRefKeys(schema plugin.Schema) []string {
 		}
 	}
 	return keys
+}
+
+func multipleCredentials(schema plugin.Schema, key string) bool {
+	field, ok := schema.Field(key)
+	return ok && field.Credential != nil && field.Credential.Multiple
+}
+
+// fieldCredentialIDs reads the credential ids a credential_ref field holds.
+func fieldCredentialIDs(field plugin.Field, value any) []string {
+	if field.Credential != nil && field.Credential.Multiple {
+		ids, _ := plugin.CredentialIDs(value)
+		return ids
+	}
+	if id, _ := value.(string); strings.TrimSpace(id) != "" {
+		return []string{id}
+	}
+	return nil
 }
 
 func credentialSelectorKinds(selector *plugin.CredentialSelector) []string {

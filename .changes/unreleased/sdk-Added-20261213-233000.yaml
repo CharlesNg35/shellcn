@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Several credentials in one field, and registry logins.** A `credential_ref` field with `CredentialSelector.Multiple` holds a list of credential ids; `ConnectConfig.CredentialsFor(field)` returns them all in order and `plugin.CredentialIDs` reads either shape. The built-in `container_registry` credential kind stores a registry host, a username and a password or access token. `ResourceType.EmptyText` replaces a resource list''s generic empty message, and `Schema.Field(key)` finds a field by key.'
+time: 2026-12-13T23:30:00.000000000Z

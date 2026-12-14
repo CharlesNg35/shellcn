@@ -24,6 +24,7 @@ docker docker.image.pull [Pull image]: opens a dock
 docker docker.image.build [Build image]: Image built
 docker docker.image.tag [Tag]: "web-1" tagged
 docker docker.image.push [Push]: "web-1" pushed
+docker docker.registry.check [Check login]: Check login succeeded
 docker docker.image.remove [Remove]: Image "web-1" force-removed | 2 images force-removed
 docker docker.volume.create [Create volume]: Volume created
 docker docker.volume.backup [Backup]: opens a url
@@ -74,6 +75,7 @@ podman podman.image.pull [Pull image]: opens a dock
 podman podman.image.build [Build image]: Image built
 podman podman.image.tag [Tag]: "web-1" tagged
 podman podman.image.push [Push]: "web-1" pushed
+podman podman.registry.check [Check login]: Check login succeeded
 podman podman.image.remove [Remove]: Image "web-1" force-removed | 2 images force-removed
 podman podman.volume.create [Create volume]: Volume created
 podman podman.volume.backup [Backup]: opens a url

@@ -197,6 +197,18 @@ services:
       <<: *health
       test: ["CMD-SHELL", "test -f /var/lib/live-seed-done && docker info >/dev/null"]
 
+  # A registry that refuses anonymous pulls, for the engines' registry logins.
+  registry:
+    <<: *target
+    profiles: [containers]
+    image: registry:2.8.3
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: live
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+    volumes:
+      - ./seed/registry.htpasswd:/auth/htpasswd:ro
+
   podman:
     <<: *target
     profiles: [containers]

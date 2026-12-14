@@ -209,7 +209,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       v-if="field.type === FieldType.CredentialRef && field.credential"
       :selector="field.credential"
       :protocol="protocol"
-      :model-value="(modelValue as string) ?? ''"
+      :model-value="(modelValue as string | string[]) ?? ''"
       :state="credentialState"
       :input-id="controlId"
       :labelled-by="labelId"

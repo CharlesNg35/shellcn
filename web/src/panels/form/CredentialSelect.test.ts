@@ -254,4 +254,46 @@ describe("CredentialSelect", () => {
     expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([""]);
     expect(wrapper.findComponent({ name: "Select" }).exists()).toBe(true);
   });
+  it("holds several credentials of a multiple selector and says how many are hidden", async () => {
+    vi.unstubAllGlobals();
+    installFetch((url) => {
+      if (url.includes("/credential-kinds")) return { body: credentialKinds };
+      if (url.includes("/credentials"))
+        return {
+          body: [
+            { id: "c1", name: "hub", kind: "ssh_password" },
+            { id: "c2", name: "ghcr", kind: "ssh_password" },
+          ],
+        };
+      return { body: {} };
+    });
+    const wrapper = mount(CredentialSelect, {
+      props: {
+        selector: { kind: "ssh_password", multiple: true },
+        modelValue: ["c1"],
+        state: { state: "set", readable: false, hidden: 2 },
+      },
+    });
+    await flushPromises();
+
+    const multi = wrapper.findComponent({ name: "MultiSelect" });
+    expect(multi.exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "Select" }).exists()).toBe(false);
+    expect(multi.props("modelValue")).toEqual(["c1"]);
+    expect(wrapper.text()).toContain(
+      "2 more credentials you cannot see are kept.",
+    );
+    expect(wrapper.text()).not.toContain("Credential configured");
+
+    multi.vm.$emit("update:modelValue", ["c1", "c2"]);
+    expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([["c1", "c2"]]);
+
+    await wrapper.findAll("button").at(-1)!.trigger("click");
+    await flushPromises();
+    wrapper.findComponent(CredentialFormDialog).vm.$emit("saved", { id: "c3" });
+    await flushPromises();
+    expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([
+      ["c1", "c3"],
+    ]);
+  });
 });

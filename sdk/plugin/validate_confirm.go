@@ -75,7 +75,7 @@ func inputField(root, key string, input *Schema) (Field, string) {
 	if input == nil {
 		return Field{}, "${" + root + ".*} needs a route with an Input schema"
 	}
-	f, ok := input.field(key)
+	f, ok := input.Field(key)
 	if !ok {
 		return Field{}, token + " is not a field of the route's Input"
 	}
@@ -128,11 +128,12 @@ func conditionFields(c *Condition) []string {
 }
 
 func (s Schema) hasField(key string) bool {
-	_, ok := s.field(key)
+	_, ok := s.Field(key)
 	return ok
 }
 
-func (s Schema) field(key string) (Field, bool) {
+// Field finds a field of the schema by key.
+func (s Schema) Field(key string) (Field, bool) {
 	for _, g := range s.Groups {
 		for _, f := range g.Fields {
 			if f.Key == key {

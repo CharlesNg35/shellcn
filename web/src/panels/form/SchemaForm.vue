@@ -234,6 +234,16 @@ function preserved(field: Field): "secret" | "credential" | null {
   return null;
 }
 
+// keepsHiddenCredentials: a field holding several credentials is submitted
+// as edited, and the backend adds back the ones this user cannot see.
+function keepsHiddenCredentials(field: Field): boolean {
+  return Boolean(
+    field.type === "credential_ref" &&
+    field.credential?.multiple &&
+    props.credentialStates?.[field.key]?.hidden,
+  );
+}
+
 function setErrors(list: FieldError[]): void {
   const next: Record<string, string> = {};
   for (const e of list) next[e.path] ??= e.message;
@@ -254,6 +264,10 @@ function runValidation(): Validated {
     values,
     props.context,
     (field) => {
+      if (keepsHiddenCredentials(field)) {
+        preserveCredentials.push(field.key);
+        return false;
+      }
       const kept = preserved(field);
       if (kept === "credential") preserveCredentials.push(field.key);
       return kept !== null;

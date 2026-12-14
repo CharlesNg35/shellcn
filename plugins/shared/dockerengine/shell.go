@@ -84,12 +84,19 @@ func (s *Session) createEngineShellContainer(ctx context.Context) (string, error
 }
 
 func (s *Session) pullImage(ctx context.Context, ref string) error {
-	pull, err := s.cli.ImagePull(ctx, ref, dockerclient.ImagePullOptions{})
+	opts, err := s.pullOptions(ref)
 	if err != nil {
-		return DockerErr(err)
+		return err
+	}
+	pull, err := s.cli.ImagePull(ctx, ref, opts)
+	if err != nil {
+		return s.pullErr(ref, err)
 	}
 	if err := pull.Wait(ctx); err != nil {
 		_ = pull.Close()
+		if msg := s.pullMessage(ref, err.Error()); msg != err.Error() {
+			return fmt.Errorf("%w: %s", plugin.ErrInvalidInput, msg)
+		}
 		return DockerErr(err)
 	}
 	if err := pull.Close(); err != nil {

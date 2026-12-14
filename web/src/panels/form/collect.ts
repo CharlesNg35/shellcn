@@ -264,6 +264,12 @@ const OPTION_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 function typeError(field: Field, value: unknown): string | null {
+  if (field.type === FieldType.CredentialRef && field.credential?.multiple) {
+    if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
+      return "Must be a list of credentials.";
+    }
+    return null;
+  }
   if (TEXT_TYPES.has(field.type) && typeof value !== "string") {
     return "Must be text.";
   }

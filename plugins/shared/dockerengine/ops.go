@@ -124,11 +124,14 @@ func PushImage(rc *plugin.RequestContext) (any, error) {
 		return nil, fmt.Errorf("%w: image reference is required", plugin.ErrInvalidInput)
 	}
 	opts := dockerclient.ImagePushOptions{}
-	if auth, err := encodeRegistryAuth(req.Username, req.Password); err != nil {
-		return nil, err
-	} else if auth != "" {
-		opts.RegistryAuth = auth
+	auth, err := encodeRegistryAuth(req.Username, req.Password)
+	if err == nil && auth == "" {
+		auth, err = s.registryAuth(ref)
 	}
+	if err != nil {
+		return nil, err
+	}
+	opts.RegistryAuth = auth
 	resp, err := s.cli.ImagePush(rc.Ctx, ref, opts)
 	if err != nil {
 		return nil, DockerErr(err)
@@ -494,7 +497,7 @@ func ImageTagSchema() *plugin.Schema {
 func ImagePushSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Push", Fields: []plugin.Field{
 		{Key: "image", Label: "Image reference", Type: plugin.FieldText, Placeholder: "registry.example.com/app:1.0", Help: "Reference to push. Defaults to the selected image."},
-		{Key: "username", Label: "Registry username", Type: plugin.FieldText, Placeholder: "robot$ci"},
+		{Key: "username", Label: "Registry username", Type: plugin.FieldText, Placeholder: "robot$ci", Help: "Leave blank to sign in with the connection's login for the registry."},
 		{Key: "password", Label: "Registry password", Type: plugin.FieldPassword, Secret: true},
 	}}}}
 }

@@ -10,9 +10,15 @@ image=docker.io/library/alpine:3.20
 # mirror; both engines fall back to Docker Hub for anything it lacks.
 mirror=${LIVE_REGISTRY_MIRROR:-}
 
+# The compose "registry" service refuses anonymous pulls; the seed pushes one
+# image there and signs out again, so only a registry login can pull it.
+private_registry=registry:5000
+private_image=$private_registry/private/alpine:3.20
+
 case $engine in
   docker)
     dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock \
+      --insecure-registry="$private_registry" \
       ${mirror:+--registry-mirror="$mirror"} >/var/log/dockerd.log 2>&1 &
     ;;
   podman)
@@ -55,6 +61,20 @@ pull_base() {
   return 1
 }
 
+seed_private_image() {
+  for attempt in $(seq 1 60); do
+    echo live-registry-pass | docker login -u live --password-stdin "$private_registry" >/dev/null 2>&1 && break
+    [ "$attempt" = 60 ] && return 1
+    sleep 1
+  done
+  docker tag "$image" "$private_image" &&
+    docker push -q "$private_image" >/dev/null &&
+    docker rmi "$private_image" >/dev/null
+  status=$?
+  docker logout "$private_registry" >/dev/null
+  return $status
+}
+
 seed() {
   pull_base
   if [ "$engine" = podman ]; then
@@ -72,6 +92,7 @@ seed() {
     docker swarm init --advertise-addr 127.0.0.1 >/dev/null
     docker service create -d --name live-svc --replicas 2 "$image" sleep 2147483647 >/dev/null
     docker network create -d overlay --attachable live-overlay >/dev/null
+    seed_private_image || echo "live seed: private registry image not pushed" >&2
   else
     podman pod create --name live-pod >/dev/null
     podman run -d --pod live-pod --name live-pod-member "$image" sleep 2147483647 >/dev/null

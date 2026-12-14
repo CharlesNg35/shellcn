@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from "vue";
 import Button from "primevue/button";
-import { useDockStore } from "@/stores/dock";
+import { mountKey, useDockStore } from "@/stores/dock";
 import type { Action } from "@/types/projection";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
@@ -24,7 +24,7 @@ const active = computed(() =>
   state.value.items.find((i) => i.id === state.value.activeId),
 );
 const liveIds = computed(() =>
-  state.value.items.filter((i) => !i.held).map((i) => i.id),
+  state.value.items.filter((i) => !i.held).map(mountKey),
 );
 let startY = 0;
 let startHeight = 0;
@@ -138,7 +138,10 @@ onBeforeUnmount(onResizeEnd);
       </Button>
     </div>
     <div v-show="!state.collapsed" class="min-h-0 flex-1 overflow-hidden">
-      <LiveKeepAlive :active-key="active?.id ?? null" :keys="liveIds">
+      <LiveKeepAlive
+        :active-key="active ? mountKey(active) : null"
+        :keys="liveIds"
+      >
         <DockHeldNotice
           v-if="active?.held"
           :key="`held:${active.id}`"
@@ -148,7 +151,7 @@ onBeforeUnmount(onResizeEnd);
         />
         <PanelHost
           v-else-if="active"
-          :key="active.id"
+          :key="mountKey(active)"
           :title="active.title"
           :pinned="Boolean(active.pinned)"
           :close-scope="closeScope('dock', connectionId, active.id)"

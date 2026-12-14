@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Select from "primevue/select";
+import MultiSelect from "primevue/multiselect";
 import Button from "primevue/button";
 import { credentialsApi } from "@/api/credentials";
 import CredentialFormDialog from "@/components/CredentialFormDialog.vue";
@@ -15,14 +16,16 @@ import type {
 const props = defineProps<{
   selector: CredentialSelector;
   protocol?: string;
-  modelValue?: string;
+  modelValue?: string | string[];
   state?: CredentialRefState;
   inputId?: string;
   labelledBy?: string;
   invalid?: boolean;
   describedBy?: string;
 }>();
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: string | string[]];
+}>();
 
 const options = ref<CredentialSummary[]>([]);
 const kindCatalog = ref<CredentialKindInfo[]>([]);
@@ -30,6 +33,10 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const showCreate = ref(false);
 const replacingHidden = ref(false);
+const multiple = computed(() => Boolean(props.selector.multiple));
+const selected = computed(() =>
+  Array.isArray(props.modelValue) ? props.modelValue : [],
+);
 const requestProtocol = computed(
   () => props.protocol ?? props.selector.protocols?.[0] ?? "",
 );
@@ -79,10 +86,13 @@ async function load(): Promise<void> {
 
 async function onCreated(credential?: CredentialSummary): Promise<void> {
   await load();
-  if (credential?.id) {
-    replacingHidden.value = true;
-    emit("update:modelValue", credential.id);
+  if (!credential?.id) return;
+  if (multiple.value) {
+    emit("update:modelValue", [...selected.value, credential.id]);
+    return;
   }
+  replacingHidden.value = true;
+  emit("update:modelValue", credential.id);
 }
 
 function replaceHidden(): void {
@@ -95,8 +105,36 @@ watch(() => [props.selector, requestProtocol.value], load, { immediate: true });
 
 <template>
   <div>
+    <template v-if="multiple">
+      <MultiSelect
+        :input-id="inputId"
+        :invalid="invalid"
+        :aria-describedby="describedBy"
+        :model-value="selected"
+        :options="choices"
+        option-label="label"
+        option-value="value"
+        display="chip"
+        filter
+        :loading="loading"
+        :placeholder="loading ? 'Loading credentials…' : 'Select credentials'"
+        @update:model-value="emit('update:modelValue', $event ?? [])"
+      />
+      <p
+        v-if="state?.hidden"
+        class="mt-1 flex items-center gap-1.5 text-xs text-muted-color"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="12" />
+        {{
+          state.hidden === 1
+            ? "1 more credential you cannot see is kept."
+            : `${state.hidden} more credentials you cannot see are kept.`
+        }}
+      </p>
+    </template>
+
     <div
-      v-if="state?.state === 'set' && !state.readable && !replacingHidden"
+      v-else-if="state?.state === 'set' && !state.readable && !replacingHidden"
       class="flex items-center justify-between gap-3 rounded-md border border-surface-300 px-3 py-2 text-sm dark:border-surface-700"
     >
       <span

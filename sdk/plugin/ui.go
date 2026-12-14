@@ -1240,6 +1240,9 @@ type ResourceType struct {
 	// detail). The single action contract for a resource.
 	Actions ResourceActions `json:"actions,omitzero"`
 	Detail  DetailView      `json:"detail"`
+	// EmptyText replaces the list's generic empty message, e.g. to say where
+	// the objects come from.
+	EmptyText string `json:"emptyText,omitempty"`
 }
 
 // ScopeControl names the scope filter's input widget.

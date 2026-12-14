@@ -186,6 +186,13 @@
   },
   {
     "plugin": "docker",
+    "id": "docker.registry.check",
+    "label": "Check login",
+    "target": "${record.registry}",
+    "successText": "Login for ${record.registry} works"
+  },
+  {
+    "plugin": "docker",
     "id": "docker.image.remove",
     "label": "Remove",
     "verb": "Force remove",
@@ -568,6 +575,13 @@
     "plugin": "podman",
     "id": "podman.image.push",
     "label": "Push"
+  },
+  {
+    "plugin": "podman",
+    "id": "podman.registry.check",
+    "label": "Check login",
+    "target": "${record.registry}",
+    "successText": "Login for ${record.registry} works"
   },
   {
     "plugin": "podman",

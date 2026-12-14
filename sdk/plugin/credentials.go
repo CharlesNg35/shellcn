@@ -92,6 +92,14 @@ var builtInCredentialKindCatalog = []CredentialKindInfo{
 		},
 	},
 	{
+		Kind: CredentialKindContainerRegistry, Label: "Container registry",
+		Fields: []Field{
+			CredentialPublicField(Field{Key: "registry", Label: "Registry", Type: FieldText, Required: true, Placeholder: "registry.example.com", Help: "Registry host, with a port if it has one. Use docker.io for Docker Hub."}),
+			CredentialPublicField(Field{Key: "username", Label: "Username", Type: FieldText, Required: true}),
+			CredentialSecretField(Field{Key: "password", Label: "Password or access token", Type: FieldPassword, Required: true}),
+		},
+	},
+	{
 		Kind: CredentialKindBearerToken, Label: "Bearer token",
 		Fields: []Field{
 			CredentialPublicField(Field{Key: "subject", Label: "Token name / subject", Type: FieldText}),

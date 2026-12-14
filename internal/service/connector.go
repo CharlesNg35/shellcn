@@ -94,7 +94,7 @@ func (c *Connector) Build(ctx context.Context, user models.User, conn models.Con
 					continue
 				}
 				key := field.Key
-				if credID, _ := cfg[key].(string); credID != "" {
+				for _, credID := range fieldCredentialIDs(field, cfg[key]) {
 					if err := c.creds.EnsureUsableFor(ctx, conn.OwnerID, credID, credentialSelectorKinds(field.Credential), conn.Protocol); err != nil {
 						return plugin.ConnectConfig{}, nil, fmt.Errorf("resolve credential: %w", err)
 					}

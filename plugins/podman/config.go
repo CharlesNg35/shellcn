@@ -1,7 +1,10 @@
 package podman
 
-import "github.com/charlesng35/shellcn/sdk/plugin"
+import (
+	"github.com/charlesng35/shellcn/plugins/shared/dockerengine"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
 
 func configSchema() plugin.Schema {
-	return plugin.Schema{}
+	return dockerengine.ConfigSchema()
 }

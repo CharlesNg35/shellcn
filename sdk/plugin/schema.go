@@ -52,6 +52,8 @@ const (
 	CredentialKindCloudAccessKey CredentialKind = "cloud_access_key"
 	CredentialKindBasicAuth      CredentialKind = "basic_auth"
 	CredentialKindBearerToken    CredentialKind = "bearer_token"
+	// CredentialKindContainerRegistry is a login to an OCI/Docker registry.
+	CredentialKindContainerRegistry CredentialKind = "container_registry"
 )
 
 // Operator is the comparison used by a structured visibility Rule.
@@ -92,6 +94,9 @@ type Option struct {
 type CredentialSelector struct {
 	Kind      CredentialKind `json:"kind"`
 	Protocols []string       `json:"protocols,omitempty"`
+	// Multiple lets the field hold several credentials of the kind, stored as
+	// a list of ids; ConnectConfig.CredentialsFor returns them all.
+	Multiple bool `json:"multiple,omitempty"`
 }
 
 type Rule struct {

@@ -30,11 +30,11 @@ func TestManifestDeclaresDockerWorkspace(t *testing.T) {
 	if m.Agent.Proxy.Mode != plugin.AgentUnix || m.Agent.Proxy.Address != "/var/run/docker.sock" || m.Agent.Proxy.Risk != plugin.RiskPrivileged {
 		t.Fatalf("agent proxy mismatch: %+v", m.Agent.Proxy)
 	}
-	if len(m.Tree) != 6 {
-		t.Fatalf("tree groups = %d, want 6", len(m.Tree))
+	if len(m.Tree) != 7 {
+		t.Fatalf("tree groups = %d, want 7", len(m.Tree))
 	}
-	if len(m.Resources) != 6 {
-		t.Fatalf("resources = %d, want 6", len(m.Resources))
+	if len(m.Resources) != 7 {
+		t.Fatalf("resources = %d, want 7", len(m.Resources))
 	}
 	for _, res := range m.Resources {
 		for _, tab := range res.Detail.Tabs {

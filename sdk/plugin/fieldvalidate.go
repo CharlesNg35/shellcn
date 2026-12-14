@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -339,7 +340,15 @@ func scalarError(field Field, value any) string {
 
 func typeError(field Field, value any) string {
 	switch field.Type {
-	case FieldText, FieldEmail, FieldURL, FieldTel, FieldPassword, FieldTextarea, FieldDuration, FieldCredentialRef, FieldAutocomplete:
+	case FieldCredentialRef:
+		if field.Credential != nil && field.Credential.Multiple {
+			if _, ok := CredentialIDs(value); !ok {
+				return "Must be a list of credentials."
+			}
+		} else if _, ok := value.(string); !ok {
+			return "Must be text."
+		}
+	case FieldText, FieldEmail, FieldURL, FieldTel, FieldPassword, FieldTextarea, FieldDuration, FieldAutocomplete:
 		if _, ok := value.(string); !ok {
 			return "Must be text."
 		}
@@ -508,4 +517,35 @@ func FieldErrorsFrom(err error) []FieldError {
 		return nil
 	}
 	return ve.Fields
+}
+
+// CredentialIDs reads a credential_ref value: one id, or a list of ids for a
+// Multiple field. Blank ids are dropped; ok is false for any other shape.
+func CredentialIDs(value any) ([]string, bool) {
+	var raw []any
+	switch v := value.(type) {
+	case nil:
+		return nil, true
+	case string:
+		raw = []any{v}
+	case []string:
+		for _, s := range v {
+			raw = append(raw, s)
+		}
+	case []any:
+		raw = v
+	default:
+		return nil, false
+	}
+	var ids []string
+	for _, r := range raw {
+		s, ok := r.(string)
+		if !ok {
+			return nil, false
+		}
+		if s = strings.TrimSpace(s); s != "" && !slices.Contains(ids, s) {
+			ids = append(ids, s)
+		}
+	}
+	return ids, true
 }

@@ -453,16 +453,8 @@ func CreateContainer(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	if boolDefault(in.Pull, true) {
-		pull, err := s.cli.ImagePull(rc.Ctx, in.Image, dockerclient.ImagePullOptions{})
-		if err != nil {
-			return nil, DockerErr(err)
-		}
-		if err := pull.Wait(rc.Ctx); err != nil {
-			_ = pull.Close()
-			return nil, DockerErr(err)
-		}
-		if err := pull.Close(); err != nil {
-			return nil, DockerErr(err)
+		if err := s.pullImage(rc.Ctx, in.Image); err != nil {
+			return nil, err
 		}
 	}
 	cmd, err := shellFields("command", in.Command)

@@ -2,12 +2,12 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import { registerSessionCleanup } from "./session";
 import { fnv1a } from "../lib/hash";
-import type {
-  DataSource,
-  Icon,
+import {
   PanelType,
-  Row,
-  ResourceIdentity,
+  type DataSource,
+  type Icon,
+  type Row,
+  type ResourceIdentity,
 } from "../types/projection";
 
 export interface DockItem {
@@ -31,6 +31,14 @@ export interface DockItem {
   held?: boolean;
   // A title free of response values, used when a response-derived item is saved.
   restoreTitle?: string;
+  // Counts re-runs: a one-shot task opened again runs anew instead of showing
+  // its last outcome.
+  run?: number;
+}
+
+// mountKey is what the dock mounts an item under, so a re-run remounts it.
+export function mountKey(item: DockItem): string {
+  return item.run ? `${item.id}#${item.run}` : item.id;
 }
 
 interface DockState {
@@ -78,6 +86,13 @@ export const useDockStore = defineStore("dock", () => {
     if (idx < 0) s.items.push(item);
     else if (s.items[idx].held) {
       s.items.splice(idx, 1, { ...item, pinned: s.items[idx].pinned });
+    } else if (item.panel === PanelType.TaskProgress) {
+      const prev = s.items[idx];
+      s.items.splice(idx, 1, {
+        ...item,
+        pinned: prev.pinned,
+        run: (prev.run ?? 0) + 1,
+      });
     }
     s.activeId = item.id;
     s.collapsed = false;

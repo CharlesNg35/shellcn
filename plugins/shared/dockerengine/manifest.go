@@ -44,6 +44,7 @@ func (e Engine) Tree() []plugin.TreeGroup {
 		plugin.TreeGroup{Key: "images", Label: "Images", Icon: plugin.Lucide("layers"), ResourceKind: "image"},
 		plugin.TreeGroup{Key: "volumes", Label: "Volumes", Icon: plugin.Lucide("database"), ResourceKind: "volume"},
 		plugin.TreeGroup{Key: "networks", Label: "Networks", Icon: plugin.Lucide("globe"), ResourceKind: "network"},
+		plugin.TreeGroup{Key: "registries", Label: "Registries", Icon: plugin.Lucide("key-round"), ResourceKind: "registry"},
 	)
 }
 
@@ -66,7 +67,23 @@ func (e Engine) Resources() []plugin.ResourceType {
 		e.imageResource(),
 		e.volumeResource(),
 		e.networkResource(),
+		e.registryResource(),
 	)
+}
+
+// registryResource lists the connection's registry logins; they are edited
+// in the connection settings, where the secrets live.
+func (e Engine) registryResource() plugin.ResourceType {
+	return plugin.ResourceType{
+		Kind: "registry", Title: "Registries", List: plugin.DataSource{RouteID: e.id("registries.list")},
+		Columns: []plugin.Column{
+			{Key: "registry", Label: "Registry", Sortable: true, Filterable: true},
+			{Key: "username", Label: "Username", Sortable: true, Filterable: true},
+		},
+		Actions:   plugin.ResourceActions{Row: []string{e.id("registry.check")}},
+		Detail:    plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.registry}"}},
+		EmptyText: "No registry logins. Add them under Registry logins in this connection's settings; images from other registries are pulled anonymously.",
+	}
 }
 
 func (e Engine) Streams() []plugin.Stream {

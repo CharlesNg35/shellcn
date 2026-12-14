@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,26 +56,26 @@ func (s *ConnectionService) Duplicate(ctx context.Context, ownerID string, src m
 
 func (s *ConnectionService) dropUnusableCredentialRefs(ctx context.Context, ownerID, protocol string, schema plugin.Schema, config map[string]any) {
 	for _, key := range credentialRefKeys(schema) {
-		id, _ := config[key].(string)
-		if strings.TrimSpace(id) == "" {
+		ids, _ := plugin.CredentialIDs(config[key])
+		if len(ids) == 0 {
 			continue
 		}
-		field := schemaField(schema, key)
-		if s.creds == nil || s.creds.EnsureUsableFor(ctx, ownerID, id, credentialSelectorKinds(field.Credential), protocol) != nil {
-			delete(config, key)
-		}
-	}
-}
-
-func schemaField(schema plugin.Schema, key string) plugin.Field {
-	for _, g := range schema.Groups {
-		for _, f := range g.Fields {
-			if f.Key == key {
-				return f
+		field, _ := schema.Field(key)
+		var usable []string
+		for _, id := range ids {
+			if s.creds != nil && s.creds.EnsureUsableFor(ctx, ownerID, id, credentialSelectorKinds(field.Credential), protocol) == nil {
+				usable = append(usable, id)
 			}
 		}
+		switch {
+		case len(usable) == 0:
+			delete(config, key)
+		case field.Credential != nil && field.Credential.Multiple:
+			config[key] = usable
+		default:
+			config[key] = usable[0]
+		}
 	}
-	return plugin.Field{}
 }
 
 func copyName(name string, owned []models.Connection) string {

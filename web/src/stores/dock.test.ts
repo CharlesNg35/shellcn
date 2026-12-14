@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
-import { useDockStore, type DockItem } from "./dock";
+import { mountKey, useDockStore, type DockItem } from "./dock";
 
 const item = (id: string): DockItem => ({
   id,
@@ -21,6 +21,26 @@ describe("dock store", () => {
     expect(s.items.map((i) => i.id)).toEqual(["a", "b"]);
     expect(s.activeId).toBe("a");
     expect(s.collapsed).toBe(false);
+  });
+
+  it("runs a one-shot task opened again anew, and keeps other panels as they are", () => {
+    const dock = useDockStore();
+    const task = {
+      ...item("pull"),
+      panel: "task_progress" as const,
+      pinned: true,
+    };
+    dock.open("c1", task);
+    dock.open("c1", item("logs"));
+    expect(mountKey(dock.state("c1").items[0])).toBe("pull");
+    dock.open("c1", task);
+    dock.open("c1", item("logs"));
+    const [pull, logs] = dock.state("c1").items;
+    expect(mountKey(pull)).toBe("pull#1");
+    expect(pull.pinned).toBe(true);
+    expect(mountKey(logs)).toBe("logs");
+    dock.open("c1", task);
+    expect(mountKey(dock.state("c1").items[0])).toBe("pull#2");
   });
 
   it("closing the active item falls back to a neighbor", () => {

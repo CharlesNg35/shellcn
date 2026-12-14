@@ -91,5 +91,5 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 }
 
 func configSchema() plugin.Schema {
-	return plugin.Schema{}
+	return dockerengine.ConfigSchema()
 }

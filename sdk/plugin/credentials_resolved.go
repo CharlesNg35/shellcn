@@ -29,18 +29,22 @@ type CredentialBinding struct {
 // connection attempt.
 type ResolvedCredentials struct {
 	byField map[string]ResolvedCredential
+	all     map[string][]ResolvedCredential
 }
 
 // NewResolvedCredentials builds a resolved credential set keyed by the
 // credential_ref field that selected each credential.
 func NewResolvedCredentials(bindings ...CredentialBinding) ResolvedCredentials {
-	out := ResolvedCredentials{byField: map[string]ResolvedCredential{}}
+	out := ResolvedCredentials{byField: map[string]ResolvedCredential{}, all: map[string][]ResolvedCredential{}}
 	for _, binding := range bindings {
 		field := strings.TrimSpace(binding.Field)
 		if field == "" {
 			continue
 		}
-		out.byField[field] = cloneResolvedCredential(binding.Credential)
+		if _, seen := out.byField[field]; !seen {
+			out.byField[field] = cloneResolvedCredential(binding.Credential)
+		}
+		out.all[field] = append(out.all[field], cloneResolvedCredential(binding.Credential))
 	}
 	if len(out.byField) == 0 {
 		return ResolvedCredentials{}
@@ -58,6 +62,21 @@ func (r ResolvedCredentials) For(field string) (ResolvedCredential, bool) {
 		return ResolvedCredential{}, false
 	}
 	return cloneResolvedCredential(cred), true
+}
+
+// All returns every credential resolved for a credential_ref field, in the
+// order the field lists them; a Multiple field may resolve several.
+func (r ResolvedCredentials) All(field string) []ResolvedCredential {
+	out := make([]ResolvedCredential, 0, len(r.all[field]))
+	for _, cred := range r.all[field] {
+		out = append(out, cloneResolvedCredential(cred))
+	}
+	return out
+}
+
+// CredentialsFor returns every credential resolved for a credential_ref field.
+func (c ConnectConfig) CredentialsFor(field string) []ResolvedCredential {
+	return c.Credentials.All(field)
 }
 
 // CredentialFor returns the resolved credential for a credential_ref field.

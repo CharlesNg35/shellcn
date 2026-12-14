@@ -90,6 +90,7 @@ export interface ResourceType {
   controls?: TableControl[];
   actions?: ResourceActions;
   detail: DetailView;
+  emptyText?: string;
 }
 
 export const EventType = {

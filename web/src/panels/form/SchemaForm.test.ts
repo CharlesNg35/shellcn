@@ -817,4 +817,38 @@ describe("SchemaForm", () => {
     expect(w.emitted("submit")).toBeUndefined();
     expect(w.text()).toContain("required");
   });
+  it("submits the visible credentials of a multiple field and asks to keep the hidden ones", async () => {
+    const logins: Schema = {
+      groups: [
+        {
+          name: "Registries",
+          fields: [
+            {
+              key: "logins",
+              label: "Registry logins",
+              type: "credential_ref",
+              credential: { kind: "container_registry", multiple: true },
+            },
+          ],
+        },
+      ],
+    };
+    const w = mount(SchemaForm, {
+      props: {
+        schema: logins,
+        modelValue: { logins: ["c1"] },
+        credentialStates: {
+          logins: { state: "set", readable: false, hidden: 1 },
+        },
+      },
+    });
+    await flushPromises();
+
+    (w.vm as unknown as { submit: () => void }).submit();
+    await flushPromises();
+
+    const submitted = w.emitted("submit");
+    expect(submitted?.[0][0]).toEqual({ logins: ["c1"] });
+    expect(submitted?.[0][1]).toEqual({ preserveCredentials: ["logins"] });
+  });
 });

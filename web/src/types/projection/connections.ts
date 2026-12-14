@@ -123,6 +123,8 @@ export interface CredentialRefState {
   state: CredentialRefStateKind;
   readable: boolean;
   summary?: CredentialSummary;
+  summaries?: CredentialSummary[];
+  hidden?: number;
 }
 
 export const CredentialRefStateKind = {
