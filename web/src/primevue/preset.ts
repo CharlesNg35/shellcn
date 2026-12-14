@@ -920,7 +920,7 @@ export const primeVuePassthrough = {
   },
 
   drawer: {
-    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30 backdrop-blur-[1px]",
+    mask: "pointer-events-auto fixed inset-0 z-50 bg-surface-950/30",
     root: drawerRoot(),
     header:
       "flex shrink-0 items-center justify-between border-b border-surface-200 px-4 py-3 dark:border-surface-800",
@@ -998,14 +998,9 @@ export const primeVuePassthrough = {
     toggleIcon: "h-3 w-3",
     contentContainer: "min-w-0",
     content: "flex min-w-0 flex-col gap-4 pt-3",
-    transition: {
-      enterFromClass: "opacity-0",
-      enterActiveClass:
-        "transition-opacity duration-150 ease-out motion-reduce:transition-none",
-      leaveActiveClass:
-        "transition-opacity duration-100 ease-in motion-reduce:transition-none",
-      leaveToClass: "opacity-0",
-    },
+    // Folding hides the fields at once: a fade-out would leave them
+    // focusable while Tab moves on.
+    transition: { css: false },
   },
 
   toolbar: {
@@ -1019,6 +1014,13 @@ export const primeVuePassthrough = {
     root: "my-3 flex items-center border-0 text-xs font-medium text-muted-color before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
     content:
       "mx-3 inline-flex shrink-0 items-center gap-1 bg-surface-0 px-1 dark:bg-surface-950",
+  },
+
+  knob: {
+    root: "inline-flex",
+    range: "fill-none",
+    value: "fill-none",
+    text: "text-[1.3rem] font-semibold",
   },
 
   skeleton: {

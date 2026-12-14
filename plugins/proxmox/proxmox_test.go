@@ -199,8 +199,8 @@ func TestTermFraming(t *testing.T) {
 	if got := string(inputFrame([]byte("ls\n"))); got != "0:3:ls\n" {
 		t.Fatalf("inputFrame = %q", got)
 	}
-	if got := string(resizeFrame(80, 24)); got != "1:24:80:" {
-		t.Fatalf("resizeFrame = %q (want rows:cols)", got)
+	if got := string(resizeFrame(80, 24)); got != "1:80:24:" {
+		t.Fatalf("resizeFrame = %q (want cols:rows)", got)
 	}
 }
 
@@ -1035,6 +1035,31 @@ func TestIrreversibleActionsAskForTheTypedName(t *testing.T) {
 		}
 		if restore.ConfirmPhrase != "${input.vmid}" {
 			t.Errorf("%s restore phrase = %q, want the VMID being overwritten", kind, restore.ConfirmPhrase)
+		}
+	}
+}
+
+func TestRestoreOverAGuestIsConfirmedWithItsVMID(t *testing.T) {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	for _, kind := range []string{"qemu", "lxc"} {
+		route := routes["proxmox."+kind+".restore"]
+		archive := "local:backup/vzdump-" + kind + "-100.vma.zst"
+		over, err := route.ConfirmationFor(plugin.ConfirmRequest{
+			Params: map[string]string{"node": "pve"},
+			Input:  map[string]any{"vmid": "100", "archive": archive, "force": true},
+		})
+		if err != nil || !over.Required || over.Expected != "100" {
+			t.Errorf("%s restore over 100 = %+v, %v; want the VMID 100 typed, not the node", kind, over, err)
+		}
+		fresh, err := route.ConfirmationFor(plugin.ConfirmRequest{
+			Params: map[string]string{"node": "pve"},
+			Input:  map[string]any{"vmid": "101", "archive": archive},
+		})
+		if err != nil || fresh.Required {
+			t.Errorf("%s restore to a free VMID = %+v, %v; want no confirmation", kind, fresh, err)
 		}
 	}
 }

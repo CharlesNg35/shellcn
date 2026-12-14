@@ -1490,14 +1490,25 @@ pattern that does not compile, and a mask built from one masks every column, so
 a typo never turns masking off. A masked column cannot be sorted, filtered or
 searched, and a table whose primary key is masked stays read-only. Where the
 driver reports the table column a result column reads (PostgreSQL), the mask
-also applies by that source, so an alias (`select api_token as t`) is masked.
+also applies by that source, so an alias (`select api_token as t`) is masked,
+and a whole row of a table with a masked column (`select c from customers c`,
+`array_agg(c)`) is masked as a whole.
 
 This is display masking, not access control. It keeps secrets out of grids,
 filters, copies, exports and query results, but an ad-hoc query can still read
-a value through an expression (`upper(api_token)`), through an alias where the
-driver reports no source column (MySQL), or through an error message. Someone
-who may run SQL can read what the database lets them read: deny access with
-database grants.
+a value where no source is reported:
+
+- an expression or a function of the row (`upper(api_token)`,
+  `row_to_json(c)`);
+- a set operation (`select api_token as t … union all …`), which loses the
+  column's origin;
+- a view that renames the column (`create view v as select api_token as t`):
+  PostgreSQL names the view's own column as the source;
+- an alias on a driver that reports no source column (MySQL);
+- an error message that quotes the value (`select api_token::int`).
+
+Someone who may run SQL can read what the database lets them read: deny access
+with database grants.
 
 `plugin.IsSecretKey` is the one predicate for names that mark a secret,
 compared word by word whatever the case or separator (`dbPassword`,

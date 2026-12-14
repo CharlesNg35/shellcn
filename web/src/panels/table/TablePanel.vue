@@ -65,7 +65,7 @@ import {
   RowClickAction,
   TruncateMode,
 } from "@/types/projection";
-import type { PanelProps } from "../core/types";
+import type { PanelEmits, PanelProps } from "../core/types";
 import { useEmbedded } from "../core/embedded";
 import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
@@ -155,10 +155,7 @@ import { parentIndex } from "./tree/flattenTree";
 import { useTreeRows } from "./tree/useTreeRows";
 
 const props = defineProps<PanelProps>();
-const emit = defineEmits<{
-  select: [row: Row];
-  actionDone: [action: Action, result?: Record<string, unknown>];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const toast = useToast();
 const announcer = useAnnouncer();
@@ -1222,6 +1219,9 @@ const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
 const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
+// Room under the last row for the "N more" chip, which floats over the rows;
+// the scroll padding keeps a cell focused by keyboard clear of it too.
+const SCROLL_HINT_CLEARANCE = "pb-10 scroll-pb-10";
 // Data columns whose middle lies past the right edge of the viewport.
 const hiddenRight = ref(0);
 
@@ -2603,7 +2603,7 @@ onUnmounted(() => {
           ref="scroller"
           :class="[
             gridClasses.tableContainer,
-            scrollRight && !compact && 'pb-10',
+            scrollRight && SCROLL_HINT_CLEARANCE,
           ]"
           :style="gridWidth ? { '--grid-view-w': `${gridWidth}px` } : undefined"
           data-test="grid-scroller"

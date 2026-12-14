@@ -135,7 +135,9 @@ kubernetes kubernetes.node.drain [Drain]: Cordon this node and evict eligible Po
 kubernetes kubernetes.rollout.undo [Undo rollout]: Roll back to the previous revision of the pod template? This starts a rolling replacement of matching Pods.
 kubernetes kubernetes.rollout.pause [Pause rollout]: Run "Pause rollout"?
 kubernetes kubernetes.rollout.resume [Resume rollout]: Run "Resume rollout"?
-kubernetes kubernetes.rollout.rollback [Roll back to this revision]: Restore the pod template of this revision? This starts a rolling replacement of matching Pods.
+kubernetes kubernetes.rollout.rollback [Roll back]: Restore the pod template of this revision? This starts a rolling replacement of matching Pods.
+kubernetes kubernetes.helm.rollback [Roll back]: Re-apply this revision's manifests and values as a new revision? Resources added since are deleted, and Pods restart where their spec changes. Rolling back needs permission to delete resources.
+kubernetes kubernetes.helm.values.reveal [Reveal values]: Show this release's values in clear text, secrets included? The reveal is recorded in the audit log.
 kubernetes kubernetes.cronjob.suspend [Suspend]: Suspend CronJob web-1? Stop scheduling new Jobs from this CronJob? Running Jobs keep running. | Suspend 2 CronJobs? Stop scheduling new Jobs from this CronJob? Running Jobs keep running.
 kubernetes kubernetes.cronjob.resume [Resume]: Resume CronJob web-1? | Resume 2 CronJobs?
 kubernetes kubernetes.cronjob.trigger [Trigger now]: Create a one-off Job from this CronJob now? This does not change the schedule.

@@ -74,13 +74,25 @@ func (r *Running[V]) Len() int {
 }
 
 // Cancel cancels the tracked entries whose value matches and returns their
-// values.
+// values. match runs without the lock held, so it may call back into r.
 func (r *Running[V]) Cancel(match func(V) bool) []V {
 	r.mu.Lock()
+	snapshot := make(map[uint64]V, len(r.entries))
+	for id, e := range r.entries {
+		snapshot[id] = e.value
+	}
+	r.mu.Unlock()
+	var picked []uint64
+	for id, v := range snapshot {
+		if match(v) {
+			picked = append(picked, id)
+		}
+	}
 	var out []V
 	var cancels []context.CancelCauseFunc
-	for id, e := range r.entries {
-		if match(e.value) {
+	r.mu.Lock()
+	for _, id := range picked {
+		if e, ok := r.entries[id]; ok {
 			cancels = append(cancels, e.cancel)
 			out = append(out, e.value)
 			delete(r.entries, id)

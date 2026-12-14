@@ -1115,10 +1115,27 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.rollout.rollback",
-    "label": "Roll back to this revision",
+    "label": "Roll back",
     "target": "${record.workload} to revision ${record.revision}",
     "successText": "${record.workload} rolled back to revision ${record.revision}",
     "confirmText": "Restore the pod template of this revision? This starts a rolling replacement of matching Pods."
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.helm.rollback",
+    "label": "Roll back",
+    "target": "${record.release} to revision ${record.revision}",
+    "successText": "${record.release} rolled back to revision ${record.revision}",
+    "confirmText": "Re-apply this revision's manifests and values as a new revision? Resources added since are deleted, and Pods restart where their spec changes. Rolling back needs permission to delete resources."
+  },
+  {
+    "plugin": "kubernetes",
+    "id": "kubernetes.helm.values.reveal",
+    "label": "Reveal values",
+    "target": "${record.name}",
+    "confirmText": "Show this release's values in clear text, secrets included? The reveal is recorded in the audit log.",
+    "open": "dialog",
+    "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",

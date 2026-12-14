@@ -135,7 +135,9 @@ kubernetes kubernetes.node.drain [Drain]: "web-1" drained
 kubernetes kubernetes.rollout.undo [Undo rollout]: Rollout undone
 kubernetes kubernetes.rollout.pause [Pause rollout]: Rollout paused
 kubernetes kubernetes.rollout.resume [Resume rollout]: Rollout resumed
-kubernetes kubernetes.rollout.rollback [Roll back to this revision]: Roll back to this revision: done
+kubernetes kubernetes.rollout.rollback [Roll back]: "web-1" rolled back
+kubernetes kubernetes.helm.rollback [Roll back]: "web-1" rolled back
+kubernetes kubernetes.helm.values.reveal [Reveal values]: opens a dialog
 kubernetes kubernetes.cronjob.suspend [Suspend]: CronJob suspended | 2 CronJobs suspended
 kubernetes kubernetes.cronjob.resume [Resume]: CronJob resumed | 2 CronJobs resumed
 kubernetes kubernetes.cronjob.trigger [Trigger now]: Job started from web-1

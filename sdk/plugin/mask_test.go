@@ -24,15 +24,28 @@ func TestMaskSecretValueKeepsTheStringReadable(t *testing.T) {
 		"export AWS_SECRET_ACCESS_KEY=abc123":                     "export AWS_SECRET_ACCESS_KEY=********",
 		"MYSQL_PWD=x mysql":                                       "MYSQL_PWD=******** mysql",
 		"https://b.s3.amazonaws.com/k?X-Amz-Algorithm=AWS4&X-Amz-Credential=AKIA/2024&X-Amz-Signature=deadbeef": "https://b.s3.amazonaws.com/k?X-Amz-Algorithm=AWS4&X-Amz-Credential=********&X-Amz-Signature=********",
-		`{"PGPASSWORD":"zzz","user":"app"}`:     `{"PGPASSWORD":"********","user":"app"}`,
-		"psql --password hunter2 -U app":        "psql --password ******** -U app",
-		"cli --token=t0k":                       "cli --token=********",
-		"Authorization: Bearer eyJhbGciOi.J9.x": "Authorization: Bearer ********",
-		"authorization: Basic dXNlcjpwdw==":     "authorization: Basic ********",
-		"curl -H 'Authorization: token ghp_x'":  "curl -H 'Authorization: token ********'",
-		"pass=a pw=b auth=c":                    "pass=******** pw=******** auth=********",
-		"redis://:s3cret/x@host:6379":           "redis://:********@host:6379",
-		"bypass=1 design=2 oauth_state=3":       "bypass=1 design=2 oauth_state=3",
+		`{"PGPASSWORD":"zzz","user":"app"}`:                   `{"PGPASSWORD":"********","user":"app"}`,
+		"psql --password hunter2 -U app":                      "psql --password ******** -U app",
+		"cli --token=t0k":                                     "cli --token=********",
+		"Authorization: Bearer eyJhbGciOi.J9.x":               "Authorization: Bearer ********",
+		"authorization: Basic dXNlcjpwdw==":                   "authorization: Basic ********",
+		"curl -H 'Authorization: token ghp_x'":                "curl -H 'Authorization: token ********'",
+		"pass=a pw=b auth=c":                                  "pass=******** pw=******** auth=********",
+		"redis://:s3cret/x@host:6379":                         "redis://:********@host:6379",
+		"bypass=1 design=2 oauth_state=3":                     "bypass=1 design=2 oauth_state=3",
+		"env: {DB_PASSWORD: s3cret, LOG: debug}":              "env: {DB_PASSWORD: ********, LOG: debug}",
+		`{"env":{"API_TOKEN":"t0k"},"name":"web"}`:            `{"env":{"API_TOKEN":"********"},"name":"web"}`,
+		"OPTS=password=x":                                     "OPTS=password=********",
+		`JAVA_OPTS="-Dx=1 db.password=x"`:                     `JAVA_OPTS="-Dx=1 db.password=********"`,
+		"key sk-proj-abcdefghijklmnop1234 here":               "key sk-proj-******** here",
+		"sk_live_abcdefghijklmnopqrstu":                       "sk_live_********",
+		"ghp_abcdefghijklmnopqrstuvwxyz0123456789":            "ghp_********",
+		"github_pat_11ABCDEFG0123456789_abcdef":               "github_pat_********",
+		"xoxb-1234567890-abcdefghij":                          "xoxb-********",
+		"https://hooks.slack.com/services/T000/B000/XXXXXXXX": "https://hooks.slack.com/services/********",
+		"bot 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw":    "bot 123456789:********",
+		"sk-learn is a library":                               "sk-learn is a library",
+		"at 12:30:00 the job ran":                             "at 12:30:00 the job ran",
 		"tls.key: -----BEGIN RSA PRIVATE KEY-----\nMIIEow\nabc==\n-----END RSA PRIVATE KEY-----\nend": "tls.key: -----BEGIN RSA PRIVATE KEY-----********-----END RSA PRIVATE KEY-----\nend",
 		"-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn":                                                 "-----BEGIN OPENSSH PRIVATE KEY-----********-----END OPENSSH PRIVATE KEY-----",
 		"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----":                                "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
@@ -150,7 +163,9 @@ func TestIsSecretKey(t *testing.T) {
 		"encryptionKey", "privateKey", "private_key", "auth_key", "masterKey", "license_key", "STRIPE_KEY", "SSH_KEY",
 		// sessions, cookies, OTP
 		"session", "user_session", "auth_session", "browserSession", "session_id", "sessionid", "session_key", "session_token",
-		"session_data", "session_hash", "session_payload", "session_value", "session_blob", "session_state", "PHPSESSID", "auth_cookie", "otp_seed", "otpSeed",
+		"session_data", "session_hash", "session_payload", "session_blob", "session_state", "session_value", "PHPSESSID", "auth_cookie", "otp_seed", "otpSeed",
+		// header and signature names
+		"authorization", "Authorization", "bearer", "jwt", "id_jwt", "signature", "sig", "request_sig", "password_reset_token",
 		// plurals of strong words
 		"secrets", "helm.secrets", "passwords", "db_passwords", "credentials", "private_keys", "privateKeys", "api_keys", "apiKeys", "apikeys",
 		"access_keys", "access_tokens", "accessTokens", "api_tokens", "apiTokens", "refresh_tokens", "cookies",
@@ -159,7 +174,7 @@ func TestIsSecretKey(t *testing.T) {
 		"public_key", "publicKey", "SSH_PUBLIC_KEY", "key_id", "keyId", "accessKeyId", "primary_key", "PRIMARY_KEY", "foreign_key", "key",
 		"tokens", "passwords_rotated", "bypass", "bypass_count", "passenger", "compass", "author", "auth_mode", "oauth_state",
 		"session_count", "sessions_total", "email", "name", "pwm_channel", "keyboard", "monkey",
-		"password_changed_at", "secret_ttl", "secret_name", "token_type", "max_tokens", "maxTokens", "tokens_used", "token_count", "public_keys", "publicKeys", "ssh_public_keys", "key_ids", "primary_keys", "keys", "monkeys",
+		"password_changed_at", "secret_ttl", "secret_name", "token_type", "token_expires_at", "password_reset_required", "has_password", "is_secret", "passwd_last_set", "cookie_consent", "signature_algorithm", "auth_url", "max_tokens", "maxTokens", "tokens_used", "token_count", "public_keys", "publicKeys", "ssh_public_keys", "key_ids", "primary_keys", "keys", "monkeys",
 	}
 	for _, name := range secret {
 		if !IsSecretKey(name) {
@@ -175,7 +190,7 @@ func TestIsSecretKey(t *testing.T) {
 
 func TestASourceColumnMasksItsAlias(t *testing.T) {
 	m := DefaultColumnMask()
-	rows := m.MaskSourcedRows([]string{"id", "t1", "t2"}, []string{"id", "api_token", ""}, [][]any{{1, "zq-hidden-1", "ZQ"}})
+	rows := m.MaskSourcedRows([]string{"id", "t1", "t2"}, [][]string{{"id"}, {"api_token"}, nil}, [][]any{{1, "zq-hidden-1", "ZQ"}})
 	if rows[0][0] != 1 || rows[0][1] != RedactedValue || rows[0][2] != "ZQ" {
 		t.Fatalf("rows %v", rows)
 	}

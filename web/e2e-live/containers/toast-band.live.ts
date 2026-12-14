@@ -132,8 +132,12 @@ for (const [width, height] of [
       .first();
     const toaster = page.locator(".shell-toaster");
     const toasts = page.locator(".shell-toast", { hasText: "Copied" });
-    for (let i = 0; i < 3; i++) {
-      await cell.focus();
+    // Three different toasts (one cell, then wider ranges), as identical
+    // ones collapse into a single card.
+    await cell.focus();
+    await page.keyboard.press("ControlOrMeta+c");
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press("Shift+ArrowRight");
       await page.keyboard.press("ControlOrMeta+c");
     }
     await expect(toasts).toHaveCount(3);
@@ -147,18 +151,36 @@ for (const [width, height] of [
         return t && p ? Math.floor(p.y - (t.y + t.height)) : -1;
       })
       .toBeGreaterThanOrEqual(0);
+    const header = main(page).locator("header").first();
+    const headerBottom = await header.evaluate(
+      (el) => el.getBoundingClientRect().bottom,
+    );
+    expect((await toaster.boundingBox())!.y).toBeGreaterThanOrEqual(
+      headerBottom,
+    );
     await shot(page, `docker-tall-dock-${width}`);
 
-    // Shrinking the dock brings the toasts back down, still clear of it.
+    // A hovered stack keeps its side while the dock shrinks under it, then
+    // comes back down once the pointer leaves, still clear of the dock.
     for (let i = 0; i < 40; i++) {
       await separator.focus();
       await page.keyboard.press("ArrowDown");
     }
+    await expect
+      .poll(async () => (await dock.boundingBox())!.height)
+      .toBeLessThan(before + 50);
+    await expect(toaster).toHaveAttribute("data-placement", "top");
     await page.mouse.move(0, 0);
+    await expect(toaster).toHaveAttribute("data-placement", "bottom");
     await expect(toasts).toHaveCount(0, { timeout: 15_000 });
-    await cell.focus();
-    await page.keyboard.press("ControlOrMeta+c");
+
+    // Copying the same value again collapses into one counted card.
+    for (let i = 0; i < 3; i++) {
+      await cell.focus();
+      await page.keyboard.press("ControlOrMeta+c");
+    }
     await expect(toasts).toHaveCount(1);
+    await expect(toasts.locator('[data-test="toast-count"]')).toHaveText("×3");
     await expect(toaster).toHaveAttribute("data-placement", "bottom");
     await expectToastClearsDock(toasts.first(), dock);
     await shot(page, `docker-short-dock-${width}`);
