@@ -50,6 +50,7 @@ export function useGraphHighlight(
       `${dimmed} .record-node { border-color: transparent; box-shadow: none; filter: grayscale(1); }`,
       `${dimmed} .record-head { background: transparent; }`,
       `${dimmed} .record-node * { color: var(--p-text-muted-color); }`,
+      `${dimmed}.shellcn-graph-node { border-color: transparent; background: transparent; box-shadow: none; color: var(--p-text-muted-color); }`,
       edgeSel.length
         ? `${root} .vue-flow__edge:not(${edgeSel.join(",")}) { opacity: 0.12; }`
         : `${root} .vue-flow__edge { opacity: 0.12; }`,
