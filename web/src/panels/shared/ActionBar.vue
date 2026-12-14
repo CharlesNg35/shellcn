@@ -200,7 +200,9 @@ const fitter = useActionFit(
   () => inlineLayout.value.overflow.length > 0,
 );
 
-const roving = useRovingFocus(root, "[data-fit-key], [data-fit-more]");
+const roving = useRovingFocus(root, "[data-fit-key], [data-fit-more]", {
+  orientation: "horizontal",
+});
 
 const layout = computed<{ visible: RenderUnit[]; overflow: Action[] }>(() => {
   const { visible, overflow } = inlineLayout.value;
@@ -226,13 +228,22 @@ function menuModel(actions: Action[]) {
   }));
 }
 
-const menus = ref(new Map<string, { toggle: (event: Event) => void }>());
+interface PopupMenu {
+  toggle: (event: Event) => void;
+  show: (event: Event) => void;
+}
+const menus = ref(new Map<string, PopupMenu>());
 function setMenu(key: string, el: unknown): void {
-  if (el) menus.value.set(key, el as { toggle: (event: Event) => void });
+  if (el) menus.value.set(key, el as PopupMenu);
   else menus.value.delete(key);
 }
 function toggleMenu(key: string, event: Event): void {
   menus.value.get(key)?.toggle(event);
+}
+// A menu button opens its menu with ArrowDown (WAI-ARIA menu button).
+function openMenu(key: string, event: KeyboardEvent): void {
+  event.preventDefault();
+  menus.value.get(key)?.show(event);
 }
 
 function trigger(action: Action): void {
@@ -286,6 +297,7 @@ function trigger(action: Action): void {
           :aria-label="unit.label"
           aria-haspopup="true"
           @click="toggleMenu(unit.key, $event)"
+          @keydown.down="openMenu(unit.key, $event)"
         >
           <span>{{ unit.label }}</span>
           <AppIcon
@@ -331,6 +343,7 @@ function trigger(action: Action): void {
         aria-label="More actions"
         aria-haspopup="true"
         @click="toggleMenu('__more__', $event)"
+        @keydown.down="openMenu('__more__', $event)"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'ellipsis' }" :size="16" />
         <AppIcon :icon="{ type: 'lucide', value: 'chevron-down' }" :size="14" />

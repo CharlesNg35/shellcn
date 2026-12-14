@@ -601,6 +601,12 @@ describe("ActionBar", () => {
       key: "ArrowRight",
     });
     expect(document.activeElement).toBe(items[0]);
+
+    const more = w.find('[aria-label="More actions"]');
+    await more.trigger("keydown", { key: "ArrowDown" });
+    await flushPromises();
+    expect(document.body.querySelector('[role="menu"]')).toBeTruthy();
+    expect(document.activeElement).not.toBe(items[0]);
     w.unmount();
   });
 

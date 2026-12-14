@@ -376,7 +376,9 @@ const headerEl = ref<HTMLElement | null>(null);
 useToastHeadroom(headerEl);
 const headerBarEl = ref<HTMLElement | null>(null);
 const sessionBarEl = ref<HTMLElement | null>(null);
-const sessionBar = useRovingFocus(sessionBarEl, "button");
+const sessionBar = useRovingFocus(sessionBarEl, "button", {
+  orientation: "horizontal",
+});
 const { folded: headerFolded, remeasure: remeasureHeader } = useFoldingBar(
   titleEl,
   headerBarEl,

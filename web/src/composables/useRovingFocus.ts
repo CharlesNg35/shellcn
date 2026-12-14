@@ -1,14 +1,20 @@
 import { onMounted, type Ref } from "vue";
 import { useMutationObserver, useResizeObserver } from "@vueuse/core";
 
-const STEPS: Record<string, number | "first" | "last"> = {
-  ArrowRight: 1,
-  ArrowDown: 1,
-  ArrowLeft: -1,
-  ArrowUp: -1,
-  Home: "first",
-  End: "last",
-};
+type Step = number | "first" | "last";
+export type RovingOrientation = "horizontal" | "vertical" | "both";
+
+const EDGES: Record<string, Step> = { Home: "first", End: "last" };
+const ACROSS: Record<string, Step> = { ArrowRight: 1, ArrowLeft: -1 };
+const DOWN: Record<string, Step> = { ArrowDown: 1, ArrowUp: -1 };
+
+// A horizontal toolbar leaves Up and Down to the focused control, so a menu
+// button still opens its menu with ArrowDown.
+function stepsFor(orientation: RovingOrientation): Record<string, Step> {
+  if (orientation === "horizontal") return { ...ACROSS, ...EDGES };
+  if (orientation === "vertical") return { ...DOWN, ...EDGES };
+  return { ...ACROSS, ...DOWN, ...EDGES };
+}
 
 function usable(el: HTMLElement): boolean {
   if (el.matches(":disabled")) return false;
@@ -22,7 +28,9 @@ function usable(el: HTMLElement): boolean {
 export function useRovingFocus(
   container: Ref<HTMLElement | null>,
   selector: string,
+  { orientation = "both" }: { orientation?: RovingOrientation } = {},
 ) {
+  const steps = stepsFor(orientation);
   let current: HTMLElement | null = null;
   // Until the user picks a control, the stop stays on the first one, even
   // when controls render in late ahead of it.
@@ -53,7 +61,7 @@ export function useRovingFocus(
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    const step = STEPS[event.key];
+    const step = steps[event.key];
     const items = all().filter(usable);
     const from = items.indexOf(itemOf(event.target) as HTMLElement);
     if (step === undefined || from < 0) return;
