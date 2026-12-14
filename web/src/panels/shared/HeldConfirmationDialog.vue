@@ -44,6 +44,7 @@ const view = computed<ConfirmView | null>(() => {
     targets: count ? targets : [],
     dangerous: true,
     critical: true,
+    reversible: Boolean(h.prompt.reversible),
     tone: "danger",
   };
 });

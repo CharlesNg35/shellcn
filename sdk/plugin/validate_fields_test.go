@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,5 +43,24 @@ func TestValidateRejectsNonDestructiveCriticalRoute(t *testing.T) {
 	}}, add)
 	if len(got) != 1 || !strings.Contains(got[0], "critical") {
 		t.Fatalf("findings = %v", got)
+	}
+}
+
+func TestValidateRejectsAReversibleRouteThatIsNotCritical(t *testing.T) {
+	noop := func(*RequestContext) (any, error) { return nil, nil }
+	for name, tc := range map[string]struct {
+		route Route
+		bad   bool
+	}{
+		"plain":         {Route{ID: "p.x", Method: MethodPost, Path: "/x/{id}", Permission: "p.x", Risk: RiskDestructive, Reversible: true, Handle: noop}, true},
+		"critical":      {Route{ID: "p.x", Method: MethodPost, Path: "/x/{id}", Permission: "p.x", Risk: RiskDestructive, Critical: true, Reversible: true, Handle: noop}, false},
+		"critical when": {Route{ID: "p.x", Method: MethodPost, Path: "/x/{id}", Permission: "p.x", Risk: RiskDestructive, CriticalWhen: &Condition{AllOf: []Rule{{Field: "all", Op: OpEq, Value: true}}}, Input: &Schema{Groups: []Group{{Fields: []Field{{Key: "all", Type: FieldToggle}}}}}, Reversible: true, Handle: noop}, false},
+	} {
+		var got []string
+		validateRoutes("p", []Route{tc.route}, func(format string, args ...any) { got = append(got, fmt.Sprintf(format, args...)) })
+		reversible := slices.ContainsFunc(got, func(f string) bool { return strings.Contains(f, "reversible") })
+		if reversible != tc.bad {
+			t.Errorf("%s: findings = %v", name, got)
+		}
 	}
 }

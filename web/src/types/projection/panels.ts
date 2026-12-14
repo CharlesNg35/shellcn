@@ -748,6 +748,9 @@ export interface Action {
   critical?: boolean;
   // criticalWhen makes the action critical only for input matching it.
   criticalWhen?: Condition;
+  // reversible: a critical action that can be undone; the typed confirm stays,
+  // but the dialog does not say it cannot be undone.
+  reversible?: boolean;
   requiresConfirm: boolean;
   confirmText?: string;
   // confirmNotes: sentences added to the confirm text when the input matches.

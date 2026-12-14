@@ -51,6 +51,9 @@ type confirmPrompt struct {
 	// Context is every route parameter of the request, so the dialog shows
 	// the whole target (schema and table, namespace and name).
 	Context []promptContext `json:"context,omitempty"`
+	// Reversible says the action can be undone, so the dialog does not claim
+	// otherwise; the phrase is still required.
+	Reversible bool `json:"reversible,omitempty"`
 }
 
 func (e *confirmationError) Error() string {
@@ -81,7 +84,7 @@ func checkConfirmation(need plugin.Confirmation, typed, action string) (string, 
 	if !need.Matches(typed) {
 		return "", &confirmationError{prompt: confirmPrompt{
 			Expected: need.Expected, Action: action, Targets: need.Targets, Count: need.Count,
-			Context: promptContextOf(need.Context),
+			Context: promptContextOf(need.Context), Reversible: need.Reversible,
 		}}
 	}
 	return need.Expected, nil

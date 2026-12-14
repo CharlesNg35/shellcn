@@ -368,4 +368,36 @@ describe("a critical action confirms with the gateway's phrase", () => {
     );
     w.unmount();
   });
+
+  it("says a critical action cannot be undone unless it is reversible, and asks for the phrase either way", async () => {
+    for (const [reversible, says] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      holdWith("web", [{ name: "name", value: "web", target: "param" }]);
+      const { w } = await heldContext(
+        {
+          ...restore,
+          label: "Roll back",
+          reversible,
+          confirmNotes: [
+            {
+              when: { allOf: [] },
+              text: "Pods restart where their spec changes.",
+            },
+          ],
+        },
+        { resource: { kind: "release", name: "web", uid: "web" } },
+      );
+      const dialog = document.body.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain(
+        "Pods restart where their spec changes.",
+      );
+      expect(dialog.textContent!.includes("This cannot be undone.")).toBe(says);
+      expect(dialogButton("Roll back")!.disabled).toBe(true);
+      await type("web");
+      expect(dialogButton("Roll back")!.disabled).toBe(false);
+      w.unmount();
+    }
+  });
 });

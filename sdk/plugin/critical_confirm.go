@@ -81,6 +81,9 @@ type Confirmation struct {
 	// parameter the caller sent that the route does not declare is never
 	// shown back.
 	Context []ConfirmContext
+	// Reversible is the route's Reversible: the prompt does not say the
+	// action cannot be undone.
+	Reversible bool
 }
 
 // ConfirmContext is one value a confirmation shows. Target marks the entry
@@ -120,6 +123,7 @@ func (r Route) ConfirmationFor(req ConfirmRequest) (Confirmation, error) {
 		return Confirmation{}, err
 	}
 	need.Context = r.confirmContext(req.Params, input)
+	need.Reversible = r.Reversible
 	return need, nil
 }
 

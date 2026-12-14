@@ -184,6 +184,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           : "",
       message: confirmMessage(action, list, ctx),
       consequence: confirmConsequence(action, list, ctx),
+      reversible: Boolean(action.reversible),
       phrase,
       tone: confirmTone(action, phrase),
       targets:
@@ -215,6 +216,9 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         : confirmMessage(action, list, ctx) ||
           `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
       consequence: confirmConsequence(action, list, ctx),
+      reversible:
+        Boolean(action.reversible) ||
+        (all.length > 0 && all.every((p) => p.reversible)),
       phrase: one ? one.expected : String(all.length),
       held: true,
       context:

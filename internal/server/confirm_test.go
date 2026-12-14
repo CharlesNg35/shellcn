@@ -50,6 +50,8 @@ type heldEnvelope struct {
 		Targets  []string
 		Count    int
 		Context  []struct{ Name, Value, Target string }
+		// Reversible is a pointer so a test tells false from absent.
+		Reversible *bool
 	}
 }
 
@@ -246,5 +248,19 @@ func TestTheHeldPromptNeverEchoesAnUndeclaredParam(t *testing.T) {
 	}
 	if bytes.Contains(resp.Body, []byte("hunter2")) || bytes.Contains(resp.Body, []byte("s3cret")) {
 		t.Fatalf("the 428 echoed an undeclared param: %s", resp.Body)
+	}
+}
+
+func TestAReversibleCriticalRouteStillAsksAndSaysItCanBeUndone(t *testing.T) {
+	h := newHarness(t)
+	env := held(t, h.critical(t, "tester.rollback?p.name=web", "", ""))
+	if env.Confirmation.Expected != "web" || env.Confirmation.Reversible == nil || !*env.Confirmation.Reversible {
+		t.Fatalf("prompt %+v, want the phrase asked and reversible said", *env.Confirmation)
+	}
+	if resp := h.critical(t, "tester.rollback?p.name=web", "web", ""); resp.Status != http.StatusOK {
+		t.Fatalf("confirmed rollback: status %d body %s", resp.Status, resp.Body)
+	}
+	if drop := held(t, h.drop(t, "", "")); drop.Confirmation.Reversible != nil {
+		t.Fatalf("an irreversible route's prompt says reversible: %v", *drop.Confirmation.Reversible)
 	}
 }

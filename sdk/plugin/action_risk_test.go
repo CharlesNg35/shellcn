@@ -89,3 +89,23 @@ func TestProjectionListsCriticalWrites(t *testing.T) {
 		t.Fatalf("CriticalRoutes = %v; want the critical write and not the plain one", got)
 	}
 }
+
+func TestProjectionCarriesARoutesReversibleOntoItsActions(t *testing.T) {
+	m, routes := sampleManifest()
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	routes = append(routes,
+		plugin.Route{ID: "sample.release.rollback", Method: plugin.MethodPost, Path: "/releases/{name}/rollback", Permission: "sample.admin", Risk: plugin.RiskDestructive, Critical: true, Reversible: true, AuditEvent: "sample.release.rollback", Handle: noop},
+		plugin.Route{ID: "sample.release.delete", Method: plugin.MethodDelete, Path: "/releases/{name}", Permission: "sample.admin", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "sample.release.delete", Handle: noop},
+	)
+	m.Actions = append(m.Actions,
+		plugin.Action{ID: "act.rollback", Label: "Roll back", RouteID: "sample.release.rollback", Confirm: true},
+		plugin.Action{ID: "act.delete", Label: "Delete", RouteID: "sample.release.delete", Confirm: true},
+	)
+	got := map[string]bool{}
+	for _, a := range plugin.BuildProjection(m, routeMap(routes)).Actions {
+		got[a.ID] = a.Reversible
+	}
+	if !got["act.rollback"] || got["act.delete"] {
+		t.Fatalf("reversible by action = %v; want only the rollback", got)
+	}
+}

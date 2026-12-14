@@ -73,8 +73,13 @@ type Route struct {
 	// request; the gateway derives the phrase from it and compares. The zero
 	// value is the last path parameter.
 	ConfirmTarget ConfirmTarget `json:"confirmTarget,omitzero"`
-	AuditEvent    string        `json:"auditEvent"`
-	Input         *Schema       `json:"input,omitempty"`
+	// Reversible marks a critical route whose effect can be undone by another
+	// operation (a rollback that can roll forward again). The confirmation
+	// still asks for the typed phrase; it only stops saying the action cannot
+	// be undone. Only a critical route may declare it.
+	Reversible bool    `json:"reversible,omitempty"`
+	AuditEvent string  `json:"auditEvent"`
+	Input      *Schema `json:"input,omitempty"`
 	// Redact lists response keys the core replaces with RedactedValue before
 	// the response leaves the server. A dotted path descends into objects and
 	// applies to every element of a list on the way; the last segment may be

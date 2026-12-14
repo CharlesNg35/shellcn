@@ -38,6 +38,9 @@ export interface ConfirmView {
   dangerous: boolean;
   // critical is the action's criticality for the input typed so far.
   critical: boolean;
+  // reversible: a critical action that can be undone; it still asks for the
+  // phrase but does not say it cannot be undone.
+  reversible?: boolean;
   tone: "danger" | "warn" | undefined;
 }
 
@@ -123,15 +126,16 @@ const moreTargets = computed(() =>
   Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
 );
 const IRREVERSIBLE = "This cannot be undone.";
-// The box says an action is irreversible once: not again when the message or
-// the consequence already ends with it.
+// The box says a critical action is irreversible once: not again when the
+// message or the consequence already ends with it, and never for one that
+// can be undone.
 const warning = computed(() => {
   const consequence = props.view?.consequence ?? "";
   const said = [message.value, consequence].some((text) =>
     text.trimEnd().endsWith(IRREVERSIBLE),
   );
   const closing = props.view?.critical
-    ? said
+    ? said || props.view?.reversible
       ? ""
       : IRREVERSIBLE
     : "This runs with elevated privileges on the target.";

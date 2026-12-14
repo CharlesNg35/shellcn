@@ -210,6 +210,10 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},
 		{
+			ID: "tester.rollback", Method: plugin.MethodPost, Path: "/rollback/{name}", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, Reversible: true, AuditEvent: "tester.rollback",
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]bool{"ok": true}, nil },
+		},
+		{
 			ID: "tester.prune", Method: plugin.MethodPost, Path: "/prune", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.prune",
 			ConfirmTarget: plugin.ConfirmField("ids"),
 			Handle:        func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
