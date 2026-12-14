@@ -242,7 +242,7 @@ vi.mock("../../codemirror", () => ({
       options.onChange?.(value);
       options.onDocChanged?.();
     };
-    return { view: { destroy() {}, requestMeasure() {} } };
+    return { view: { destroy() {}, requestMeasure() {} }, flushChange() {} };
   },
   createCodeMirrorDiffView: (_parent: HTMLElement, options: unknown) => {
     mockCodeMirror.diffOptions = options;

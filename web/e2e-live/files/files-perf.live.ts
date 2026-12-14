@@ -139,3 +139,34 @@ test("files perf: heap after 30 folder and preview round trips", async ({
   });
   expect(after - baseline).toBeLessThan(30 << 20);
 });
+
+test("files perf: typing in a 900 KB file", async ({ page, connectLive }) => {
+  test.setTimeout(180_000);
+  await connectLive("sftp");
+  const name = uniqueName("typing");
+  const dir = `/home/tester/data/${name}`;
+  sh(
+    `mkdir -p ${dir} && awk 'BEGIN { for (i = 1; i <= 30000; i++) printf "line %08d of a large document\\n", i }' > ${dir}/big.txt && chown -R tester ${dir}`,
+  );
+  await openFolder(page, "data");
+  await openFolder(page, name);
+  await main(page).getByRole("row", { name: "big.txt", exact: true }).click();
+  const content = main(page).locator(".cm-content").first();
+  await expect(content).toContainText("line 00000001");
+  await content.click();
+  await page.keyboard.press("Control+Home");
+
+  const typed = "typed while the document is large ";
+  const stop = await startPerf(page);
+  const started = Date.now();
+  await page.keyboard.type(typed);
+  const typingMs = Date.now() - started;
+  const report = await stop();
+  record("typing-900k", { chars: typed.length, typingMs, ...report });
+
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  expect(sh(`head -c ${typed.length + 13} ${dir}/big.txt`)).toBe(
+    `${typed}line 00000001`,
+  );
+});
