@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/service"
@@ -172,4 +173,92 @@ func TestAStreamOpeningThroughAReachChangeThatEndsAccessGetsTheAccessVerdict(t *
 		t.Fatalf("dial: %v", d.err)
 	}
 	expectAccessEnded(t, watchSink(t, d.c), "a stream opening through a save that ended its access")
+}
+
+// A stream that never ends on its own (an exec, a log follow, a port-forward)
+// must not outlive a reach change: it ran on clients built from settings that
+// may no longer be allowed. It ends with the retryable close; another
+// connection's stream stays open.
+func TestAReachChangeEndsTheConnectionsOpenStreams(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections", "op", strings.NewReader(
+		`{"name":"other","protocol":"tester","transport":"direct","config":{"host":"a.local"}}`))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", resp.Status, resp.Body)
+	}
+	moved := openSink(t, h, "op", "c-op")
+	other := openSink(t, h, "op", createConnID(t, resp))
+
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"name-only.local"}}`)
+	if code := endsWithin(moved, 3*time.Second); code != websocket.StatusServiceRestart {
+		t.Fatalf("stream after a reach change: close %d, want %d (service restart)", code, websocket.StatusServiceRestart)
+	}
+	expectStillOpen(t, other, "another connection's stream")
+
+	again := openSink(t, h, "op", "c-op")
+	putConnection(t, h, "c-op", `{"name":"renamed","transport":"direct","config":{"host":"name-only.local"}}`)
+	expectStillOpen(t, again, "a stream across a rename")
+}
+
+// heldAudit parks the first allowed tester.sink audit write, the last step
+// before a stream registers for restarts.
+type heldAudit struct {
+	store.AuditStore
+	armed            atomic.Bool
+	entered, release chan struct{}
+}
+
+func (h *heldAudit) Append(ctx context.Context, e *models.AuditEntry) error {
+	if e.Event == "tester.sink" && e.Result == models.AuditAllowed && h.armed.CompareAndSwap(true, false) {
+		close(h.entered)
+		<-h.release
+	}
+	return h.AuditStore.Append(ctx, e)
+}
+
+func TestAStreamRegisteredAfterTheRestartScanStillRestarts(t *testing.T) {
+	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		held.AuditStore = d.Store.Audit
+		d.Audit = audit.NewWriter(held)
+	})
+	held.armed.Store(true)
+	done := make(chan *liveSink, 1)
+	go func() { done <- openSink(t, h, "op", "c-op") }()
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never reached its allowed audit")
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	close(held.release)
+	if code := endsWithin(<-done, 2*time.Second); code != websocket.StatusServiceRestart {
+		t.Fatalf("a stream that opened across a settings change closed with %d, want %d", code, websocket.StatusServiceRestart)
+	}
+}
+
+// The same gap when the save also took the user's access: the save's access
+// check missed the unregistered stream, so it ends with the access verdict,
+// not a restart the client would retry into a refusal.
+func TestAStreamRegisteredAfterTheRestartScanGetsTheAccessVerdict(t *testing.T) {
+	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		held.AuditStore = d.Store.Audit
+		d.Audit = audit.NewWriter(held)
+	})
+	grant := grantView(t, h, "c-op", "viewer")
+	held.armed.Store(true)
+	done := make(chan *liveSink, 1)
+	go func() { done <- openSink(t, h, "viewer", "c-op") }()
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never reached its allowed audit")
+	}
+	if err := h.store.Grants.Delete(context.Background(), grant); err != nil {
+		t.Fatal(err)
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	close(held.release)
+	expectAccessEnded(t, <-done, "a stream registering after a save that ended its access")
 }

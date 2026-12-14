@@ -255,7 +255,14 @@ Design points the code must honor:
   `p.<Param>`; multiselect joins with the framework `ScopeSeparator` constant and
   the handler splits with `rc.ParamList`. Changing a selector re-fetches lists and
   re-attaches watches without collapsing the tree or remounting an identified
-  detail. Plugin-agnostic: the core treats the value as opaque.
+  detail. Plugin-agnostic: the core treats the value as opaque. A filter's
+  sourced options are read under the other scope params, so changing one reloads
+  the others' options. `HideWithoutChoice` hides a filter whose options offer
+  nothing beyond its `AllLabel` entry and drops a remembered value the complete
+  list no longer offers. Kubernetes uses it for the kubeconfig context picker:
+  a `context` param selects a lazily built per-context child of the session,
+  offered only when the connection enables context switching, and a proxy URL
+  for a switched context carries a `/context/{name}/` segment.
 - **`EnabledWhen`** reuses the structured `Condition` (§6.1) against the active
   **row fields**; when false the action renders **disabled, not hidden** (a
   stopped container still shows a greyed `Stop`). Absent → always enabled.

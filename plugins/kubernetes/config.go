@@ -35,6 +35,10 @@ func configSchema() plugin.Schema {
 					Help: "Kubeconfig context to use. Blank uses the kubeconfig's current-context.",
 				},
 				{
+					Key: "context_switching", Label: "Allow switching contexts", Type: plugin.FieldToggle, VisibleWhen: &direct,
+					Help: "Let everyone who can use this connection see the names of this kubeconfig's contexts (often cluster ARNs) and switch to any of them from the header. Turning it off ends open shells, logs and port-forwards in other contexts. Off, only the context above is reachable.",
+				},
+				{
 					Key: "namespace", Label: "Default namespace", Type: plugin.FieldText,
 					Help: "Namespace selected by default. Blank shows all namespaces.",
 				},

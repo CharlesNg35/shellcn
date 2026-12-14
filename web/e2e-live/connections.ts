@@ -24,7 +24,7 @@ function option(m: PluginManifest, key: string, value: unknown): FieldValue {
   return { select: optionLabel(m, key, value) };
 }
 
-function kubeconfig(): string {
+export function kubeconfig(): string {
   return docker(
     "exec",
     targetContainer("k3s"),

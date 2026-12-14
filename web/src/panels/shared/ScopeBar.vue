@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, watch } from "vue";
+import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import Select from "primevue/select";
 import MultiSelect from "primevue/multiselect";
 import AutoComplete from "primevue/autocomplete";
@@ -43,7 +43,7 @@ const scopeControlOverlayStyle = {
   width: "13rem",
   maxWidth: "calc(100vw - 2rem)",
 };
-let stops: (() => void)[] = [];
+const stops = new Map<string, () => void>();
 let loadVersion = 0;
 
 function loaded(f: ScopeFilter): FilterOption[] {
@@ -112,7 +112,22 @@ function setOptions(f: ScopeFilter, rows: Row[]): void {
     .map((row) => optionFromRow(f, row))
     .filter((option): option is FilterOption => Boolean(option));
   suggestions[f.param] = choicesForControl(f);
+  dropUnlisted(f);
   ensureDefault(f);
+}
+
+function hasChoice(f: ScopeFilter): boolean {
+  return !f.hideWithoutChoice || choices(f).length > 1;
+}
+
+const shownScope = computed(() => props.scope.filter(hasChoice));
+
+// A remembered value the complete option list no longer offers (a removed
+// context, say) must not keep scoping every request.
+function dropUnlisted(f: ScopeFilter): void {
+  if (!f.hideWithoutChoice || multiple(f) || truncated[f.param]) return;
+  const v = value(f);
+  if (v && !loaded(f).some((option) => option.value === v)) set(f, "");
 }
 
 function fetchOptionPage(f: ScopeFilter, query = ""): Promise<Page<Row>> {
@@ -126,12 +141,12 @@ function fetchOptionPage(f: ScopeFilter, query = ""): Promise<Page<Row>> {
 
 // One round trip per sourced filter, all in flight together, so the bar renders
 // after a single wait instead of N sequential ones.
-async function loadOptions(): Promise<void> {
+async function loadOptions(filters = props.scope): Promise<void> {
   const version = ++loadVersion;
   loading.value = true;
   try {
     const sourced: ScopeFilter[] = [];
-    for (const f of props.scope) {
+    for (const f of filters) {
       if (f.options) {
         options[f.param] = f.options;
         suggestions[f.param] = choicesForControl(f);
@@ -291,28 +306,33 @@ function valueForFilter(f: ScopeFilter): string {
 }
 
 function stopWatches(): void {
-  for (const stop of stops) stop();
-  stops = [];
+  for (const stop of stops.values()) stop();
+  stops.clear();
   for (const handle of searchHandles.values()) clearTimeout(handle);
   searchHandles.clear();
 }
 
+function startWatch(f: ScopeFilter): void {
+  stops.get(f.param)?.();
+  stops.delete(f.param);
+  if (!f.watchSource) return;
+  stops.set(
+    f.param,
+    watchResource(
+      props.connectionId,
+      f.watchSource,
+      {},
+      (ev) => {
+        if (!applyOptionEvent(f, ev)) void loadOptions();
+      },
+      { onResync: () => void loadOptions() },
+    ),
+  );
+}
+
 function startWatches(): void {
   stopWatches();
-  for (const f of props.scope) {
-    if (!f.watchSource) continue;
-    stops.push(
-      watchResource(
-        props.connectionId,
-        f.watchSource,
-        {},
-        (ev) => {
-          if (!applyOptionEvent(f, ev)) void loadOptions();
-        },
-        { onResync: () => void loadOptions() },
-      ),
-    );
-  }
+  for (const f of props.scope) startWatch(f);
 }
 
 watch(
@@ -325,13 +345,34 @@ watch(
   { immediate: true },
 );
 
+// Option lists are read under the other scope params (namespaces under the
+// chosen context), so a change to any of them reloads the rest.
+watch(
+  () => ({ ...store.params(props.connectionId) }),
+  (next, prev) => {
+    const changed = new Set(
+      [...Object.keys(next), ...Object.keys(prev)].filter(
+        (param) => next[param] !== prev[param],
+      ),
+    );
+    const stale = props.scope.filter(
+      (f) =>
+        (f.optionsSource || f.watchSource) &&
+        [...changed].some((param) => param !== f.param),
+    );
+    if (!stale.length) return;
+    void loadOptions(stale);
+    for (const f of stale) startWatch(f);
+  },
+);
+
 onUnmounted(stopWatches);
 </script>
 
 <template>
   <div class="flex min-w-0 flex-1 items-center gap-2">
     <div
-      v-for="f in scope"
+      v-for="f in shownScope"
       :key="f.param"
       class="flex min-w-0 items-center gap-1.5"
     >

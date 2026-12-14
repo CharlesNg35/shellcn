@@ -108,6 +108,77 @@ describe("ScopeBar", () => {
     ]);
   });
 
+  const contextFilter = {
+    param: "context",
+    label: "Context",
+    control: "select" as const,
+    optionsSource: { routeId: "sample.contexts" },
+    valueField: "name",
+    allLabel: "Connection's context",
+    hideWithoutChoice: true,
+  };
+  const namespaceFilter = {
+    param: "namespace",
+    label: "Namespace",
+    control: "select" as const,
+    optionsSource: { routeId: "sample.namespaces" },
+    valueField: "name",
+    allLabel: "All namespaces",
+  };
+
+  it("hides a filter that offers no choice, and drops a remembered value no longer listed", async () => {
+    localStorage.clear();
+    data.fetchPage.mockResolvedValue({ items: [], nextCursor: "", total: 0 });
+    const store = useScopeStore();
+    store.configure("c1", [contextFilter]);
+    store.byConnection.c1 = { context: "gone" };
+    const wrapper = mount(ScopeBar, {
+      props: { connectionId: "c1", scope: [contextFilter] },
+    });
+    await flushPromises();
+    expect(wrapper.findComponent({ name: "Select" }).exists()).toBe(false);
+    expect(store.params("c1").context).toBeUndefined();
+
+    data.fetchPage.mockResolvedValue({
+      items: [{ name: "stage" }],
+      nextCursor: "",
+      total: 1,
+    });
+    const shown = mount(ScopeBar, {
+      props: { connectionId: "c2", scope: [contextFilter] },
+    });
+    await flushPromises();
+    expect(selectOptions(shown).map((o) => o.value)).toEqual(["", "stage"]);
+  });
+
+  it("reloads other filters' options when one scope param changes", async () => {
+    data.fetchPage.mockResolvedValue({
+      items: [{ name: "stage" }],
+      nextCursor: "",
+      total: 1,
+    });
+    mount(ScopeBar, {
+      props: { connectionId: "c1", scope: [contextFilter, namespaceFilter] },
+    });
+    await flushPromises();
+    const loads = data.fetchPage.mock.calls.length;
+
+    useScopeStore().set("c1", "namespace", "stage");
+    await flushPromises();
+    const reloaded = data.fetchPage.mock.calls
+      .slice(loads)
+      .map((call) => (call[1] as { routeId: string }).routeId);
+    expect(reloaded).toEqual(["sample.contexts"]);
+
+    useScopeStore().set("c1", "context", "stage");
+    await flushPromises();
+    expect(
+      data.fetchPage.mock.calls
+        .slice(loads + 1)
+        .map((call) => (call[1] as { routeId: string }).routeId),
+    ).toEqual(["sample.namespaces"]);
+  });
+
   it("uses autocomplete as selection-only input unless custom values are allowed", async () => {
     const wrapper = mount(ScopeBar, {
       props: {
