@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A failed cross-connection transfer names the file as the connection that failed knows it, and says why (for example "it is not there any more" or "permission denied"), instead of a bare "Not found" or the server''s raw reply. Select, MultiSelect, AutoComplete and the rows-per-page picker scroll their option list itself, and a virtual-scrolled one keeps its scroller keyboard-reachable, so axe no longer flags the scroll wrapper.'
+time: 2026-12-14T01:42:30.000000000Z
