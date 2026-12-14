@@ -4,7 +4,6 @@ import (
 	"context"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,73 +12,63 @@ import (
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 )
 
-// resultCursor is the one cursor a query connection keeps open: the rest of
-// the last read run inside the user's transaction.
-const resultCursor = "shellcn_rows"
+// cursorPrefix names the one cursor a query connection keeps open: the rest
+// of the last read run inside the user's transaction. Each read gets its own
+// name, so a cursor left behind can never collide with the next DECLARE.
+const cursorPrefix = "shellcn_rows_"
 
 type openCursor struct {
 	id        string
+	name      string
 	statement string
 	columns   []string
 	types     []string
-	sources   []string
+	sources   [][]string
 	// next is the row read ahead to learn whether more remain.
 	next []any
 }
 
 var cursorLeads = map[string]bool{"SELECT": true, "WITH": true, "VALUES": true, "TABLE": true}
 
-var (
-	lockingClause = regexp.MustCompile(`(?i)\bFOR\s+(NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b`)
-	calledName    = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_$]*)\s*\(`)
-)
+var lockingClause = regexp.MustCompile(`(?i)\bFOR\s+(NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b`)
 
 // pagesInCursor reports a read inside the user's own transaction that can be
-// declared as a cursor: rows past the limit are then neither computed nor
-// drained, and nothing is cancelled into an aborted transaction. A cursor
-// runs its query only as far as it is fetched, so a read that locks rows or
-// calls a volatile user function keeps running to the end instead.
-func (c *queryConn) pagesInCursor(ctx context.Context, statement string) bool {
+// declared as a cursor: its first page comes back without computing the rest,
+// and nothing is cancelled into an aborted transaction. A cursor runs its
+// query only as far as it is fetched, so whatever the rest would do (a
+// function that writes, from a view or by any name) is done by finishCursor
+// before anything else runs in the transaction. Reads that lock rows keep
+// running to the end at once, so their locks are held as soon as they answer.
+func (c *queryConn) pagesInCursor(statement string) bool {
 	if c.ownTx || c.conn.PgConn().TxStatus() != 'T' {
 		return false
 	}
 	class := sqldb.Classify(sqldb.PostgresSyntax, statement)
-	if !class.ReadOnly || !cursorLeads[class.Keyword] || lockingClause.MatchString(statement) {
-		return false
-	}
-	return !c.callsVolatileUserFunction(ctx, statement)
-}
-
-func (c *queryConn) callsVolatileUserFunction(ctx context.Context, statement string) bool {
-	var names []string
-	for _, m := range calledName.FindAllStringSubmatch(statement, -1) {
-		names = append(names, strings.ToLower(m[1]))
-	}
-	if len(names) == 0 {
-		return false
-	}
-	var volatile bool
-	err := c.conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-		WHERE p.proname = ANY($1) AND p.provolatile = 'v' AND n.nspname NOT IN ('pg_catalog', 'information_schema'))`, names).Scan(&volatile)
-	return err != nil || volatile
+	return class.ReadOnly && cursorLeads[class.Keyword] && !lockingClause.MatchString(statement)
 }
 
 func (c *queryConn) runInCursor(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	start := time.Now()
 	sources := c.sourceColumns(ctx, statement)
-	if _, err := c.conn.Exec(ctx, "DECLARE "+resultCursor+" NO SCROLL CURSOR FOR "+statement, pgx.QueryExecModeSimpleProtocol); err != nil {
+	c.cursorSeq++
+	name := cursorPrefix + strconv.FormatUint(c.cursorSeq, 10)
+	if _, err := c.conn.Exec(ctx, "DECLARE "+name+" NO SCROLL CURSOR FOR "+statement, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return sqldb.StatementResult{}, pgErr(err)
 	}
-	c.cursor = &openCursor{id: uuid.NewString(), statement: statement, sources: sources}
+	c.cursor = &openCursor{id: uuid.NewString(), name: name, statement: statement, sources: sources}
 	res, err := c.fetchPage(ctx, limit)
 	res.ElapsedMS = time.Since(start).Milliseconds()
 	return res, err
 }
 
-// FetchMore returns the next page of the cursor the last read left open.
+// FetchMore returns the next page of the cursor the last read left open. A
+// stale id leaves the open cursor as it is.
 func (c *queryConn) FetchMore(ctx context.Context, id string, limit int) (sqldb.StatementResult, error) {
-	if c.cursor == nil || c.cursor.id != id || c.conn.PgConn().TxStatus() != 'T' {
+	if c.cursor == nil || c.conn.PgConn().TxStatus() != 'T' {
 		c.cursor = nil
+		return sqldb.StatementResult{}, sqldb.ErrRowsGone
+	}
+	if c.cursor.id != id {
 		return sqldb.StatementResult{}, sqldb.ErrRowsGone
 	}
 	start := time.Now()
@@ -97,7 +86,7 @@ func (c *queryConn) fetchPage(ctx context.Context, limit int) (sqldb.StatementRe
 		page = append(page, cur.next)
 		cur.next = nil
 	}
-	rows, err := c.conn.Query(ctx, "FETCH FORWARD "+strconv.Itoa(limit+1-len(page))+" FROM "+resultCursor, pgx.QueryExecModeDescribeExec, textResultFormats)
+	rows, err := c.conn.Query(ctx, "FETCH FORWARD "+strconv.Itoa(limit+1-len(page))+" FROM "+cur.name, pgx.QueryExecModeDescribeExec, textResultFormats)
 	if err != nil {
 		c.cursor = nil
 		return sqldb.StatementResult{}, pgErr(err)
@@ -132,22 +121,39 @@ func (c *queryConn) fetchPage(ctx context.Context, limit int) (sqldb.StatementRe
 		page = page[:limit]
 		out.Truncated = true
 		out.Cursor = cur.id
-	} else {
-		c.closeCursor(ctx)
+	} else if err := c.finishCursor(ctx, ""); err != nil {
+		return sqldb.StatementResult{}, err
 	}
 	out.Rows = page
 	out.RowCount = int64(len(page))
 	return out, nil
 }
 
-// closeCursor drops the open cursor, if the transaction holding it is still
-// usable; a finished or failed transaction has already freed it.
-func (c *queryConn) closeCursor(ctx context.Context) {
-	if c.cursor == nil {
-		return
+// finishCursor runs the rest of the open cursor's query without sending its
+// rows, then closes it, so everything the read does is done before the next
+// statement, COMMIT included. A finished or failed transaction has already
+// freed the cursor, and one about to be rolled back undoes the rest anyway.
+func (c *queryConn) finishCursor(ctx context.Context, next string) error {
+	cur := c.cursor
+	if cur == nil {
+		return nil
 	}
 	c.cursor = nil
-	if c.conn.PgConn().TxStatus() == 'T' {
-		_, _ = c.conn.Exec(ctx, "CLOSE "+resultCursor, pgx.QueryExecModeSimpleProtocol)
+	if c.conn.PgConn().TxStatus() != 'T' || rollsBack(next) {
+		return nil
 	}
+	if _, err := c.conn.Exec(ctx, "MOVE FORWARD ALL IN "+cur.name+"; CLOSE "+cur.name, pgx.QueryExecModeSimpleProtocol); err != nil {
+		return pgErr(err)
+	}
+	return nil
+}
+
+// rollsBack reports a statement that ends the transaction undoing all of it;
+// ROLLBACK TO a savepoint keeps what came before.
+func rollsBack(statement string) bool {
+	if statement == "" || sqldb.TransactionEffect(sqldb.PostgresSyntax, statement) != sqldb.TxEnds {
+		return false
+	}
+	kw := sqldb.Classify(sqldb.PostgresSyntax, statement).Keyword
+	return kw == "ROLLBACK" || kw == "ABORT"
 }

@@ -29,12 +29,8 @@ func (q QueryStream) fetchMore(parent context.Context, conn QueryConn, req Query
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	if q.Requests != nil {
-		q.Requests.Track(req.RequestID, cancel)
-		defer q.Requests.Untrack(req.RequestID)
-	}
+	ctx, release := q.Requests.begin(parent, timeout, req.RequestID)
+	defer release()
 	res, err := cursor.FetchMore(ctx, req.FetchMore, q.RowLimit)
 	if err != nil {
 		return QueryResult{RequestID: req.RequestID}, err
