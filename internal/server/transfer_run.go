@@ -43,6 +43,9 @@ type transferRun struct {
 	// pending holds, per target folder, moved files waiting for the target's
 	// listing to confirm them.
 	pending map[string][]pendingMove
+	// taken caches, per target folder, the names a move that keeps both
+	// knows to be taken.
+	taken map[string]map[string]*int64
 	// landed caches, when resuming, the file sizes of each target folder.
 	landed map[string]map[string]int64
 	// seen holds the entry names walked, so a message naming one keeps its case.
@@ -311,12 +314,13 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return err
 	}
 	var before map[string]*int64
-	keepingBoth := t.moving() && t.req.Conflict == conflictKeepBoth
-	if keepingBoth {
+	taken := false
+	if t.moving() && t.req.Conflict == conflictKeepBoth {
 		var err error
-		if before, err = t.filesIn(ctx, folder); err != nil {
+		if before, err = t.namesIn(ctx, folder); err != nil {
 			return err
 		}
+		_, taken = before[e.Name]
 	}
 	replacing := t.req.Conflict == conflictOverwrite
 	if replacing && !t.staged {
@@ -352,22 +356,22 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
 	switch {
-	case keepingBoth:
+	case taken:
 		after, err := t.filesIn(ctx, folder)
 		if err != nil {
 			return err
 		}
-		if _, taken := before[e.Name]; !taken {
-			if size := after[e.Name]; size != nil && *size != last.read {
-				return fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent; the original was kept", plugin.ErrUnavailable, path.Join(folder, e.Name), t.dst.conn.Name, *size, last.read)
-			}
-		}
-		if !keptBoth(e.Name, last.read, before, after) {
+		t.taken[folder] = after
+		if !keptBoth(last.read, before, after) {
 			t.kept = append(t.kept, e.Path)
 			return nil
 		}
 		return t.removeSource(ctx, e)
 	case t.moving():
+		if before != nil {
+			read := last.read
+			before[e.Name] = &read
+		}
 		if t.pending == nil {
 			t.pending = map[string][]pendingMove{}
 		}
@@ -376,11 +380,14 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	return nil
 }
 
-// filesIn lists folder's files on the target with their sizes.
+// filesIn lists folder's entries on the target with their file sizes; a
+// folder is listed with no size.
 func (t *transferRun) filesIn(ctx context.Context, folder string) (map[string]*int64, error) {
 	out := map[string]*int64{}
 	err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
-		if !entry.IsDir {
+		if entry.IsDir {
+			out[entry.Name] = nil
+		} else {
 			out[entry.Name] = entry.Size
 		}
 		return nil
@@ -388,14 +395,28 @@ func (t *transferRun) filesIn(ctx context.Context, folder string) (map[string]*i
 	return out, err
 }
 
-// keptBoth confirms a move that keeps both, against listings taken right
-// before and after its upload: under a free name the copy must hold the
-// bytes sent; under a taken one, exactly one name new to the folder must.
-func keptBoth(name string, read int64, before, after map[string]*int64) bool {
-	if _, taken := before[name]; !taken {
-		size := after[name]
-		return size != nil && *size == read
+// namesIn is what a move that keeps both knows of folder's names: one listing
+// the first time, then kept current with the names this transfer itself
+// takes, so a file whose name is free costs no listing of its own and is
+// confirmed with the rest of the folder in settle.
+func (t *transferRun) namesIn(ctx context.Context, folder string) (map[string]*int64, error) {
+	if names, ok := t.taken[folder]; ok {
+		return names, nil
 	}
+	names, err := t.filesIn(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	if t.taken == nil {
+		t.taken = map[string]map[string]*int64{}
+	}
+	t.taken[folder] = names
+	return names, nil
+}
+
+// keptBoth confirms a move that kept both under a taken name: exactly one
+// name new to the folder since before its upload must hold the bytes sent.
+func keptBoth(read int64, before, after map[string]*int64) bool {
 	matches := 0
 	for n, size := range after {
 		if _, old := before[n]; !old && size != nil && *size == read {

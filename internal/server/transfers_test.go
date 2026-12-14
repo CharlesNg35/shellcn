@@ -35,6 +35,7 @@ type memDisk struct {
 	uploadIgnores  bool             // uploads answer ok without opening the file
 	storesShort    int              // uploads keep this many bytes fewer than they read
 	hideDotFor     map[string]bool  // these connections list no dotfiles
+	listings       map[string]int   // first pages listed, per folder
 }
 
 var (
@@ -126,6 +127,12 @@ func (memFSPlugin) Routes() []plugin.Route {
 			defer d.mu.Unlock()
 			sess, _ := plugin.SessionAs[memSess](rc.Session, plugin.ErrUnavailable)
 			cursor := rc.Query().Get("cursor")
+			if cursor == "" {
+				if d.listings == nil {
+					d.listings = map[string]int{}
+				}
+				d.listings[dir]++
+			}
 			looping := d.loopDir == dir
 			if (d.emptyFirstPage || looping) && cursor == "" {
 				return plugin.Page[map[string]any]{Items: []map[string]any{}, NextCursor: "rest"}, nil
@@ -712,6 +719,40 @@ func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
 				t.Fatalf("the original: %q", got)
 			}
 		})
+	}
+}
+
+func TestAMoveThatKeepsBothListsTheTargetOnlyForTakenNames(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	var items []string
+	for i := range 20 {
+		p := fmt.Sprintf("/src/f%02d.txt", i)
+		a.put(p, []byte("data"))
+		items = append(items, p)
+	}
+	b.put("/in/f00.txt", []byte("old"))
+	b.put("/in/f01.txt", []byte("old"))
+	for i := range 200 {
+		b.put(fmt.Sprintf("/in/other%03d", i), []byte("x"))
+	}
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", items...))
+	if st.Outcome != "complete" || st.Files != 20 {
+		t.Fatalf("status %+v", st)
+	}
+	b.mu.Lock()
+	got := b.listings["/in"]
+	b.mu.Unlock()
+	// One listing to learn the names, one after each of the 2 taken names,
+	// and one to confirm the 18 free names together.
+	if got != 4 {
+		t.Fatalf("the target folder was listed %d times, want 4", got)
+	}
+	for _, p := range items {
+		if _, ok := a.get(p); ok {
+			t.Fatalf("%s stayed", p)
+		}
 	}
 }
 
