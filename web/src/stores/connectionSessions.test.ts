@@ -10,6 +10,8 @@ import {
 import { closeScope, useCloseGuardsStore } from "./closeGuards";
 import { useWorkspaceStore } from "./workspace";
 import { useStreamChannelsStore } from "./streamChannels";
+import { useConnectionStatusStore } from "./connectionStatus";
+import { useAuthStore } from "./auth";
 
 let requests: Array<{ url: string; init?: RequestInit }>;
 
@@ -179,6 +181,39 @@ describe("connection sessions store", () => {
           (r.init?.method ?? "GET") === "GET",
       ),
     ).toBe(true);
+    // The disconnected view keeps the reason until the next connect.
+    expect(useConnectionStatusStore().get("c1")).toMatchObject({
+      state: "error",
+      reason: "Your access to this connection has ended.",
+      cause: "access_ended",
+    });
+  });
+
+  it("sends a stream that ended with its sign-in to the sign-in page, asking the server nothing", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    const streams = useStreamChannelsStore();
+    store.start();
+    await store.connect("c1");
+    const before = requests.length;
+    const socket = new AccessSocket();
+    streams.ensure("c1:shell", () => socket);
+    socket.emit("open");
+    socket.emit("close", {
+      code: 4401,
+      reason: "Your session has expired. Sign in again to reconnect.",
+    });
+    await vi.waitFor(() => expect(ws.isConnected("c1")).toBe(false));
+    expect(useConnectionStatusStore().get("c1")).toMatchObject({
+      state: "error",
+      reason: "Your session has expired. Sign in again to reconnect.",
+      cause: "signed_out",
+    });
+    expect(useAuthStore().signInNotice).toBe(
+      "Your session has expired. Sign in again to reconnect.",
+    );
+    // A request would only fail with 401 and race the redirect.
+    expect(requests.length).toBe(before);
   });
 
   it("leaves the connection alone when a stream ends for another reason", async () => {

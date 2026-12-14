@@ -9,6 +9,9 @@ const (
 	AuditAllowed AuditResult = "allowed"
 	AuditDenied  AuditResult = "denied"
 	AuditError   AuditResult = "error"
+	// AuditEnded records a stream the platform ended for a reason that is not
+	// a refusal, such as the browser session that opened it expiring.
+	AuditEnded AuditResult = "ended"
 )
 
 // AuditEntry is one append-only audit record. Params are redacted before write.

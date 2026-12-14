@@ -30,9 +30,9 @@ const settingsChangedReason = "The connection settings changed. Reconnecting wit
 // it ended it. Access loss wins: a settings restart would be retried into a
 // refusal. A settings restart never hides an internal error, which must still
 // be logged and audited.
-func overrideStreamEnd(code websocket.StatusCode, reason string, internal, settingsMoved, accessEnded bool) (websocket.StatusCode, string, bool) {
-	if accessEnded {
-		return accessEndedStatus, accessEndedReason, false
+func overrideStreamEnd(code websocket.StatusCode, reason string, internal, settingsMoved bool, accessEnded *streamEnd) (websocket.StatusCode, string, bool) {
+	if accessEnded != nil {
+		return accessEnded.code, accessEnded.reason, false
 	}
 	if settingsMoved && !internal {
 		return websocket.StatusServiceRestart, settingsChangedReason, false

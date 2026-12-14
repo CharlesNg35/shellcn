@@ -11,10 +11,12 @@ import {
   MAX_LIVE_CONNECTION_SESSIONS,
 } from "./sessionLimits";
 import { cleanupConnection } from "./connectionCleanup";
+import { ConnectCause } from "../panels/connect/connectError";
 import { useConnectionStatusStore } from "./connectionStatus";
 import { useCloseGuardsStore } from "./closeGuards";
-import { useStreamChannelsStore } from "./streamChannels";
+import { SIGN_IN_ENDED_CODE, useStreamChannelsStore } from "./streamChannels";
 import { useWorkspaceStore } from "./workspace";
+import { useAuthStore } from "./auth";
 import { registerSessionCleanup } from "./session";
 import { announceLifecycle } from "./lifecycleNotices";
 import { useConnectionsStore } from "./connections";
@@ -29,6 +31,7 @@ export const useConnectionSessionsStore = defineStore(
     const ws = useWorkspaceStore();
     const live = useConnectionStatusStore();
     const streams = useStreamChannelsStore();
+    const auth = useAuthStore();
 
     function connectedIds(): string[] {
       return ws.connectedIds();
@@ -221,21 +224,44 @@ export const useConnectionSessionsStore = defineStore(
     // A stream ended for lost access may mean the user lost the connection.
     // The server's answer for the connection's session decides what the page
     // shows: a gone connection is forgotten through the API client's gone
-    // signal, a closed session shows as disconnected.
-    async function recheckAfterAccessLoss(key: string): Promise<void> {
+    // signal, a closed session shows as disconnected with the stream's reason
+    // until the next connect.
+    async function recheckAfterAccessLoss(
+      key: string,
+      code: number,
+    ): Promise<void> {
       const connectionId = key.slice(0, key.indexOf(":"));
       if (!connectionId || !ws.isConnected(connectionId)) return;
+      const reason = streams.reason(key);
+      // The browser session itself ended: every request would now fail, so
+      // the stream's reason goes straight to the sign-in page, and the
+      // connection waits disconnected for the next connect after it.
+      if (code === SIGN_IN_ENDED_CODE) {
+        const notice = reason || "Sign in again to reconnect.";
+        ws.setConnected(connectionId, false);
+        cleanupConnection(connectionId);
+        if (connectedIds().length === 0) stopHeartbeat();
+        live.failed(connectionId, notice, { cause: ConnectCause.SignedOut });
+        auth.endSignIn(notice);
+        return;
+      }
       try {
-        applyBackendSession(
-          connectionId,
-          await connectionSessionStatus(connectionId),
-        );
+        const session = await connectionSessionStatus(connectionId);
+        if (
+          !applyBackendSession(connectionId, session) &&
+          session.state !== "error" &&
+          reason
+        ) {
+          live.failed(connectionId, reason, {
+            cause: ConnectCause.AccessEnded,
+          });
+        }
       } catch {
         // A gone connection is handled by the gone signal; anything else
         // leaves the page as it is until the next heartbeat.
       }
     }
-    streams.onAccessLoss((key) => void recheckAfterAccessLoss(key));
+    streams.onAccessLoss((key, code) => void recheckAfterAccessLoss(key, code));
 
     registerSessionCleanup("connectionSessions", reset);
 

@@ -93,6 +93,10 @@ describe("connectionState", () => {
       closeCode: 4403,
     });
     expect(refused).toMatchObject({ label: "Disconnected", final: true });
+    // An ended sign-in is final too: reconnecting would only mint a 401.
+    expect(
+      connectionState({ ...base, status: "closed", closeCode: 4401 }).final,
+    ).toBe(true);
     expect(
       connectionState({ ...base, status: "closed", closeCode: 1011 }).final,
     ).toBe(false);

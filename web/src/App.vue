@@ -85,6 +85,28 @@ function shouldShowApiErrorToast(err: ApiError): boolean {
   return true;
 }
 
+function toLogin(): void {
+  if (router.currentRoute.value.name === "login") return;
+  auth.clear();
+  clearStoredScope();
+  purgeUserStorage();
+  void router.push({
+    name: "login",
+    query: {
+      redirect: encodeRedirectTarget(router.currentRoute.value.fullPath),
+    },
+  });
+}
+
+// A stream that ended with its browser session sends the user to sign in at
+// once, before a request has to fail for it.
+watch(
+  () => auth.signInNotice,
+  (notice) => {
+    if (notice && auth.isAuthenticated) toLogin();
+  },
+);
+
 // 401 → re-login; 403/network/server errors → toast. 400/404/409 pass through
 // to the caller for inline handling so feedback isn't duplicated.
 onMounted(() => {
@@ -108,17 +130,7 @@ onMounted(() => {
       // the router guard decides: an invitation link is public, and during
       // the first navigation currentRoute is still "/", not the link.
       if (!auth.isAuthenticated) return;
-      if (router.currentRoute.value.name !== "login") {
-        auth.clear();
-        clearStoredScope();
-        purgeUserStorage();
-        void router.push({
-          name: "login",
-          query: {
-            redirect: encodeRedirectTarget(router.currentRoute.value.fullPath),
-          },
-        });
-      }
+      toLogin();
       return;
     }
     // A connection that is gone has its own notice (useConnectionGone).

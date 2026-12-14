@@ -40,6 +40,48 @@ const accessEndedReason = "Your access to this connection has ended."
 // stream its user may no longer open cannot succeed.
 const accessEndedStatus = websocket.StatusCode(4000 + http.StatusForbidden)
 
+const (
+	sessionExpiredReason = "Your session has expired. Sign in again to reconnect."
+	signedOutReason      = "Your session has ended. Sign in again to reconnect."
+)
+
+// signInEndedStatus is 4000 + 401: the browser session that opened the stream
+// ended (it expired, signed out, or a password change replaced it), so only
+// signing in again can reopen it. Losing permission is 4403 instead.
+const signInEndedStatus = websocket.StatusCode(4000 + http.StatusUnauthorized)
+
+var (
+	errSessionExpired  = fmt.Errorf("%w: session expired", plugin.ErrUnauthorized)
+	errSignedOut       = fmt.Errorf("%w: signed out", plugin.ErrUnauthorized)
+	errPasswordChanged = fmt.Errorf("%w: password changed", plugin.ErrUnauthorized)
+)
+
+// streamEnd is the close a stream ended from outside sends.
+type streamEnd struct {
+	code   websocket.StatusCode
+	reason string
+}
+
+func accessEnd(err error) streamEnd {
+	switch {
+	case errors.Is(err, errSessionExpired):
+		return streamEnd{signInEndedStatus, sessionExpiredReason}
+	case errors.Is(err, plugin.ErrUnauthorized):
+		return streamEnd{signInEndedStatus, signedOutReason}
+	}
+	return streamEnd{accessEndedStatus, accessEndedReason}
+}
+
+// endResult is how the end of a stream is audited: a browser session that
+// ended (expired, signed out, replaced by a password change) refused nothing,
+// so only a lost permission or credential is a denial. The error names which.
+func endResult(err error) models.AuditResult {
+	if errors.Is(err, plugin.ErrUnauthorized) {
+		return models.AuditEnded
+	}
+	return models.AuditDenied
+}
+
 // checkMode says what a recheck does when the store cannot answer. A periodic
 // check fails open up to maxLookupFailures; a check an admin action triggered
 // fails closed, since that action has just changed who may use what.
@@ -59,7 +101,8 @@ type liveStream struct {
 	credentials    []string
 	authSession    string
 	sessionVersion int
-	close          func()
+	sessionExpiry  time.Time
+	close          func(streamEnd)
 	restart        func()
 	ended          sync.Once
 	lookupFailures atomic.Int32
@@ -69,8 +112,8 @@ type liveStream struct {
 // reach the same verdict.
 func (s *Server) finish(ctx context.Context, ls *liveStream, err error) {
 	ls.ended.Do(func() {
-		s.auditEvent(ctx, ls.res, models.AuditDenied, err)
-		ls.close()
+		s.auditEvent(ctx, ls.res, endResult(err), err)
+		ls.close(accessEnd(err))
 	})
 }
 
@@ -124,10 +167,17 @@ func (l *liveStreams) idleIfEmptyLocked() {
 	}
 }
 
-func (l *liveStreams) tracksSession(key session.Key) bool {
+// touchSession reports whether key is tracked, marking it as just acquired: a
+// session that idled out and was acquired again between a sweep's listing and
+// its pruning must not be dropped from the sweep.
+func (l *liveStreams) touchSession(key session.Key) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.sessions[key]
+	ss, ok := l.sessions[key]
+	if ok {
+		l.generation++
+		ss.added = l.generation
+	}
 	return ok
 }
 
@@ -214,14 +264,16 @@ func (l *liveStreams) all() []*liveStream {
 
 // trackLiveStream registers an open stream and checks it once at once, since
 // access may have changed between authorisation and the stream going live.
-// closeStream must close the stream as access ended, restartStream as a
+// closeStream must close the stream with the given end, restartStream as a
 // settings restart the client retries. settings is the connection's settings
-// generation read before its session was resolved.
-func (s *Server) trackLiveStream(ctx context.Context, res resolved, settings uint64, closeStream, restartStream func()) func() {
+// generation read before its session was resolved. A stream opened by a
+// browser session ends when that session expires.
+func (s *Server) trackLiveStream(ctx context.Context, res resolved, settings uint64, closeStream func(streamEnd), restartStream func()) func() {
 	ls := &liveStream{res: res, close: closeStream, restart: restartStream, credentials: s.credentialRefs(res.conn)}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
+		ls.sessionExpiry = sess.ExpiresAt
 	}
 	untrack, idle := s.live.add(ls)
 	if idle != nil {
@@ -237,8 +289,18 @@ func (s *Server) trackLiveStream(ctx context.Context, res resolved, settings uin
 			ls.ended.Do(ls.restart)
 		}
 	}
+	var expiry *time.Timer
+	if !ls.sessionExpiry.IsZero() {
+		bg := context.WithoutCancel(ctx)
+		expiry = time.AfterFunc(time.Until(ls.sessionExpiry), func() { s.finish(bg, ls, errSessionExpired) })
+	}
 	go s.recheckStreams(context.WithoutCancel(ctx), []*liveStream{ls}, periodicCheck)
-	return untrack
+	return func() {
+		if expiry != nil {
+			expiry.Stop()
+		}
+		untrack()
+	}
 }
 
 func (s *Server) liveRecheckInterval() time.Duration {
@@ -425,6 +487,9 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 	} else if err != nil {
 		return nil, err
 	}
+	if !ls.sessionExpiry.IsZero() && !time.Now().Before(ls.sessionExpiry) {
+		return errSessionExpired, nil
+	}
 	// A stream can register just after its browser session signed out, too late
 	// for the sign-out to find it, so the check itself looks at the session.
 	if ls.authSession != "" && a.s.deps.SessionMgr != nil {
@@ -435,11 +500,11 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 			return nil, err
 		}
 		if revoked {
-			return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
+			return errSignedOut, nil
 		}
 	}
 	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
-		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil
+		return errPasswordChanged, nil
 	}
 	conn, err := a.conn(ctx, ls.res.conn.ID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -497,6 +562,7 @@ func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode
 			ls.lookupFailures.Store(0)
 		case mode == triggeredCheck || ls.lookupFailures.Add(1) >= maxLookupFailures:
 			s.finish(ctx, ls, fmt.Errorf("%w: access could not be verified: %w", plugin.ErrForbidden, err))
+			lost[session.Key{ConnectionID: ls.res.conn.ID, ActorScope: ls.res.user.ID}] = true
 		default:
 			s.deps.Logger.Warn("live stream access recheck failed", "route", ls.res.route.ID, "err", err)
 		}
@@ -531,7 +597,7 @@ func (s *Server) closeLostSessions(ctx context.Context, match func(userID, conne
 // reusable credential under the periodic sweep.
 func (s *Server) trackCredentialedSession(res resolved) {
 	key := session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID}
-	if s.live.tracksSession(key) || len(s.credentialRefs(res.conn)) == 0 {
+	if s.live.touchSession(key) || len(s.credentialRefs(res.conn)) == 0 {
 		return
 	}
 	if idle := s.live.addSession(key); idle != nil {
@@ -622,10 +688,14 @@ func (s *Server) accessVerdictAtOpen(ctx context.Context, res resolved) error {
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
+		ls.sessionExpiry = sess.ExpiresAt
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
 	defer cancel()
-	denied, _ := newAccessLookup(s).verdict(checkCtx, ls)
+	denied, err := newAccessLookup(s).verdict(checkCtx, ls)
+	if err != nil {
+		s.deps.Logger.Warn("access check of an opening stream failed; it reconnects and is checked again", "route", res.route.ID, "err", err)
+	}
 	return denied
 }
 
@@ -652,7 +722,7 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 		return
 	}
 	for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.authSession == authSession }) {
-		s.finish(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
+		s.finish(ctx, ls, errSignedOut)
 	}
 }
 

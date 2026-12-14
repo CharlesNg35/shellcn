@@ -24,7 +24,11 @@ func TestAStreamEndOverrideKeepsAccessLossAndInternalErrors(t *testing.T) {
 		if tc.internal {
 			start = websocket.StatusInternalError
 		}
-		code, _, internal := overrideStreamEnd(start, "", tc.internal, tc.moved, tc.lost)
+		var ended *streamEnd
+		if tc.lost {
+			ended = &streamEnd{accessEndedStatus, accessEndedReason}
+		}
+		code, _, internal := overrideStreamEnd(start, "", tc.internal, tc.moved, ended)
 		if code != tc.want || internal != tc.wantInternal {
 			t.Errorf("%s: got %d internal=%v, want %d internal=%v", tc.name, code, internal, tc.want, tc.wantInternal)
 		}

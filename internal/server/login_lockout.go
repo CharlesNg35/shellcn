@@ -67,6 +67,15 @@ func nameLockoutKey(username string) string { return "name:" + foldUsername(user
 
 var usernameFolder = cases.Fold()
 
+// collationLetters are Latin letters MySQL's ai_ci collations equate with a
+// base letter that NFKD does not decompose; a middle dot after l is ignored.
+var collationLetters = strings.NewReplacer(
+	"æ", "ae", "Æ", "AE", "œ", "oe", "Œ", "OE", "ø", "o", "Ø", "O",
+	"đ", "d", "Đ", "D", "ð", "d", "Ð", "D", "ł", "l", "Ł", "L",
+	"ŀ", "l", "Ŀ", "L", "ħ", "h", "Ħ", "H", "ŧ", "t", "Ŧ", "T",
+	"l\u00b7", "l", "L\u00b7", "L",
+)
+
 // foldUsername approximates the accent-, width- and case-insensitive
 // collations databases use for names.
 func foldUsername(username string) string {
@@ -75,7 +84,7 @@ func foldUsername(username string) string {
 			return -1
 		}
 		return r
-	}, norm.NFKD.String(username))
+	}, norm.NFKD.String(collationLetters.Replace(norm.NFC.String(username))))
 	return strings.TrimSpace(norm.NFKC.String(usernameFolder.String(stripped)))
 }
 

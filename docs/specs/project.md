@@ -1060,6 +1060,22 @@ password change ends every other session) fails the check, so a stolen cookie
 loses its open shells too; the browser that changed the password keeps a new
 session and opens new streams.
 
+A stream opened by a browser session ends when that session expires, with 4401
+("Your session has expired. Sign in again to reconnect.") and one audit row with
+the result `ended`, not `denied`: the session ran its course, nothing was
+refused. A timer set when the stream registers ends it on time and is stopped
+when the stream ends any other way; every check also refuses a stream whose
+session has expired. Every end of the browser session closes its streams with
+4401: expiry, signing out, and a password change that replaced the session
+("Your session has ended. Sign in again to reconnect."). Each of these is
+audited as `ended` with its reason in the detail (`session expired`, `signed
+out`, `password changed`): a session ending refused nothing, and the sign-out
+or password change that caused it is audited on its own. 4403 and `denied` are
+kept for a lost permission or credential. Viewers treat both as final. On 4401 the app
+asks the server nothing more and goes to the sign-in page, which shows the
+stream's reason until the next sign-in. Expiry is measured on each instance's
+own clock, so clock skew between instances shifts it by that skew.
+
 A stream that fails the check closes with 4403 ("Your access to this connection
 has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
@@ -1070,7 +1086,11 @@ session scan can miss a session still being opened, and the stream's first
 check closes it instead. For the same reason, a stream still opening when a
 save both changes how its connection is reached and takes its user's access
 away is checked before it would close with the retryable "settings changed"
-status, and closes with 4403 instead. Signing out ends the streams that browser session
+status, and closes with the access verdict instead (4403, or 4401 if its
+browser session ended), whether it is still opening or registers just after
+the save's scan. Every external end of a stream picks its close code and audit
+result from the reason in one place, so each of these paths gets the same
+4401/4403 and `ended`/`denied` split. Signing out ends the streams that browser session
 opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
@@ -1348,7 +1368,11 @@ of its folded spelling (accents, width, case, invisible characters and outer
 spaces folded away), whether or not the account exists, so locking one
 spelling and trying another reveals nothing; a name the store resolves also
 spends the account's own budget, so collation variants the fold keeps apart
-(MySQL's ai_ci) still share one. A login is refused when either budget is
+(MySQL's ai_ci) still share one. The fold also maps the Latin letters MySQL's
+utf8mb4_0900_ai_ci equates with a base letter (æ, œ, ø, đ, ð, ł, ŀ, ħ, ŧ), so
+those spellings share the folded budget too; tailorings beyond them (non-Latin
+scripts, other collations) can still let a MySQL-backed instance tell a real
+account from an unknown name after ten failures. A login is refused when either budget is
 locked, and success or an admin unlock clears both. Lockouts are audited and an admin can lift
 one from the Users page. The state is in memory and per instance: a restart
 clears it (the recovery when every admin is locked out; a lock also expires by

@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/charlesng35/shellcn/internal/audit"
+	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/service"
@@ -261,4 +262,76 @@ func TestAStreamRegisteredAfterTheRestartScanGetsTheAccessVerdict(t *testing.T) 
 	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
 	close(held.release)
 	expectAccessEnded(t, <-done, "a stream registering after a save that ended its access")
+}
+
+// openHeldSink opens user's stream on c-op and parks it at its allowed audit,
+// before it registers; release lets it register.
+func openHeldSink(t *testing.T, h *harness, held *heldAudit, user string) (release func() *liveSink) {
+	t.Helper()
+	held.armed.Store(true)
+	done := make(chan *liveSink, 1)
+	go func() { done <- openSink(t, h, user, "c-op") }()
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never reached its allowed audit")
+	}
+	return func() *liveSink {
+		close(held.release)
+		return <-done
+	}
+}
+
+// A browser session that ended while its stream was still opening is caught
+// when the stream registers after a reach change: the stream closes with 4401,
+// sign in again, not the access-ended 4403 or a retryable restart, and the end
+// is audited as ended with its reason, since nothing was refused.
+func TestAStreamRegisteredAfterTheRestartScanOfASignedOutSessionGetsSignInAgain(t *testing.T) {
+	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newHarness(t, func(d *server.Deps) {
+		held.AuditStore = d.Store.Audit
+		d.Audit = audit.NewWriter(held)
+	})
+	grantView(t, h, "c-op", "viewer")
+	release := openHeldSink(t, h, held, "viewer")
+	if r := h.do(t, http.MethodPost, "/api/auth/logout", "viewer", nil); r.Status != http.StatusOK {
+		t.Fatalf("logout: %d %s", r.Status, r.Body)
+	}
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	expectSignInEnded(t, release(), "a stream registering after its session signed out")
+	expectEndedNotDenied(t, h, "viewer", "signed out")
+}
+
+func expectEndedNotDenied(t *testing.T, h *harness, user, reason string) {
+	t.Helper()
+	waitUntil(t, time.Second, func() bool { return len(streamAuditErrors(t, h, user, "tester.sink", "ended")) == 1 })
+	if got := streamAuditErrors(t, h, user, "tester.sink", "ended"); len(got) != 1 || !strings.Contains(got[0], reason) {
+		t.Fatalf("ended audit rows = %q, want one naming %q", got, reason)
+	}
+	if n := deniedRows(t, h, user, "tester.sink"); n != 0 {
+		t.Fatalf("a browser session's end was audited as %d denials", n)
+	}
+}
+
+// The same for a session that expired while its stream was opening: 4401, and
+// the end is audited as ended, not as a refused access.
+func TestAStreamRegisteredAfterTheRestartScanOfAnExpiredSessionEndsAsExpired(t *testing.T) {
+	held := &heldAudit{entered: make(chan struct{}), release: make(chan struct{})}
+	short := auth.NewSessionManager(time.Second)
+	h := newHarness(t, func(d *server.Deps) {
+		held.AuditStore = d.Store.Audit
+		d.Audit = audit.NewWriter(held)
+		d.SessionMgr = short
+	})
+	h.sessions["viewer"] = short.Create("viewer")
+	h.sessions["op"] = short.Create("op")
+	grantView(t, h, "c-op", "viewer")
+	h.sessions["viewer"] = short.Create("viewer")
+	release := openHeldSink(t, h, held, "viewer")
+	time.Sleep(1200 * time.Millisecond)
+	h.sessions["op"] = short.Create("op")
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"moved.local"}}`)
+	expectSignInEnded(t, release(), "a stream registering after its session expired")
+	h.sessions["admin"] = short.Create("admin")
+	expectEndedNotDenied(t, h, "viewer", "session expired")
 }

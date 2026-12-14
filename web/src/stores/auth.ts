@@ -33,6 +33,9 @@ export const useAuthStore = defineStore("auth", () => {
   const mfaReminder = ref(false);
   // Challenge token carried between the password and second-factor login steps.
   const pendingMfaToken = ref<string | null>(null);
+  // Why the browser session ended while the app was open (a stream closed
+  // with 4401), shown on the login page until the next sign-in.
+  const signInNotice = ref<string | null>(null);
   let bootstrapPromise: Promise<void> | null = null;
   const siblings = createAuthChannel(() => user.value?.id ?? "");
 
@@ -55,7 +58,12 @@ export const useAuthStore = defineStore("auth", () => {
     setCsrfToken(session.csrfToken);
     mfaReminder.value = session.mfaReminder;
     pendingMfaToken.value = null;
+    signInNotice.value = null;
     ready.value = true;
+  }
+
+  function endSignIn(notice: string): void {
+    signInNotice.value = notice;
   }
 
   function clear(): void {
@@ -163,6 +171,8 @@ export const useAuthStore = defineStore("auth", () => {
   return {
     user,
     ready,
+    signInNotice,
+    endSignIn,
     unreachable,
     mfaReminder,
     isAuthenticated,
