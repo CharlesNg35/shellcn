@@ -51,6 +51,7 @@ onMounted(load);
       My activity
     </h1>
     <AuditTable
+      export-path="/audit/me/export"
       :items="items"
       :total="total"
       :rows="rows"

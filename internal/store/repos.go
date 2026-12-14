@@ -404,7 +404,8 @@ func (s *gormAuditStore) Append(ctx context.Context, e *models.AuditEntry) error
 }
 
 func (s *gormAuditStore) List(ctx context.Context, f AuditFilter) ([]models.AuditEntry, error) {
-	q := s.db.WithContext(ctx).Model(&models.AuditEntry{}).Order("time DESC")
+	// id breaks ties in time, so offset pages neither repeat nor skip a row.
+	q := s.db.WithContext(ctx).Model(&models.AuditEntry{}).Order("time DESC").Order("id DESC")
 	q = applyAuditFilter(q, f)
 	if f.Limit > 0 {
 		q = q.Limit(f.Limit)

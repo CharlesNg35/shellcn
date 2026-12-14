@@ -68,6 +68,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("grants", func(t *testing.T) { testGrants(t, f.open(t)) })
 			t.Run("credentialReference", func(t *testing.T) { testCredentialReference(t, f.open(t)) })
 			t.Run("audit", func(t *testing.T) { testAudit(t, f.open(t)) })
+			t.Run("auditTies", func(t *testing.T) { testAuditPagesTiesStably(t, f.open(t)) })
 			t.Run("policies", func(t *testing.T) { testPolicies(t, f.open(t)) })
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
@@ -788,6 +789,37 @@ func testAudit(t *testing.T, s *store.Store) {
 	remaining, _ := s.Audit.List(ctx, store.AuditFilter{ConnectionID: "c1"})
 	if len(remaining) != 1 || remaining[0].ID != "a2" {
 		t.Errorf("delete before remaining: %+v", remaining)
+	}
+}
+
+// Rows written in the same instant still page by offset without repeating or
+// skipping one: a streamed audit export walks the log that way.
+func testAuditPagesTiesStably(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	same := time.Now().Truncate(time.Second)
+	const n = 30
+	for i := range n {
+		if err := s.Audit.Append(ctx, &models.AuditEntry{
+			ID: fmt.Sprintf("t%02d", (i*7)%n), Time: same, UserID: "u-tie", Event: "tie", Result: models.AuditAllowed,
+		}); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+	seen := map[string]bool{}
+	for offset := 0; offset < n; offset += 4 {
+		page, err := s.Audit.List(ctx, store.AuditFilter{UserID: "u-tie", Limit: 4, Offset: offset})
+		if err != nil {
+			t.Fatalf("page at %d: %v", offset, err)
+		}
+		for _, e := range page {
+			if seen[e.ID] {
+				t.Fatalf("row %s repeated at offset %d", e.ID, offset)
+			}
+			seen[e.ID] = true
+		}
+	}
+	if len(seen) != n {
+		t.Fatalf("offset pages covered %d of %d rows", len(seen), n)
 	}
 }
 

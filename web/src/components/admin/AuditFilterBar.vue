@@ -167,6 +167,7 @@ watch(
       >
         <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
       </Button>
+      <slot name="actions" />
     </div>
   </div>
 

@@ -295,6 +295,7 @@ func (s *Server) routes() chi.Router {
 			}
 
 			pr.Get("/audit/me", s.handleMyAudit)
+			pr.Get("/audit/me/export", s.handleMyAuditExport)
 
 			pr.Get("/me/preferences", s.handleListPreferences)
 			pr.Get("/me/preferences/{key}", s.handleGetPreference)
@@ -388,6 +389,7 @@ func (s *Server) routes() chi.Router {
 					ar.Post("/admin/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
 					ar.Post("/admin/users/{id}/unlock-login", s.handleAdminUnlockLogin)
 					ar.Get("/admin/users/{id}/audit", s.handleAdminUserAudit)
+					ar.Get("/admin/users/{id}/audit/export", s.handleAdminUserAuditExport)
 					ar.Get("/admin/users/{id}/connections", s.handleAdminUserConnections)
 					if s.deps.Invitations != nil {
 						ar.Get("/admin/email", s.handleAdminEmailStatus)
