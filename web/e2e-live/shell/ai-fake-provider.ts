@@ -9,6 +9,8 @@ export interface ChatRequestBody {
 export type Reply =
   | { kind: "answer"; text: string }
   | { kind: "status"; status: number; message: string }
+  // Streams text in deltaChars-sized deltas at about perSecond deltas a second.
+  | { kind: "stream"; text: string; deltaChars: number; perSecond: number }
   // Calls the first offered tool whose name matches, after delayMs.
   | {
       kind: "tool";
@@ -56,6 +58,31 @@ function callTool(
   res.end("data: [DONE]\n\n");
 }
 
+function streamText(
+  res: ServerResponse,
+  reply: Extract<Reply, { kind: "stream" }>,
+): void {
+  const deltas: string[] = [];
+  for (let i = 0; i < reply.text.length; i += reply.deltaChars) {
+    deltas.push(reply.text.slice(i, i + reply.deltaChars));
+  }
+  res.write(chunk({ role: "assistant", content: "" }, null));
+  const tickMs = 10;
+  const perTick = Math.max(1, Math.round((reply.perSecond * tickMs) / 1000));
+  let next = 0;
+  const timer = setInterval(() => {
+    const batch = deltas.slice(next, next + perTick);
+    next += batch.length;
+    res.write(batch.map((d) => chunk({ content: d }, null)).join(""));
+    if (next >= deltas.length) {
+      clearInterval(timer);
+      res.write(chunk({}, "stop"));
+      res.end("data: [DONE]\n\n");
+    }
+  }, tickMs);
+  res.on("close", () => clearInterval(timer));
+}
+
 // A minimal OpenAI-compatible endpoint: it answers each chat completion with
 // the next scripted reply and records what the model was sent.
 export class FakeProvider {
@@ -94,6 +121,10 @@ export class FakeProvider {
           return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
+        if (reply.kind === "stream") {
+          streamText(res, reply);
+          return;
+        }
         if (reply.kind === "tool") {
           const callId = `call_${this.requests.length}`;
           setTimeout(
