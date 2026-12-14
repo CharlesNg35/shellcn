@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import IconSelectButton from "@/panels/shared/IconSelectButton.vue";
 import { computed, ref, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
-import SelectButton from "primevue/selectbutton";
 import { useLocalStorage } from "@vueuse/core";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
@@ -170,27 +170,15 @@ defineExpose({ focus: () => root.value?.focus() });
           · {{ elapsedLabel(current.result.elapsedMs) }}</span
         >
       </span>
-      <SelectButton
+      <IconSelectButton
         v-if="current.result.rows.length"
         v-model="view"
         :options="viewOptions"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         size="small"
         class="ml-auto"
         aria-label="Result view"
         data-test="query-result-view"
-      >
-        <template #option="{ option }">
-          <AppIcon
-            :icon="{ type: 'lucide', value: option.icon }"
-            :size="14"
-            :title="option.label"
-          />
-          <span class="sr-only">{{ option.label }}</span>
-        </template>
-      </SelectButton>
+      />
       <Button
         v-if="current.result.rows.length"
         type="button"
