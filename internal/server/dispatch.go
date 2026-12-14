@@ -798,15 +798,21 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var accessEnded atomic.Bool
+	// The close frame goes out before the handler stops, or cancelling the
+	// stream's context would drop the socket without it.
+	closeWith := func(code websocket.StatusCode, reason string) func() {
+		return func() {
+			go func() {
+				_ = c.Close(code, reason)
+				cancel()
+			}()
+		}
+	}
+	endAccess := closeWith(accessEndedStatus, accessEndedReason)
 	defer s.trackLiveStream(streamCtx, res, func() {
 		accessEnded.Store(true)
-		// The close frame goes out before the handler stops, or cancelling the
-		// stream's context would drop the socket without it.
-		go func() {
-			_ = c.Close(accessEndedStatus, accessEndedReason)
-			cancel()
-		}()
-	})()
+		endAccess()
+	}, closeWith(websocket.StatusServiceRestart, settingsChangedReason))()
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
 		// NetConn lifts the read limit; without one a single frame can be as

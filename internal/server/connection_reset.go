@@ -6,13 +6,14 @@ import (
 	"github.com/coder/websocket"
 )
 
-// resetConnectionSessions closes a connection's live sessions after a change
-// to how it is reached. Streams they carried end with a retryable close, so
+// resetConnectionSessions closes a connection's live sessions and streams
+// after a change to how it is reached. Streams end with a retryable close, so
 // viewers reconnect with the new settings instead of reporting a lost
-// connection.
+// connection, and a reconnect the new settings refuse is refused at open.
 func (s *Server) resetConnectionSessions(connID string) {
 	v, _ := s.settingsGen.LoadOrStore(connID, new(atomic.Uint64))
 	v.(*atomic.Uint64).Add(1)
+	s.restartConnectionStreams(connID)
 	s.deps.Sessions.CloseConnection(connID)
 }
 

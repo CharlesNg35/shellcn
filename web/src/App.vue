@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
+import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterView, useRouter } from "vue-router";
 import { useToast } from "primevue/usetoast";
+import type { ToastMessageOptions } from "primevue/toast";
 import ConfirmDialog from "primevue/confirmdialog";
 import { setApiErrorHandler, type ApiError } from "./api/client";
 import { useAuthStore } from "./stores/auth";
-import { clearStoredScope } from "./stores/scope";
+import { clearStoredScope, useScopeStore } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
@@ -37,6 +38,18 @@ let removeAfterGuard: (() => void) | undefined;
 let removeErrorGuard: (() => void) | undefined;
 const API_ERROR_TOAST_DEDUPE_MS = 10_000;
 let lastApiErrorToast: { key: string; shownAt: number } | undefined;
+let apiErrorToasts: ToastMessageOptions[] = [];
+
+// A failure under the previous scope says nothing about the new one.
+const scope = useScopeStore();
+watch(
+  () => JSON.stringify(scope.byConnection),
+  () => {
+    for (const message of apiErrorToasts) toast.remove(message);
+    apiErrorToasts = [];
+    lastApiErrorToast = undefined;
+  },
+);
 
 function stopRouteLoading(): void {
   if (routeLoadingTimer) {
@@ -46,9 +59,11 @@ function stopRouteLoading(): void {
   routeLoading.value = false;
 }
 
+// A refused scope (a context without access) fails every list in one burst,
+// each with its own resource in the message: one "Not allowed" says it.
 function shouldShowApiErrorToast(err: ApiError): boolean {
   const now = Date.now();
-  const key = `${err.status}:${err.message}`;
+  const key = err.status === 403 ? "403" : `${err.status}:${err.message}`;
   if (
     lastApiErrorToast?.key === key &&
     now - lastApiErrorToast.shownAt < API_ERROR_TOAST_DEDUPE_MS
@@ -104,12 +119,14 @@ onMounted(() => {
       (err.status >= 500 && err.status !== 503)
     ) {
       if (!shouldShowApiErrorToast(err)) return;
-      toast.add({
-        severity: "error",
+      const message = {
+        severity: "error" as const,
         summary: err.status === 403 ? "Not allowed" : "Something went wrong",
         detail: err.message,
         life: 5000,
-      });
+      };
+      apiErrorToasts.push(message);
+      toast.add(message);
     }
   });
 });

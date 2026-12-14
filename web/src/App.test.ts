@@ -9,12 +9,13 @@ import { ApiError, reportApiError } from "./api/client";
 import { useDesktopViewport } from "./test/viewport";
 import App from "./App.vue";
 import { chunkError } from "./lib/chunkErrors";
-import { scopeStorageKey } from "./stores/scope";
+import { scopeStorageKey, useScopeStore } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
+const removeToast = vi.hoisted(() => vi.fn());
 
 vi.mock("primevue/usetoast", () => ({
-  useToast: () => ({ add: addToast }),
+  useToast: () => ({ add: addToast, remove: removeToast }),
 }));
 
 const connections = [
@@ -276,6 +277,34 @@ describe("App shell", () => {
     reportApiError(new ApiError(0, message));
     await flushPromises();
     expect(addToast).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a burst of refusals once and clears it when the scope changes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    addToast.mockClear();
+    removeToast.mockClear();
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "op", roles: ["viewer"] };
+    auth.ready = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    for (const kind of ["pods", "namespaces", "events"]) {
+      reportApiError(new ApiError(403, `${kind} is forbidden`));
+    }
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(1);
+
+    const scope = useScopeStore();
+    scope.configure("a", [{ param: "context" }]);
+    scope.set("a", "context", "prod");
+    await flushPromises();
+    expect(removeToast).toHaveBeenCalledWith(addToast.mock.calls[0]![0]);
   });
 
   it("forgets saved scope filters when the session expires", async () => {

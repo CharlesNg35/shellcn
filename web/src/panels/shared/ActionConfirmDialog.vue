@@ -10,6 +10,7 @@ import { dialogRoot, fieldHelp, fieldLabel } from "@/primevue/preset";
 import SchemaForm from "../form/SchemaForm.vue";
 import { needsWideDialog } from "../form/layout";
 import { useDirtyGuard } from "./useDirtyGuard";
+import ActiveScopeNote from "./ActiveScopeNote.vue";
 import { phraseMatches as matchesPhrase } from "./typedPhrase";
 import ActionPreviewList from "./ActionPreviewList.vue";
 import { PREVIEW_IDS_KEY, useActionPreview } from "./useActionPreview";
@@ -201,6 +202,7 @@ defineExpose({
       <p v-if="message" class="text-sm text-surface-600 dark:text-surface-300">
         {{ message }}
       </p>
+      <ActiveScopeNote :connection-id="connectionId" />
       <ActionPreviewList
         v-if="preview.active.value"
         :items="preview.items.value"

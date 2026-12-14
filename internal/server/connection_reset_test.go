@@ -113,3 +113,28 @@ func TestAReachChangeThatAlsoEndsAccessClosesWithTheAccessVerdict(t *testing.T) 
 		t.Fatal("the reach change left the owner's session open")
 	}
 }
+
+// A stream that never ends on its own (an exec, a log follow, a port-forward)
+// must not outlive a reach change: it ran on clients built from settings that
+// may no longer be allowed. It ends with the retryable close; another
+// connection's stream stays open.
+func TestAReachChangeEndsTheConnectionsOpenStreams(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections", "op", strings.NewReader(
+		`{"name":"other","protocol":"tester","transport":"direct","config":{"host":"a.local"}}`))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", resp.Status, resp.Body)
+	}
+	moved := openSink(t, h, "op", "c-op")
+	other := openSink(t, h, "op", createConnID(t, resp))
+
+	putConnection(t, h, "c-op", `{"name":"op","transport":"direct","config":{"host":"name-only.local"}}`)
+	if code := endsWithin(moved, 3*time.Second); code != websocket.StatusServiceRestart {
+		t.Fatalf("stream after a reach change: close %d, want %d (service restart)", code, websocket.StatusServiceRestart)
+	}
+	expectStillOpen(t, other, "another connection's stream")
+
+	again := openSink(t, h, "op", "c-op")
+	putConnection(t, h, "c-op", `{"name":"renamed","transport":"direct","config":{"host":"name-only.local"}}`)
+	expectStillOpen(t, again, "a stream across a rename")
+}
