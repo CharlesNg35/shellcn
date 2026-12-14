@@ -14,6 +14,7 @@ import type { TerminalOutput } from "./flowControl";
 import { terminalLogger } from "./logger";
 import type { TerminalDisplay } from "./preferences";
 import { terminalFontFamily, terminalTheme } from "./themes";
+import "./fonts/powerline.css";
 import {
   acquireWebglContext,
   hasHardwareWebgl,

@@ -1,5 +1,6 @@
 import { connectionSpecs } from "../connections";
 import { docker, targetContainer } from "../docker";
+import { snap } from "../snap";
 import { pluginManifest } from "../manifest";
 import {
   createConnection,
@@ -51,6 +52,32 @@ test("survives a burst of multi-byte UTF-8 output", async ({ page }) => {
   await typeInTerminal(page, "echo still-alive-$((3*3))");
   await expectShellPrints(page, "still-alive-9");
   expect(closes, "terminal websocket closed during output").toEqual([]);
+});
+
+test("draws Powerline glyphs from the bundled symbols font on the DOM renderer", async ({
+  page,
+}) => {
+  const domRenderer =
+    (await page.locator('.xterm[class*="xterm-dom-renderer-owner-"]').count()) >
+    0;
+  test.skip(!domRenderer, "WebGL draws Powerline glyphs itself");
+  await typeInTerminal(
+    page,
+    "printf '\\356\\202\\260 seg \\356\\202\\262 \\356\\202\\240 main\\n'; echo powerline-$((6*7))",
+  );
+  await expectShellPrints(page, "powerline-42");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...document.fonts].some(
+          (f) =>
+            f.family.replace(/"/g, "") === "ShellCN Powerline Symbols" &&
+            f.status === "loaded",
+        ),
+      ),
+    )
+    .toBe(true);
+  await snap(page, "powerline-glyphs");
 });
 
 test("survives invalid UTF-8 bytes in the output", async ({ page }) => {

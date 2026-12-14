@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ITheme } from "@xterm/xterm";
-import { darkTerminalTheme, lightTerminalTheme } from "./themes";
+import {
+  darkTerminalTheme,
+  lightTerminalTheme,
+  terminalFontFamily,
+} from "./themes";
 
 function luminance(hex: string): number {
   const channel = (i: number) => {
@@ -42,4 +46,18 @@ describe("terminal themes", () => {
       .filter(([, ratio]) => ratio < 4.5);
     expect(weak).toEqual([]);
   });
+});
+
+describe("terminalFontFamily", () => {
+  it.each([undefined, "Fira Code"])(
+    "keeps the Powerline fallback ahead of the generic family (custom %s)",
+    (custom) => {
+      const stack = terminalFontFamily(custom)
+        .split(",")
+        .map((f) => f.trim());
+      const symbols = stack.indexOf('"ShellCN Powerline Symbols"');
+      expect(symbols).toBeGreaterThan(0);
+      expect(symbols).toBeLessThan(stack.indexOf("monospace"));
+    },
+  );
 });
