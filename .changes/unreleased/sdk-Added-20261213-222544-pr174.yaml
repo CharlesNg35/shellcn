@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`webproxy.DefaultTrustedProxies` is loopback only.** Private and link-local networks are no longer trusted unless configured with `SetTrustedProxies`.'
+time: 2026-12-13T22:25:44.000000000Z

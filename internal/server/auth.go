@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	loginEvent  = "auth.login"
-	logoutEvent = "auth.logout"
-	mfaEvent    = "auth.mfa"
+	loginEvent = "auth.login"
+	// loginLockedEvent records a username locked after repeated failures.
+	loginLockedEvent = "auth.login.locked"
+	logoutEvent      = "auth.logout"
+	mfaEvent         = "auth.mfa"
 )
 
 type loginRequest struct {
@@ -95,6 +97,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
+	lockKeys := s.lockoutKeys(ctx, req.Username)
+	if s.loginLockout.locked(lockKeys...) {
+		s.auditAuth(ctx, models.User{Username: req.Username}, loginEvent, models.AuditDenied, errLoginLocked)
+		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: tooManyAttempts})
+		return
+	}
 	user, err := s.deps.Auth.Authenticate(ctx, req.Username, req.Password)
 	if err != nil {
 		// Collapse "account disabled" into the generic invalid-credentials
@@ -104,9 +112,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			err = auth.ErrInvalidCredentials
 		}
 		s.auditAuth(ctx, models.User{Username: req.Username}, loginEvent, models.AuditDenied, err)
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			if d := s.loginLockout.fail(lockKeys...); d > 0 {
+				s.auditAuth(ctx, models.User{Username: req.Username}, loginLockedEvent, models.AuditDenied, fmt.Errorf("%w for %s after repeated failed passwords", errLoginLocked, d))
+			}
+		}
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.loginLockout.clear(lockKeys...)
 	// 2FA-enabled accounts get a challenge, not a session — the session is only
 	// minted once the second factor is verified.
 	if user.TOTPEnabled && s.deps.TwoFactor != nil {
@@ -118,6 +132,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.auditAuth(ctx, user, loginEvent, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, loginResponse{Session: session})
 }
+
+var errLoginLocked = errors.New("sign-in temporarily locked")
+
+const tooManyAttempts = "too many attempts; try again later"
 
 // handleLoginMFA completes a two-step login: it verifies the challenge token and
 // the second-factor code, then mints the session.

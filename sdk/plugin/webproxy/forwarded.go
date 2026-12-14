@@ -13,21 +13,47 @@ import (
 // over its broker conn, which nothing but the gateway can reach.
 const BrokerPeer = "broker"
 
+// Only this host is a proxy by default: trusting private networks would let
+// any LAN or container-bridge client write the address it is logged and rate
+// limited under. Deployments behind a proxy elsewhere list it explicitly.
 var defaultTrustedProxies = []netip.Prefix{
 	netip.MustParsePrefix("127.0.0.0/8"),
 	netip.MustParsePrefix("::1/128"),
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("fc00::/7"),
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("fe80::/10"),
 }
 
 var trustedProxies atomic.Pointer[[]netip.Prefix]
 
+// ClientIPHeader names the one header ClientIP reads the proxy chain from.
+type ClientIPHeader string
+
+const (
+	HeaderXForwardedFor ClientIPHeader = "x-forwarded-for"
+	HeaderForwarded     ClientIPHeader = "forwarded"
+	HeaderXRealIP       ClientIPHeader = "x-real-ip"
+)
+
+var clientIPHeader atomic.Value
+
+// SetClientIPHeader picks the header the front proxy writes the client
+// address to; "" restores X-Forwarded-For. Only that header is read: another
+// one may come from the client untouched, because a proxy only rewrites the
+// header it is configured for. The gateway calls it once at startup.
+func SetClientIPHeader(h ClientIPHeader) {
+	if h == "" {
+		h = HeaderXForwardedFor
+	}
+	clientIPHeader.Store(h)
+}
+
+func currentClientIPHeader() ClientIPHeader {
+	if h, ok := clientIPHeader.Load().(ClientIPHeader); ok {
+		return h
+	}
+	return HeaderXForwardedFor
+}
+
 // DefaultTrustedProxies are the networks believed when none are configured:
-// loopback, private and link-local addresses.
+// loopback only.
 func DefaultTrustedProxies() []netip.Prefix {
 	return slices.Clone(defaultTrustedProxies)
 }
@@ -60,6 +86,10 @@ func TrustedPeer(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
+	return trustedAddr(addr)
+}
+
+func trustedAddr(addr netip.Addr) bool {
 	addr = addr.WithZone("").Unmap()
 	prefixes := defaultTrustedProxies
 	if p := trustedProxies.Load(); p != nil {
@@ -73,28 +103,28 @@ func TrustedPeer(r *http.Request) bool {
 	return false
 }
 
-// ClientIP is the browser's address: the forwarded one when the peer is
-// trusted, otherwise the peer itself.
+// ClientIP is the browser's address, with IPv4-mapped IPv6 addresses given as
+// IPv4. From an untrusted peer it is the peer itself and forwarding headers
+// are ignored. From a trusted proxy it reads the configured header (see
+// SetClientIPHeader) and walks its chain from the right, skipping trusted
+// proxies, and takes the first untrusted hop: proxies append, so everything
+// left of that hop may have been written by the client. A chain of only
+// trusted hops yields the deepest one, the LAN client behind them.
 func ClientIP(r *http.Request) string {
 	peer := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(peer); err == nil {
 		peer = h
 	}
 	if TrustedPeer(r) {
-		for _, v := range []string{
-			forwardedParam(r.Header.Get("Forwarded"), "for"),
-			firstListValue(r.Header.Get("X-Forwarded-For")),
-			firstListValue(r.Header.Get("X-Real-IP")),
-		} {
-			if ip := parseForwardedIP(v); ip != "" {
-				return ip
-			}
+		if ip := forwardedClient(forwardedChain(r)); ip != "" {
+			return ip
 		}
 	}
-	if _, err := netip.ParseAddr(strings.Trim(peer, "[]")); err != nil {
+	addr, err := netip.ParseAddr(strings.Trim(peer, "[]"))
+	if err != nil {
 		return ""
 	}
-	return strings.Trim(peer, "[]")
+	return addr.WithZone("").Unmap().String()
 }
 
 // ClientProto is the scheme the browser used, taking forwarded values only from
@@ -158,5 +188,54 @@ func parseForwardedIP(v string) string {
 	if err != nil {
 		return ""
 	}
-	return addr.String()
+	return addr.WithZone("").Unmap().String()
+}
+
+// forwardedChain lists the forwarded client hops, oldest first, from the
+// configured header only.
+func forwardedChain(r *http.Request) []string {
+	switch currentClientIPHeader() {
+	case HeaderForwarded:
+		var hops []string
+		for _, element := range splitList(strings.Join(r.Header.Values("Forwarded"), ",")) {
+			hops = append(hops, forwardedParam(element, "for"))
+		}
+		return hops
+	case HeaderXRealIP:
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			return []string{xri}
+		}
+		return nil
+	default:
+		return splitList(strings.Join(r.Header.Values("X-Forwarded-For"), ","))
+	}
+}
+
+func forwardedClient(hops []string) string {
+	deepest := ""
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := parseForwardedIP(hops[i])
+		if ip == "" {
+			// An unparseable hop (obfuscated "unknown", garbage) ends what
+			// the trusted chain vouches for.
+			return deepest
+		}
+		addr, _ := netip.ParseAddr(ip)
+		if !trustedAddr(addr) {
+			return ip
+		}
+		deepest = ip
+	}
+	return deepest
+}
+
+func splitList(v string) []string {
+	parts := strings.Split(v, ",")
+	out := parts[:0]
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

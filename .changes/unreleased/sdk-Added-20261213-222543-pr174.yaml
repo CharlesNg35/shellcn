@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`webproxy.ClientIP` walks the proxy chain from the right.** From a trusted peer it reads only the header `SetClientIPHeader` names (`HeaderXForwardedFor` by default, `HeaderForwarded`, `HeaderXRealIP`) and takes the first hop, counted from the right, that is not a trusted proxy; a chain of trusted hops yields its deepest hop. It used to take the leftmost value, which the client can write: `X-Forwarded-For: 127.0.0.1, 203.0.113.9` now gives `203.0.113.9`. IPv4-mapped addresses are returned as IPv4.'
+time: 2026-12-13T22:25:43.000000000Z

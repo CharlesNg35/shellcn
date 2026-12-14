@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"testing"
 
 	"github.com/charlesng35/shellcn/internal/auth"
@@ -42,5 +44,23 @@ func TestBootstrapAdminRejectsWeakConfiguredPassword(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("weak configured bootstrap password should fail")
+	}
+}
+
+func TestMetricsListenerOnABusyDerivedPortIsSkipped(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = busy.Close() }()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := http.NotFoundHandler()
+
+	srv, err := startMetricsListener(logger, config.MetricsListener{Addr: busy.Addr().String(), Auto: true}, handler)
+	if err != nil || srv != nil {
+		t.Fatalf("a busy derived port must be skipped, not fatal: %v %v", srv, err)
+	}
+	if _, err := startMetricsListener(logger, config.MetricsListener{Addr: busy.Addr().String()}, handler); err == nil {
+		t.Fatal("a busy explicit metrics_addr must fail startup")
 	}
 }
