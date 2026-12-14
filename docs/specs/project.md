@@ -1523,10 +1523,12 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   but it can push requests past a front proxy's header size limit, which then
   answers 400 until the user clears the site's cookies. A request that reaches
   ShellCN with more than 16 session or proxy cookies (a browser sends at most one
-  per path, so the rest were planted) is refused with `Clear-Site-Data:
-  "cookies"`, which signs the user out and ends the flood; a flood of other cookie
-  names, or one the front proxy refuses first, still needs the cookies cleared by
-  hand. A ShellCN user who can open
+  per path, so the rest were planted) is refused, and the response expires
+  ShellCN's own cookie names on every path and parent domain that request
+  matched. That signs the user out and ends the flood without touching other
+  apps' cookies on the domain (`Clear-Site-Data` would sign the user out of every
+  app on the registrable domain). A flood of other cookie names, or one the front
+  proxy refuses first, still needs the cookies cleared by hand. A ShellCN user who can open
   a connection can also hand another user of that same connection a
   `proxy-auth` link minted by themselves; following it swaps that connection's
   proxy session to the sender's identity. Both users already reach the same

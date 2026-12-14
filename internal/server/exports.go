@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -94,8 +93,8 @@ func (s *Server) handleMintExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req exportRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(&req); err != nil || req.RouteID == "" {
-		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
+	if err := decodeTicketRequest(w, r, &req); err != nil || req.RouteID == "" {
+		writeError(w, s.deps.Logger, ticketRequestError(err))
 		return
 	}
 	query, err := url.ParseQuery(req.Query)
@@ -134,7 +133,7 @@ func (s *Server) handleMintExport(w http.ResponseWriter, r *http.Request) {
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Session: sessionDigest(ctx), Body: body,
 	})
 	if err != nil {
-		writeError(w, s.deps.Logger, err)
+		s.writeMintError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, exportTicketResponse{ID: id, Ticket: token, ExpiresAt: expires})

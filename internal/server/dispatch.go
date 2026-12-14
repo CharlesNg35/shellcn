@@ -559,11 +559,14 @@ func (s *Server) callRoute(ctx context.Context, user models.User, connID, routeI
 // the connection, so the browser does not keep a truncated file as complete.
 func (s *Server) serveDownload(ctx context.Context, w http.ResponseWriter, r *http.Request, res resolved, params map[string]string, dl *plugin.Download) {
 	sent, err := s.writeDownload(w, r, dl)
+	// A client that leaves cancels ctx, and that is exactly the download whose
+	// row must still be written.
+	actx := context.WithoutCancel(ctx)
 	if err == nil {
-		s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
+		s.auditEventParams(actx, res, models.AuditAllowed, params, nil)
 		return
 	}
-	s.auditEventParams(ctx, res, models.AuditError, params, fmt.Errorf("download stopped after %d bytes: %w", sent, err))
+	s.auditEventParams(actx, res, models.AuditError, params, fmt.Errorf("download stopped after %d bytes: %w", sent, err))
 	var broken *streamBreak
 	if errors.As(err, &broken) && !isBenignStreamError(broken.err) {
 		if s.deps.Logger != nil {

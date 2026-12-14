@@ -53,7 +53,8 @@ import (
 // A "-dev" (or any non-release) value disables the update check.
 var version = "v0.1.0-dev"
 
-// revocationPruneEvery is how often expired sign-outs are dropped.
+// revocationPruneEvery is how often expired sign-outs and download links are
+// dropped.
 const revocationPruneEvery = 10 * time.Minute
 
 func main() {
@@ -370,6 +371,12 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	}
 	sessionMgr := auth.NewSessionManagerWithKey(cfg.Auth.SessionTTLDuration(), authKey)
 	sessionMgr.UseRevocationStore(st.RevokedSessions)
+	tickets := auth.NewTicketStore(auth.TicketStoreOptions{
+		SigningKey: authKey,
+		Leases:     leases,
+		Instance:   instance,
+		Downloads:  st.DownloadTickets,
+	})
 	stopRevocationPrune := make(chan struct{})
 	defer close(stopRevocationPrune)
 	go func() {
@@ -383,6 +390,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 				if err := sessionMgr.Prune(context.Background(), time.Now()); err != nil {
 					logger.Warn("pruning expired sign-outs failed", "err", err)
 				}
+				if err := tickets.PurgeExpiredDownloads(context.Background()); err != nil {
+					logger.Warn("purging expired download links failed", "err", err)
+				}
 			}
 		}
 	}()
@@ -392,12 +402,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Sessions:   sessions,
 		Auth:       auth.NewLocalAuthenticator(st.Users),
 		SessionMgr: sessionMgr,
-		Tickets: auth.NewTicketStore(auth.TicketStoreOptions{
-			SigningKey: authKey,
-			Leases:     leases,
-			Instance:   instance,
-			Downloads:  st.DownloadTickets,
-		}),
+		Tickets:    tickets,
 		ArtifactTickets: auth.NewTicketStore(auth.TicketStoreOptions{
 			TTL:        service.DefaultEnrollmentTTL,
 			SigningKey: authKey,

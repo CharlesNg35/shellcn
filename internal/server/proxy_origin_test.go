@@ -343,12 +343,18 @@ func TestProxyCookieFixationIsRefused(t *testing.T) {
 	}
 }
 
-func TestCookieFloodIsRefusedAndClearedOnBothOrigins(t *testing.T) {
+func TestCookieFloodIsRefusedAndOnlyShellCNCookiesExpired(t *testing.T) {
 	h := newHarness(t)
 	_, client := h.openProxy(t, "op", "c-op", "/app")
 	mine := proxyCookieOf(t, h, client, "c-op")
 	app := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID}
-	send := func(url string, extra int, cookies ...*http.Cookie) (int, string) {
+	foreign := &http.Cookie{Name: "sso_session", Value: "other-app"}
+	type reply struct {
+		status  int
+		header  http.Header
+		cookies []*http.Cookie
+	}
+	send := func(url string, extra int, cookies ...*http.Cookie) reply {
 		req, _ := http.NewRequest(http.MethodGet, url, nil)
 		for i := range extra {
 			req.AddCookie(&http.Cookie{Name: auth.ProxyCookieName, Value: fmt.Sprintf("junk-%d", i)})
@@ -361,16 +367,36 @@ func TestCookieFloodIsRefusedAndClearedOnBothOrigins(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		return resp.StatusCode, resp.Header.Get("Clear-Site-Data")
+		return reply{resp.StatusCode, resp.Header, resp.Cookies()}
 	}
 	proxyURL := h.proxy.URL + "/api/connections/c-op/proxy/app"
-	if status, _ := send(proxyURL, 3, mine); status != http.StatusOK {
-		t.Fatalf("a few stray cookies must not lock the user out: %d", status)
+	if got := send(proxyURL, 3, mine); got.status != http.StatusOK {
+		t.Fatalf("a few stray cookies must not lock the user out: %d", got.status)
 	}
-	for _, url := range []string{proxyURL, h.ts.URL + "/api/auth/me"} {
-		status, cleared := send(url, server.MaxAuthCookies, mine, app)
-		if status != http.StatusBadRequest || cleared != `"cookies"` {
-			t.Errorf("%s with a flood of planted cookies: got %d, Clear-Site-Data %q", url, status, cleared)
+	for url, want := range map[string]string{
+		proxyURL:                  "/api/connections/c-op/proxy/",
+		h.ts.URL + "/api/auth/me": "/api/auth/",
+	} {
+		got := send(url, server.MaxAuthCookies, mine, app, foreign)
+		if got.status != http.StatusBadRequest || got.header.Get("Clear-Site-Data") != "" {
+			t.Errorf("%s: got %d, Clear-Site-Data %q; want 400 and no site-wide clearing", url, got.status, got.header.Get("Clear-Site-Data"))
+		}
+		expired := map[string]bool{}
+		for _, c := range got.cookies {
+			if c.MaxAge >= 0 {
+				t.Errorf("%s set cookie %s instead of expiring it", url, c.Name)
+			}
+			expired[c.Name+" "+c.Path] = true
+		}
+		for _, key := range []string{auth.ProxyCookieName + " /", auth.ProxyCookieName + " " + want, auth.SessionCookieName + " /", auth.SessionCookieName + " " + want} {
+			if !expired[key] {
+				t.Errorf("%s: no expiry for %q among %v", url, key, expired)
+			}
+		}
+		for key := range expired {
+			if strings.HasPrefix(key, "sso_session") {
+				t.Errorf("%s expired another app's cookie %q", url, key)
+			}
 		}
 	}
 }

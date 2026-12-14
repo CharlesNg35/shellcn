@@ -17,6 +17,10 @@ type DownloadTicketStore interface {
 	Create(ctx context.Context, t *models.DownloadTicket, now time.Time) error
 	Take(ctx context.Context, ticketHash string, now time.Time) (models.DownloadTicket, error)
 	DeleteByConnection(ctx context.Context, connectionID string) error
+	// CountOpen counts a user's tickets that are neither taken nor expired.
+	CountOpen(ctx context.Context, userID string, now time.Time) (int64, error)
+	// DeleteExpired drops expired tickets, bodies included.
+	DeleteExpired(ctx context.Context, now time.Time) error
 }
 
 type gormDownloadTicketStore struct{ db *gorm.DB }
@@ -60,6 +64,16 @@ func (s *gormDownloadTicketStore) DeleteByConnection(ctx context.Context, connec
 	return s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Delete(&models.DownloadTicket{}).Error
 }
 
+func (s *gormDownloadTicketStore) CountOpen(ctx context.Context, userID string, now time.Time) (int64, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&models.DownloadTicket{}).Where("user_id = ? AND expires_at > ?", userID, now).Count(&n).Error
+	return n, err
+}
+
+func (s *gormDownloadTicketStore) DeleteExpired(ctx context.Context, now time.Time) error {
+	return s.db.WithContext(ctx).Where("expires_at <= ?", now).Delete(&models.DownloadTicket{}).Error
+}
+
 type memDownloadTicketStore struct {
 	mu sync.Mutex
 	m  map[string]models.DownloadTicket
@@ -94,6 +108,29 @@ func (s *memDownloadTicketStore) DeleteByConnection(_ context.Context, connectio
 	defer s.mu.Unlock()
 	for k, v := range s.m {
 		if v.ConnectionID == connectionID {
+			delete(s.m, k)
+		}
+	}
+	return nil
+}
+
+func (s *memDownloadTicketStore) CountOpen(_ context.Context, userID string, now time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, t := range s.m {
+		if t.UserID == userID && now.Before(t.ExpiresAt) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *memDownloadTicketStore) DeleteExpired(_ context.Context, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, v := range s.m {
+		if !now.Before(v.ExpiresAt) {
 			delete(s.m, k)
 		}
 	}

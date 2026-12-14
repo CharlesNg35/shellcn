@@ -34,6 +34,13 @@ type DownloadTicket struct {
 
 var errNoDownloadStore = errors.New("auth: download tickets need a download ticket store")
 
+// MaxOpenTickets bounds the download and export tickets one user may hold
+// unredeemed, so minting cannot fill the store.
+const MaxOpenTickets = 32
+
+// ErrTooManyTickets is returned when a user already holds MaxOpenTickets.
+var ErrTooManyTickets = errors.New("too many open download links")
+
 // MintDownload stores t and returns an opaque single-use ticket for it. The
 // invocation stays on the server: only the ticket travels in the download URL,
 // so a request body never reaches access logs or URL length limits.
@@ -52,6 +59,13 @@ func (s *TicketStore) mintStored(ctx context.Context, purpose string, ttl time.D
 		return "", time.Time{}, errNoDownloadStore
 	}
 	now := time.Now()
+	open, err := s.downloads.CountOpen(ctx, t.UserID, now)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if open >= MaxOpenTickets {
+		return "", time.Time{}, ErrTooManyTickets
+	}
 	expiresAt = now.Add(ttl)
 	token = randomToken()
 	err = s.downloads.Create(ctx, &models.DownloadTicket{
@@ -110,4 +124,12 @@ func (s *TicketStore) redeemStored(ctx context.Context, purpose, token, connecti
 func downloadTicketHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// PurgeExpiredDownloads drops expired download and export tickets.
+func (s *TicketStore) PurgeExpiredDownloads(ctx context.Context) error {
+	if s.downloads == nil {
+		return nil
+	}
+	return s.downloads.DeleteExpired(ctx, time.Now())
 }

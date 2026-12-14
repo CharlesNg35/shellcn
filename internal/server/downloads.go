@@ -2,8 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -28,8 +28,8 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 	connID := chi.URLParam(r, "id")
 
 	var req downloadTicketRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(&req); err != nil || req.RouteID == "" {
-		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
+	if err := decodeTicketRequest(w, r, &req); err != nil || req.RouteID == "" {
+		writeError(w, s.deps.Logger, ticketRequestError(err))
 		return
 	}
 	res, err := s.resolveRoute(ctx, user, connID, req.RouteID, req.Params)
@@ -49,7 +49,7 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Params: req.Params, Body: req.Body,
 	})
 	if err != nil {
-		writeError(w, s.deps.Logger, err)
+		s.writeMintError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, ticketResponse{Ticket: token, ExpiresAt: expires})
@@ -122,4 +122,31 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveDownload(ctx, w, r, res, params, dl)
+}
+
+// maxTicketRequest bounds a download or export mint request. The invocation is
+// stored until redeemed, and real downloads carry a few paths or a query, not
+// megabytes.
+const maxTicketRequest = 1 << 20
+
+// writeMintError answers a refused mint: too many open links is 429, a body
+// past maxTicketRequest is 413.
+func (s *Server) writeMintError(w http.ResponseWriter, err error) {
+	if errors.Is(err, auth.ErrTooManyTickets) {
+		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: fmt.Sprintf("you have %d download links not yet used; wait a minute for them to expire", auth.MaxOpenTickets)})
+		return
+	}
+	writeError(w, s.deps.Logger, err)
+}
+
+func decodeTicketRequest(w http.ResponseWriter, r *http.Request, into any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTicketRequest)).Decode(into)
+}
+
+func ticketRequestError(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return fmt.Errorf("%w: a download request is limited to %d KiB", plugin.ErrTooLarge, maxTicketRequest>>10)
+	}
+	return plugin.ErrInvalidInput
 }

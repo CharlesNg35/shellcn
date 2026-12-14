@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -272,16 +273,20 @@ func (testPlugin) Routes() []plugin.Route {
 			ID: "tester.export", Method: plugin.MethodPost, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.export",
 			Handle: func(rc *plugin.RequestContext) (any, error) {
 				var body struct {
-					Name string `json:"name"`
-					Fail bool   `json:"fail"`
+					Name    string `json:"name"`
+					Fail    bool   `json:"fail"`
+					Endless bool   `json:"endless"`
 				}
 				if err := rc.Bind(&body); err != nil {
 					return nil, err
 				}
 				var src io.Reader = strings.NewReader("part-one;")
-				if body.Fail {
+				switch {
+				case body.Fail:
 					src = io.MultiReader(src, iotest.ErrReader(errors.New("backend dropped")))
-				} else {
+				case body.Endless:
+					src = io.MultiReader(src, zeros{})
+				default:
 					src = io.MultiReader(src, strings.NewReader("part-two"))
 				}
 				return &plugin.Download{Name: body.Name, MIME: "application/zip", Size: -1, Body: io.NopCloser(src)}, nil
@@ -1026,6 +1031,78 @@ func TestDownloadAuditRecordsHowTheTransferEnded(t *testing.T) {
 	}
 	if broken.Result != models.AuditError || !strings.Contains(broken.Error, "download stopped after 9 bytes") {
 		t.Fatalf("a download that broke part way must be audited as an error with the bytes sent: %+v", rows)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// A client that leaves part way cancels the request context; the audit row
+// for the download must still reach a store that honours the context.
+func TestADownloadTheClientAbortsIsStillAudited(t *testing.T) {
+	sqlite, err := store.Open(store.Config{Driver: store.DriverSQLite, DSN: filepath.Join(t.TempDir(), "audit.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, func(d *server.Deps) { d.Audit = audit.NewWriter(sqlite.Audit) })
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"big.bin","endless":true}}`)
+	req, err := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/downloads?ticket="+ticket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
+	resp, err := h.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.CopyN(io.Discard, resp.Body, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rows, err := sqlite.Audit.List(context.Background(), store.AuditFilter{ConnectionID: "c-op"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []models.AuditEntry
+		for _, row := range rows {
+			if row.RouteID == "tester.export" {
+				got = append(got, row)
+			}
+		}
+		if len(got) == 1 {
+			if got[0].Result != models.AuditError || !strings.Contains(got[0].Error, "download stopped after") {
+				t.Fatalf("an aborted download must be audited as stopped part way: %+v", got[0])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the aborted download left %d audit rows, want 1", len(got))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestDownloadLinksAreBoundedInSizeAndCountPerUser(t *testing.T) {
+	h := newHarness(t)
+	big := `{"routeId":"tester.export","body":{"name":"` + strings.Repeat("x", 1<<20) + `"}}`
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(big)); resp.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a mint request past 1 MiB: %d %s", resp.Status, resp.Body)
+	}
+	for range auth.MaxOpenTickets {
+		mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"a.zip"}}`)
+	}
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.export","body":{"name":"a.zip"}}`)); resp.Status != http.StatusTooManyRequests {
+		t.Fatalf("a mint past the open-link cap: %d %s", resp.Status, resp.Body)
+	}
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-view/downloads", "viewer", strings.NewReader(`{"routeId":"tester.export","body":{"name":"a.zip"}}`)); resp.Status != http.StatusCreated {
+		t.Fatalf("another user's cap is their own: %d %s", resp.Status, resp.Body)
 	}
 }
 

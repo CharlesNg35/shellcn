@@ -206,7 +206,7 @@ func (s *Server) routes() chi.Router {
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
 	}
-	r.Use(refuseCookieFlood)
+	r.Use(s.refuseCookieFlood)
 
 	// Health is public; metrics on this listener need the scrape token.
 	if s.deps.Health != nil {

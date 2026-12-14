@@ -1175,4 +1175,24 @@ func testDownloadTickets(t *testing.T, s *store.Store) {
 	if n != 1 {
 		t.Fatalf("concurrent takes of one ticket: %d succeeded, want exactly 1", n)
 	}
+
+	open := &models.DownloadTicket{TicketHash: "h4", Purpose: "download_ticket", UserID: "u9", ConnectionID: "c1", RouteID: "r", ExpiresAt: now.Add(time.Minute)}
+	stale := &models.DownloadTicket{TicketHash: "h5", Purpose: "download_ticket", UserID: "u9", ConnectionID: "c1", RouteID: "r", ExpiresAt: now.Add(time.Second)}
+	for _, tk := range []*models.DownloadTicket{open, stale} {
+		if err := s.DownloadTickets.Create(ctx, tk, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.DownloadTickets.CountOpen(ctx, "u9", now.Add(2*time.Second)); err != nil || n != 1 {
+		t.Fatalf("open tickets = %d %v, want only the unexpired one", n, err)
+	}
+	if err := s.DownloadTickets.DeleteExpired(ctx, now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DownloadTickets.Take(ctx, "h5", now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an expired ticket must be purged with its body: %v", err)
+	}
+	if got, err := s.DownloadTickets.Take(ctx, "h4", now); err != nil || got.UserID != "u9" {
+		t.Fatalf("the purge must keep a live ticket: %+v %v", got, err)
+	}
 }
