@@ -261,6 +261,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("controls", array(streamControl())),
 				prop("maxPanes", number()),
 				prop("confirm", boolProp()),
+				prop("changes", boolProp()),
 				prop("shell", enum("posix")),
 				prop("snippets", PanelConfigProperty{
 					Type:       "object",

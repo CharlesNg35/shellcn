@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: A write run in the Redis console refreshes the Keys tab, which kept showing the keys from before the command
+time: 2026-12-14T05:00:00.000000+00:00

@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: TerminalBridge.Changed and TerminalConfig.Changes let a terminal stream report that a command changed the connection's data, so the connection's other panels refresh
+time: 2026-12-14T05:00:00.000000+00:00

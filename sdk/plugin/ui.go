@@ -815,6 +815,11 @@ type TerminalConfig struct {
 	// (TerminalBridge.Confirm). Only a stream that escapes everything else it
 	// writes may declare it, so its upstream cannot open dialogs of its own.
 	Confirm bool `json:"confirm,omitempty"`
+	// Changes lets the stream report that it changed the connection's data
+	// (TerminalBridge.Changed), so the connection's other panels refresh.
+	// Like Confirm, only a stream that escapes everything else it writes may
+	// declare it.
+	Changes bool `json:"changes,omitempty"`
 	// Shell declares what the stream runs. Only a TerminalShellPOSIX stream
 	// gets text typed into it on the user's behalf when a session starts (the
 	// shell folder hook); leave it empty unless every session is a POSIX shell,

@@ -335,3 +335,58 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await del.getByRole("button", { name: "Run DEL" }).click();
   await expect.poll(() => matchCount(page, "(integer) 1")).toBe(1);
 });
+
+test("a write in the console refreshes the key tree it left open, a read does not", async ({
+  page,
+}) => {
+  const key = uniqueName("console:changed");
+  let listings = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("redis.keys.list")) listings++;
+  });
+  const keysTab = page.getByRole("tab", { name: "Keys" });
+  const consoleTab = page.getByRole("tab", { name: "Console" });
+  await openConnection(page, writable);
+  await keysTab.click();
+  await expect(
+    page.getByRole("button", { name: "Refresh keys" }),
+  ).toBeEnabled();
+  await page.waitForLoadState("networkidle");
+
+  await consoleTab.click();
+  await waitConnected(page);
+  await terminal(page).click();
+  let before = listings;
+  await page.keyboard.type(`EXISTS ${key}`);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 0")).toBeGreaterThan(0);
+  await closeFind(page);
+  await keysTab.click();
+  await page.waitForTimeout(1000);
+  expect(listings, "a read leaves the tree alone").toBe(before);
+
+  await consoleTab.click();
+  await terminal(page).click();
+  before = listings;
+  await page.keyboard.type(`SET ${key} v`);
+  await page.keyboard.press("Enter");
+  await confirmDialog(page, "SET")
+    .getByRole("button", { name: "Run SET" })
+    .click();
+  await expect.poll(() => matchCount(page, "OK")).toBeGreaterThan(0);
+  await closeFind(page);
+  await keysTab.click();
+  await expect
+    .poll(() => listings, { message: "the tree reloads its keys" })
+    .toBeGreaterThan(before);
+  await snap(page, "redis-keys-after-console-write");
+
+  await consoleTab.click();
+  await terminal(page).click();
+  await page.keyboard.type(`DEL ${key}`);
+  await page.keyboard.press("Enter");
+  await confirmDialog(page, "DEL")
+    .getByRole("button", { name: "Run DEL" })
+    .click();
+  await expect.poll(() => matchCount(page, "(integer) 1")).toBeGreaterThan(0);
+});

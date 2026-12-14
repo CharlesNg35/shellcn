@@ -25,10 +25,17 @@ const cancelLine = "\x1b[F^C\r"
 // confirmed it.
 type asker func(held confirmationError) bool
 
+// turn is what a console line may do besides print: ask the user, and report
+// that it changed the data so the connection's other panels refresh.
+type turn struct {
+	ask     asker
+	changed func()
+}
+
 // consoleHandler runs console lines and completes them on Tab. complete
 // returns the new line and cursor plus text to print above the prompt.
 type consoleHandler struct {
-	run      func(command string, ask asker) string
+	run      func(command string, t turn) string
 	complete func(line string, pos int) (string, int, string)
 	// dialog asks through the panel's confirmation dialog (its manifest
 	// declares TerminalConfig.Confirm) instead of a prompt on the line.
@@ -169,7 +176,15 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		if command == "" {
 			continue
 		}
-		if err := writeConsole(out, h.run(command, ask)); err != nil {
+		changed := false
+		reply := h.run(command, turn{ask: ask, changed: func() { changed = true }})
+		if err := writeConsole(out, reply); err != nil {
+			return err
+		}
+		if !changed {
+			continue
+		}
+		if err := bridge.Changed(); err != nil {
 			return err
 		}
 	}

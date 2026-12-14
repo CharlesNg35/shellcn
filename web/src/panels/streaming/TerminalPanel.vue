@@ -80,6 +80,7 @@ const paneConfig = computed<Record<string, unknown> & TerminalPanelConfig>(
     search: cfg.value.search,
     controls: cfg.value.controls,
     confirm: cfg.value.confirm,
+    changes: cfg.value.changes,
     shell: cfg.value.shell,
   }),
 );

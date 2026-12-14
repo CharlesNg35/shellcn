@@ -24,6 +24,7 @@ import { useStream } from "@/composables/useStream";
 import { useSlowFlag } from "@/composables/useSlowFlag";
 import ActionConfirmDialog from "../../shared/ActionConfirmDialog.vue";
 import { TERMINAL_CONFIRM_OSC, useTerminalConfirm } from "./useTerminalConfirm";
+import { TERMINAL_CHANGED_OSC, terminalChanged } from "./terminalChanged";
 import { useTheme } from "@/composables/useTheme";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
@@ -188,6 +189,11 @@ function oscHandlers(): Record<number, (data: string) => boolean> {
     },
   };
   if (cfg.value?.confirm) handlers[TERMINAL_CONFIRM_OSC] = confirm.handle;
+  if (cfg.value?.changes)
+    handlers[TERMINAL_CHANGED_OSC] = terminalChanged(
+      () => props.connectionId,
+      () => props.source?.routeId ?? "",
+    );
   return handlers;
 }
 
