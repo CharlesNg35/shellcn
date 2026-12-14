@@ -267,8 +267,8 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Risk.Rank() == 0 {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
 		}
-		if rt.Critical && rt.Risk != RiskDestructive {
-			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
+		if rt.Critical && !criticalRisks[rt.Risk] {
+			add("route %q is critical but its risk is %q; only destructive or privileged routes can be critical", rt.ID, rt.Risk)
 		}
 		if rt.Method == MethodWS && (rt.Critical || rt.CriticalWhen != nil) {
 			add("WS route %q cannot be critical: a stream cannot carry the typed confirmation", rt.ID)

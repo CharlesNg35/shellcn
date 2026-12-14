@@ -115,15 +115,20 @@ func inputField(root, key string, input *Schema) (Field, string) {
 	return f, ""
 }
 
+// criticalRisks are the tiers a typed confirmation may guard. It is an
+// explicit set, not a rank comparison: risk order is not permission order (a
+// manage grant runs destructive routes but not privileged ones).
+var criticalRisks = map[RiskLevel]bool{RiskDestructive: true, RiskPrivileged: true}
+
 // validateCriticalWhen checks a conditional criticality: only on a
-// destructive route, never together with Critical, and only over fields the
-// route's Input declares (the values the request carries).
+// destructive or privileged route, never together with Critical, and only
+// over fields the route's Input declares (the values the request carries).
 func validateCriticalWhen(rt Route, add func(string, ...any)) {
 	if rt.CriticalWhen == nil {
 		return
 	}
-	if rt.Risk != RiskDestructive {
-		add("route %q has criticalWhen but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
+	if !criticalRisks[rt.Risk] {
+		add("route %q has criticalWhen but its risk is %q; only destructive or privileged routes can be critical", rt.ID, rt.Risk)
 	}
 	if rt.Critical {
 		add("route %q sets both critical and criticalWhen; critical already applies to every request", rt.ID)

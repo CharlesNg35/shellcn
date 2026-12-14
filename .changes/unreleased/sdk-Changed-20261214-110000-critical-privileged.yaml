@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '`Route.Critical` and `Route.CriticalWhen` are now allowed on privileged routes as well as destructive ones, so a privileged operation with a wide blast radius (committing or rolling back a prepared transaction) can require the typed confirmation. Validation accepts exactly those two tiers; safe and write routes still cannot be critical.'
+time: 2026-12-14T11:00:00Z
