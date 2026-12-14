@@ -1148,3 +1148,39 @@ func TestARefusedNextIDCostsOneReloginPerSession(t *testing.T) {
 		t.Fatalf("5 suggestions cost %d re-logins and %d nextid calls, want 1 and 2 (the refusal and its retry)", logins-before, nextids)
 	}
 }
+
+func TestInventoryListsNameAndReferenceEachRow(t *testing.T) {
+	fake := pvefake.New()
+	fake.Handle("GET /cluster/ha/resources", pvefake.JSON(`{"data":[{"sid":"vm:100","type":"vm","state":"started"}]}`))
+	fake.Handle("GET /pools", pvefake.JSON(`{"data":[{"poolid":"prod","members":[{"id":"qemu/100"},{"id":"lxc/200"}]}]}`))
+	fake.Handle("GET /cluster/replication", pvefake.JSON(`{"data":[{"guest":"100-0","last_sync":1767323045}]}`))
+	srv := httptest.NewTLSServer(fake)
+	defer srv.Close()
+	host, port := splitHostPort(t, srv.URL)
+	sess := dialSession(t, host, port)
+
+	cases := []struct {
+		list  func(*plugin.RequestContext) (any, error)
+		kind  string
+		name  string
+		extra string
+		want  any
+	}{
+		{listHAResources, "ha", "vm:100", "type", "vm"},
+		{listPools, "pool", "prod", "members", 2},
+		{listReplication, "replication", "100-0", "last_sync", "2026-01-02T03:04:05Z"},
+	}
+	for _, tc := range cases {
+		res, err := tc.list(newRC(sess, nil))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.kind, err)
+		}
+		rows := res.(plugin.Page[plugin.TableRow]).Items
+		if len(rows) != 1 || rows[0]["name"] != tc.name || rows[0][tc.extra] != tc.want {
+			t.Fatalf("%s rows = %+v", tc.kind, rows)
+		}
+		if ref, ok := plugin.RefOf(rows[0]); !ok || ref != (plugin.ResourceIdentity{Kind: tc.kind, Name: tc.name, UID: tc.name}) {
+			t.Fatalf("%s ref = %+v (%v)", tc.kind, ref, ok)
+		}
+	}
+}

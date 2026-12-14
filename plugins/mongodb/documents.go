@@ -180,22 +180,9 @@ func decodeDocumentCursor(raw string) (any, error) {
 }
 
 func readDocument(rc *plugin.RequestContext) (any, error) {
-	database, collection, filter, err := documentFilter(rc.Param("id"))
+	doc, err := findDocument(rc)
 	if err != nil {
 		return nil, err
-	}
-	s, err := mongoSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	if err := readOnlyQuery(s, filter); err != nil {
-		return nil, err
-	}
-	ctx, cancel := commandContext(rc.Ctx, s)
-	defer cancel()
-	var doc bson.D
-	if err := s.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&doc); err != nil {
-		return nil, mongoErr(err)
 	}
 	return displayDocument(doc)
 }
@@ -203,6 +190,14 @@ func readDocument(rc *plugin.RequestContext) (any, error) {
 // readDocumentSource returns the document as type-preserving Extended JSON
 // text for the editor, so saving it back never changes a field's BSON type.
 func readDocumentSource(rc *plugin.RequestContext) (any, error) {
+	doc, err := findDocument(rc)
+	if err != nil {
+		return nil, err
+	}
+	return editableExtJSON(doc)
+}
+
+func findDocument(rc *plugin.RequestContext) (bson.D, error) {
 	database, collection, filter, err := documentFilter(rc.Param("id"))
 	if err != nil {
 		return nil, err
@@ -220,7 +215,7 @@ func readDocumentSource(rc *plugin.RequestContext) (any, error) {
 	if err := s.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&doc); err != nil {
 		return nil, mongoErr(err)
 	}
-	return editableExtJSON(doc)
+	return doc, nil
 }
 
 func createDocument(rc *plugin.RequestContext) (any, error) {

@@ -112,9 +112,9 @@ func nodeStatusConfig() plugin.ObjectDetailConfig {
 				{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration},
 			}},
 			{Title: "Runtime", Fields: []plugin.ObjectDetailField{
-				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
-				{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
-				{Key: "rootfs", Label: "Root filesystem", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "rootfsPct", UsedKey: "rootfsUsed", TotalKey: "rootfsTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)}},
+				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: cpuUsage()},
+				{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: bytesUsage("memPct", "mem", 80, 95)},
+				{Key: "rootfs", Label: "Root filesystem", Type: plugin.ColumnPercent, Usage: bytesUsage("rootfsPct", "rootfs", 80, 90)},
 			}},
 		},
 		RawToggle: true,
@@ -122,63 +122,42 @@ func nodeStatusConfig() plugin.ObjectDetailConfig {
 }
 
 func listHAResources(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	items, err := optionalList(rc.Ctx, s, "/cluster/ha/resources")
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]plugin.TableRow, 0, len(items))
-	for _, it := range items {
-		sid := stringOr(str(it["sid"]), str(it["id"]))
-		row := cloneRow(it)
-		row["name"] = sid
+	return listNamed(rc, "/cluster/ha/resources", "ha", "sid", "id", func(row, it plugin.TableRow) {
 		row["type"] = str(it["type"])
-		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "ha", Name: sid, UID: sid}
-		rows = append(rows, row)
-	}
-	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
+	})
 }
 
 func listPools(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	items, err := optionalList(rc.Ctx, s, "/pools")
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]plugin.TableRow, 0, len(items))
-	for _, it := range items {
-		poolid := stringOr(str(it["poolid"]), str(it["id"]))
-		row := cloneRow(it)
-		row["name"] = poolid
+	return listNamed(rc, "/pools", "pool", "poolid", "id", func(row, it plugin.TableRow) {
 		row["members"] = len(rowSlice(it["members"]))
-		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "pool", Name: poolid, UID: poolid}
-		rows = append(rows, row)
-	}
-	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
+	})
 }
 
 func listReplication(rc *plugin.RequestContext) (any, error) {
+	return listNamed(rc, "/cluster/replication", "replication", "id", "guest", func(row, it plugin.TableRow) {
+		row["last_sync"] = rfcTime(it["last_sync"])
+	})
+}
+
+// listNamed pages an optional cluster collection whose rows are named and
+// referenced by idKey (or fallbackKey when that is empty); extend adds the
+// kind's own columns.
+func listNamed(rc *plugin.RequestContext, path, kind, idKey, fallbackKey string, extend func(row, it plugin.TableRow)) (any, error) {
 	s, err := sess(rc)
 	if err != nil {
 		return nil, err
 	}
-	items, err := optionalList(rc.Ctx, s, "/cluster/replication")
+	items, err := optionalList(rc.Ctx, s, path)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]plugin.TableRow, 0, len(items))
 	for _, it := range items {
-		id := stringOr(str(it["id"]), str(it["guest"]))
+		id := stringOr(str(it[idKey]), str(it[fallbackKey]))
 		row := cloneRow(it)
 		row["name"] = id
-		row["last_sync"] = rfcTime(it["last_sync"])
-		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "replication", Name: id, UID: id}
+		extend(row, it)
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: kind, Name: id, UID: id}
 		rows = append(rows, row)
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})

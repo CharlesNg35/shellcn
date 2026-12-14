@@ -98,7 +98,9 @@ type grantTarget struct {
 
 // grantTargets declares the two kinds of grant. Credentials confer view only:
 // they never grant secret readback.
-func (s *Server) grantTargets() (connections, credentials grantTarget) { //nolint:dupl // one declaration per grant kind, side by side on purpose
+//
+//nolint:dupl // one declaration per grant kind, side by side on purpose
+func (s *Server) grantTargets() (connections, credentials grantTarget) {
 	st := s.deps.Store
 	connections = grantTargetOf(st.Connections.Get, st.Grants.ListByConnection, st.Grants.Create,
 		func(c models.Connection) (string, string) { return c.ID, c.OwnerID },

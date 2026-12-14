@@ -161,23 +161,14 @@ func timeOrEmpty(t time.Time) string {
 }
 
 func listSecrets(rc *plugin.RequestContext) (any, error) {
-	cli, err := client(rc)
-	if err != nil {
-		return nil, err
-	}
-	res, err := cli.SecretList(rc.Ctx, dockerclient.SecretListOptions{})
-	if err != nil {
-		return nil, dockerengine.DockerErr(err)
-	}
-	users, _, err := payloadUsers(rc, cli)
-	if err != nil {
-		return nil, dockerengine.DockerErr(err)
-	}
-	rows := make([]dockerengine.Row, 0, len(res.Items))
-	for _, s := range res.Items {
-		rows = append(rows, payloadRow("secret", s.ID, s.Spec.Name, s.Spec.Labels, s.Meta, users[s.ID]))
-	}
-	return dockerengine.PageRows(rc, rows)
+	return listPayloads(rc, "secret", func(cli *dockerclient.Client) ([]payloadItem, error) {
+		res, err := cli.SecretList(rc.Ctx, dockerclient.SecretListOptions{})
+		items := make([]payloadItem, len(res.Items))
+		for i, s := range res.Items {
+			items[i] = payloadItem{s.ID, s.Spec.Name, s.Spec.Labels, s.Meta}
+		}
+		return items, err
+	})
 }
 
 func secretOverview(rc *plugin.RequestContext) (any, error) {
@@ -202,21 +193,45 @@ func secretOverview(rc *plugin.RequestContext) (any, error) {
 }
 
 func listConfigs(rc *plugin.RequestContext) (any, error) {
+	return listPayloads(rc, "config", func(cli *dockerclient.Client) ([]payloadItem, error) {
+		res, err := cli.ConfigList(rc.Ctx, dockerclient.ConfigListOptions{})
+		items := make([]payloadItem, len(res.Items))
+		for i, c := range res.Items {
+			items[i] = payloadItem{c.ID, c.Spec.Name, c.Spec.Labels, c.Meta}
+		}
+		return items, err
+	})
+}
+
+// payloadItem is what a secret and a config share in a list row.
+type payloadItem struct {
+	id, name string
+	labels   map[string]string
+	meta     swarm.Meta
+}
+
+// listPayloads pages the secrets or configs (kind) list returns, each with the
+// services that use it.
+func listPayloads(rc *plugin.RequestContext, kind string, list func(cli *dockerclient.Client) ([]payloadItem, error)) (any, error) {
 	cli, err := client(rc)
 	if err != nil {
 		return nil, err
 	}
-	res, err := cli.ConfigList(rc.Ctx, dockerclient.ConfigListOptions{})
+	items, err := list(cli)
 	if err != nil {
 		return nil, dockerengine.DockerErr(err)
 	}
-	_, users, err := payloadUsers(rc, cli)
+	secretUsers, configUsers, err := payloadUsers(rc, cli)
 	if err != nil {
 		return nil, dockerengine.DockerErr(err)
 	}
-	rows := make([]dockerengine.Row, 0, len(res.Items))
-	for _, c := range res.Items {
-		rows = append(rows, payloadRow("config", c.ID, c.Spec.Name, c.Spec.Labels, c.Meta, users[c.ID]))
+	users := secretUsers
+	if kind == "config" {
+		users = configUsers
+	}
+	rows := make([]dockerengine.Row, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, payloadRow(kind, it.id, it.name, it.labels, it.meta, users[it.id]))
 	}
 	return dockerengine.PageRows(rc, rows)
 }
@@ -262,25 +277,20 @@ func bindPayload(rc *plugin.RequestContext) (payloadRequest, error) {
 }
 
 func createSecret(rc *plugin.RequestContext) (any, error) {
-	cli, err := client(rc)
-	if err != nil {
-		return nil, err
-	}
-	req, err := bindPayload(rc)
-	if err != nil {
-		return nil, err
-	}
-	res, err := cli.SecretCreate(rc.Ctx, dockerclient.SecretCreateOptions{Spec: swarm.SecretSpec{
-		Annotations: swarm.Annotations{Name: req.Name, Labels: req.Labels},
-		Data:        []byte(req.Data),
-	}})
-	if err != nil {
-		return nil, dockerengine.DockerErr(err)
-	}
-	return map[string]any{"ok": true, "id": res.ID}, nil
+	return createPayload(rc, func(cli *dockerclient.Client, spec swarm.Annotations, data []byte) (string, error) {
+		res, err := cli.SecretCreate(rc.Ctx, dockerclient.SecretCreateOptions{Spec: swarm.SecretSpec{Annotations: spec, Data: data}})
+		return res.ID, err
+	})
 }
 
 func createConfig(rc *plugin.RequestContext) (any, error) {
+	return createPayload(rc, func(cli *dockerclient.Client, spec swarm.Annotations, data []byte) (string, error) {
+		res, err := cli.ConfigCreate(rc.Ctx, dockerclient.ConfigCreateOptions{Spec: swarm.ConfigSpec{Annotations: spec, Data: data}})
+		return res.ID, err
+	})
+}
+
+func createPayload(rc *plugin.RequestContext, create func(cli *dockerclient.Client, spec swarm.Annotations, data []byte) (string, error)) (any, error) {
 	cli, err := client(rc)
 	if err != nil {
 		return nil, err
@@ -289,14 +299,11 @@ func createConfig(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := cli.ConfigCreate(rc.Ctx, dockerclient.ConfigCreateOptions{Spec: swarm.ConfigSpec{
-		Annotations: swarm.Annotations{Name: req.Name, Labels: req.Labels},
-		Data:        []byte(req.Data),
-	}})
+	id, err := create(cli, swarm.Annotations{Name: req.Name, Labels: req.Labels}, []byte(req.Data))
 	if err != nil {
 		return nil, dockerengine.DockerErr(err)
 	}
-	return map[string]any{"ok": true, "id": res.ID}, nil
+	return map[string]any{"ok": true, "id": id}, nil
 }
 
 func removeSecret(rc *plugin.RequestContext) (any, error) {

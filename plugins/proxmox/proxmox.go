@@ -185,46 +185,51 @@ func guestNetworkColumns() []plugin.Column {
 }
 
 func qemuResource() plugin.ResourceType {
-	cols := guestColumns()
-	lifecycle := []string{"act.qemu.start", "act.qemu.shutdown", "act.qemu.reboot", "act.qemu.stop", "act.qemu.suspend", "act.qemu.resume", "act.qemu.migrate", "act.qemu.clone", "act.qemu.resize", "act.qemu.snapshot.create", "act.qemu.backup", "act.qemu.destroy"}
-	row := []string{"act.qemu.destroy"}
-	return plugin.ResourceType{
-		Kind: "qemu", Title: "Virtual Machines",
-		List: plugin.DataSource{RouteID: "proxmox.qemu.list"}, Watch: listWatch("qemu"), Columns: cols,
-		Actions: plugin.ResourceActions{Detail: lifecycle, Row: row},
-		Detail: plugin.DetailView{
-			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
-			Tabs: []plugin.Panel{
-				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "qemu", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.qemu.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
-				{Key: "console", Label: "Console", Icon: plugin.Lucide("monitor"), Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "proxmox.qemu.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true}, VisibleWhen: instanceOnly()},
-				{Key: "snapshots", Label: "Snapshots", Icon: plugin.Lucide("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.qemu.snapshot.rollback", "act.qemu.snapshot.delete"}, EmptyText: "No snapshots for this VM."}, 5000), VisibleWhen: instanceOnly()},
-				{Key: "backups", Label: "Backups", Icon: plugin.Lucide("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this VM."}, 10000)},
-				{Key: "network", Label: "Network", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported (the QEMU guest agent may be off).", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
-				{Key: "hardware", Label: "Hardware", Icon: plugin.Lucide("cpu"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.config", Params: guestParams()}, Config: qemuHardwareConfig()},
-			},
-		},
-	}
+	return guestKindResource(guestKind{
+		kind: "qemu", title: "Virtual Machines", noun: "VM",
+		lifecycle: []string{"act.qemu.start", "act.qemu.shutdown", "act.qemu.reboot", "act.qemu.stop", "act.qemu.suspend", "act.qemu.resume", "act.qemu.migrate", "act.qemu.clone", "act.qemu.resize", "act.qemu.snapshot.create", "act.qemu.backup", "act.qemu.destroy"},
+		console:   plugin.Panel{Key: "console", Label: "Console", Icon: plugin.Lucide("monitor"), Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "proxmox.qemu.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true}, VisibleWhen: instanceOnly()},
+		noNetwork: "No interfaces reported (the QEMU guest agent may be off).",
+		settings:  plugin.Panel{Key: "hardware", Label: "Hardware", Icon: plugin.Lucide("cpu"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.config", Params: guestParams()}, Config: qemuHardwareConfig()},
+	})
 }
 
 func lxcResource() plugin.ResourceType {
-	cols := guestColumns()
-	lifecycle := []string{"act.lxc.start", "act.lxc.shutdown", "act.lxc.reboot", "act.lxc.stop", "act.lxc.migrate", "act.lxc.clone", "act.lxc.snapshot.create", "act.lxc.backup", "act.lxc.destroy"}
-	row := []string{"act.lxc.destroy"}
+	return guestKindResource(guestKind{
+		kind: "lxc", title: "Containers", noun: "container",
+		lifecycle: []string{"act.lxc.start", "act.lxc.shutdown", "act.lxc.reboot", "act.lxc.stop", "act.lxc.migrate", "act.lxc.clone", "act.lxc.snapshot.create", "act.lxc.backup", "act.lxc.destroy"},
+		console:   plugin.Panel{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.lxc.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: instanceOnly()},
+		noNetwork: "No interfaces reported.",
+		settings:  plugin.Panel{Key: "config", Label: "Config", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.config", Params: guestParams()}, Config: lxcConfigDetail()},
+	})
+}
+
+// guestKind is what differs between VMs and containers; their routes and
+// actions follow the kind's name.
+type guestKind struct {
+	kind, title, noun string
+	lifecycle         []string
+	console, settings plugin.Panel
+	noNetwork         string
+}
+
+func guestKindResource(g guestKind) plugin.ResourceType {
+	route := func(name string) string { return "proxmox." + g.kind + "." + name }
+	act := func(name string) string { return "act." + g.kind + "." + name }
 	return plugin.ResourceType{
-		Kind: "lxc", Title: "Containers",
-		List: plugin.DataSource{RouteID: "proxmox.lxc.list"}, Watch: listWatch("lxc"), Columns: cols,
-		Actions: plugin.ResourceActions{Detail: lifecycle, Row: row},
+		Kind: g.kind, Title: g.title,
+		List: plugin.DataSource{RouteID: route("list")}, Watch: listWatch(g.kind), Columns: guestColumns(),
+		Actions: plugin.ResourceActions{Detail: g.lifecycle, Row: []string{act("destroy")}},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "lxc", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.lxc.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
-				{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.lxc.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: instanceOnly()},
-				{Key: "snapshots", Label: "Snapshots", Icon: plugin.Lucide("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.lxc.snapshot.rollback", "act.lxc.snapshot.delete"}, EmptyText: "No snapshots for this container."}, 5000), VisibleWhen: instanceOnly()},
-				{Key: "backups", Label: "Backups", Icon: plugin.Lucide("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this container."}, 10000)},
-				{Key: "network", Label: "Network", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported.", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
-				{Key: "config", Label: "Config", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.config", Params: guestParams()}, Config: lxcConfigDetail()},
+				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: route("overview"), Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), g.kind, "${resource.namespace}", "${resource.uid}")},
+				{Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: route("metrics"), Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
+				g.console,
+				{Key: "snapshots", Label: "Snapshots", Icon: plugin.Lucide("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: route("snapshots"), Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{act("snapshot.rollback"), act("snapshot.delete")}, EmptyText: "No snapshots for this " + g.noun + "."}, 5000), VisibleWhen: instanceOnly()},
+				{Key: "backups", Label: "Backups", Icon: plugin.Lucide("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: route("backups"), Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{act("backup.restore"), "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this " + g.noun + "."}, 10000)},
+				{Key: "network", Label: "Network", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: route("network"), Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: g.noNetwork, RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
+				g.settings,
 			},
 		},
 	}
@@ -347,7 +352,7 @@ func guestOverviewConfig() plugin.ObjectDetailConfig {
 				{Key: "tags", Label: "Tags"},
 			}},
 			{Title: "Runtime", Fields: []plugin.ObjectDetailField{
-				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", TotalKey: "cpuTotal", TotalType: plugin.ColumnNumber, TotalLabel: "of", Unit: "CPU(s)", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
+				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: guestCPUUsage()},
 				{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "mem", TotalKey: "maxmem", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 				{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration},
 				{Key: "lock", Label: "Lock"},
@@ -467,8 +472,8 @@ func mountFields() []plugin.ObjectDetailField {
 
 func cpuMemUsage() []plugin.MetricUsage {
 	return []plugin.MetricUsage{
-		{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", TotalKey: "cpuTotal", TotalType: plugin.ColumnNumber, TotalLabel: "of", Unit: "CPU(s)", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
-		{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "mem", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
+		{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: guestCPUUsage()},
+		{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: bytesUsage("mem", "mem", 80, 95)},
 	}
 }
 
