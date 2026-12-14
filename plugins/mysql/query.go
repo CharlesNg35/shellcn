@@ -135,7 +135,15 @@ func (c *queryConn) Close() error {
 // with the same credentials, so it works even after the session's pool closed.
 // A broken connection is never killed: its thread id may belong to someone
 // else by now.
-func (c *queryConn) kill() {
+func (c *queryConn) kill() { c.killWith("KILL QUERY ", false) }
+
+// Terminate ends the whole connection, for a statement that outlived its
+// KILL QUERY: a procedure with an exception handler swallows that and keeps
+// sending results the driver would drain forever. The connection is broken
+// afterwards and the next statement opens a new one.
+func (c *queryConn) Terminate() { c.killWith("KILL CONNECTION ", true) }
+
+func (c *queryConn) killWith(command string, breaks bool) {
 	c.killMu.Lock()
 	defer c.killMu.Unlock()
 	if !c.running || c.broken {
@@ -145,7 +153,18 @@ func (c *queryConn) kill() {
 	defer cancel()
 	admin := sql.OpenDB(c.connector)
 	defer func() { _ = admin.Close() }()
-	_, _ = admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
+	_, _ = admin.ExecContext(ctx, command+strconv.FormatInt(c.id, 10))
+	if breaks {
+		c.broken = true
+	}
+}
+
+// forgetTransactionIfKilled runs once the statement ended: a killed
+// connection took its transaction with it.
+func (c *queryConn) forgetTransactionIfKilled() {
+	if c.Broken() {
+		c.inTx, c.prepared = false, false
+	}
 }
 
 func (c *queryConn) setRunning(running bool) {
@@ -177,6 +196,7 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	})
 	c.setRunning(true)
 	defer close(done)
+	defer c.forgetTransactionIfKilled()
 	defer c.setRunning(false)
 	rows, err := c.conn.QueryContext(context.WithoutCancel(ctx), statement)
 	if err != nil {

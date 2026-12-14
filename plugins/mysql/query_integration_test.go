@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,13 @@ func runningQueries(ctx context.Context, t *testing.T, s *Session, marker string
 		t.Fatal(err)
 	}
 	return n
+}
+
+func killTarget(ctx context.Context, t *testing.T, s *Session, marker string) int64 {
+	t.Helper()
+	var id int64
+	_ = s.db.QueryRowContext(ctx, `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE CONCAT('%', ?, '%') AND ID <> CONNECTION_ID() LIMIT 1`, marker).Scan(&id)
+	return id
 }
 
 func waitNotRunning(ctx context.Context, t *testing.T, s *Session, marker string) {
@@ -319,6 +327,56 @@ INSERT INTO %[1]s VALUES
 		}
 		if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
 			t.Fatalf("the connection is not usable after the call: %v", n)
+		}
+	})
+
+	t.Run("a procedure that swallows KILL QUERY still ends within its timeout and the grace", func(t *testing.T) {
+		procs := map[string]string{
+			"it_hand_" + suffix:   "BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END; WHILE 1 DO SELECT 1 AS n; DO SLEEP(0.001); END WHILE; END",
+			"it_hsleep_" + suffix: "BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END; WHILE 1 DO SELECT SLEEP(0.2) AS n; END WHILE; END",
+		}
+		setup := openEditor(ctx, t, s, "")
+		for name, body := range procs {
+			mustRun(t, setup, "CREATE PROCEDURE "+name+"() "+body)
+			t.Cleanup(func() { _, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+name) })
+		}
+		ends := func(t *testing.T, sess *Session, editor *plugintest.StreamClient, name, want string, cancelAfter, within time.Duration) {
+			t.Helper()
+			editor.Send(sqldb.QueryRequest{Query: "CALL " + name + "()", RequestID: name, Confirm: true})
+			if cancelAfter > 0 {
+				time.Sleep(cancelAfter)
+				sess.requests.Cancel(name)
+			}
+			answered := make(chan map[string]any, 1)
+			go func() {
+				frame := editor.Next()
+				for frame["requestId"] != name {
+					frame = editor.Next()
+				}
+				answered <- frame
+			}()
+			var frame map[string]any
+			select {
+			case frame = <-answered:
+			case <-time.After(within):
+				_, _ = s.db.ExecContext(context.Background(), "KILL "+strconv.FormatInt(killTarget(ctx, t, s, "CALL "+name), 10))
+				t.Fatalf("CALL %s is still running %s after it started", name, within)
+			}
+			if !strings.Contains(fmt.Sprint(frame["error"]), want) {
+				t.Fatalf("CALL %s answered %#v, want %q", name, frame, want)
+			}
+			waitNotRunning(ctx, t, s, "CALL "+name)
+			if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+				t.Fatalf("the console does not run after the kill: %v", n)
+			}
+		}
+		timed := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "3s"})
+		for name := range procs {
+			ends(t, timed, openEditor(ctx, t, timed, base), name, "timed out", 0, 3*time.Second+cancelGracePeriod+3*time.Second)
+		}
+		patient := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "60s"})
+		for name := range procs {
+			ends(t, patient, openEditor(ctx, t, patient, base), name, "cancelled", time.Second, time.Second+cancelGracePeriod+3*time.Second)
 		}
 	})
 

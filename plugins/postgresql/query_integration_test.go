@@ -417,6 +417,46 @@ CREATE FUNCTION public.%s() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN INSER
 		}
 	})
 
+	t.Run("a function that swallows the cancel still ends within its timeout and the grace", func(t *testing.T) {
+		name := fmt.Sprintf("it_stubborn_%d", time.Now().UnixNano())
+		setup := openEditor(ctx, t, s)
+		mustRun(t, setup, "CREATE FUNCTION "+name+"() RETURNS int LANGUAGE plpgsql AS $$ BEGIN LOOP BEGIN PERFORM pg_sleep(0.2); EXCEPTION WHEN query_canceled THEN NULL; END; END LOOP; END $$")
+		defer mustRun(t, setup, "DROP FUNCTION "+name+"()")
+		ends := func(t *testing.T, sess *Session, want string, cancelAfter, within time.Duration) {
+			t.Helper()
+			editor := openEditor(ctx, t, sess)
+			editor.Send(sqldb.QueryRequest{Query: "SELECT " + name + "()", RequestID: name})
+			if cancelAfter > 0 {
+				time.Sleep(cancelAfter)
+				sess.requests.Cancel(name)
+			}
+			answered := make(chan map[string]any, 1)
+			go func() {
+				frame := editor.Next()
+				for frame["requestId"] != name {
+					frame = editor.Next()
+				}
+				answered <- frame
+			}()
+			select {
+			case frame := <-answered:
+				if !strings.Contains(fmt.Sprint(frame["error"]), want) {
+					t.Fatalf("answered %#v, want %q", frame, want)
+				}
+			case <-time.After(within):
+				t.Fatalf("still running %s after it started", within)
+			}
+			waitNoActive(ctx, t, s, name+"()")
+			if n := firstCell(mustRun(t, editor, "SELECT 7")); fmt.Sprint(n) != "7" {
+				t.Fatalf("the console does not run after the terminate: %v", n)
+			}
+		}
+		timed := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "3s"})
+		ends(t, timed, "timed out", 0, 3*time.Second+cancelGracePeriod+3*time.Second)
+		patient := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "60s"})
+		ends(t, patient, "cancelled", time.Second, time.Second+cancelGracePeriod+3*time.Second)
+	})
+
 	t.Run("frames report an open transaction", func(t *testing.T) {
 		editor := openEditor(ctx, t, s)
 		if frame := mustRun(t, editor, "BEGIN; SELECT 1"); frame["inTransaction"] != true {
