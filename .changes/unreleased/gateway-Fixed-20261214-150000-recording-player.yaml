@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The recording player keeps its controls on screen in a short or narrow window. Home and End jump to the start and end of a terminal recording, and a screen reader hears when playback plays, pauses (with the position) and ends. Both players are named for the connection they recorded.'
+time: 2026-12-14T15:00:00.000000000Z

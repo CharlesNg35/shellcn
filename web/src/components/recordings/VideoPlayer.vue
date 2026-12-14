@@ -8,6 +8,7 @@ const props = defineProps<{
   src: string;
   downloadSrc: string;
   downloadName: string;
+  label: string;
 }>();
 const failed = ref(false);
 const attempt = ref(0);
@@ -73,7 +74,8 @@ function loaded(): void {
         controls
         autofocus
         preload="metadata"
-        class="h-auto w-full"
+        :aria-label="label"
+        class="h-auto max-h-[calc(100dvh-15rem)] w-full object-contain"
         @loadedmetadata="loaded"
         @error="fail"
       >

@@ -52,3 +52,41 @@ export async function serveEmptyList(page: Page): Promise<void> {
     route.fulfill({ status: 200, json: [] }),
   );
 }
+
+// In each window size the player's own controls and the speed and download
+// bar stay on screen without scrolling the dialog.
+export async function expectControlsOnScreen(page: Page): Promise<void> {
+  for (const [width, height] of [
+    [1024, 600],
+    [390, 844],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          player(page).evaluate((d) => {
+            const media = d.querySelector(".ap-control-bar, video");
+            const bar = d.querySelector("a[download]");
+            const content = d.querySelector<HTMLElement>(
+              "[data-pc-section='content']",
+            );
+            const bottom = (e: Element | null) =>
+              e ? e.getBoundingClientRect().bottom : Infinity;
+            return (
+              bottom(media) <= innerHeight &&
+              bottom(bar) <= innerHeight &&
+              !!content &&
+              content.scrollHeight <= content.clientHeight + 1
+            );
+          }),
+        { message: `controls on screen at ${width}x${height}` },
+      )
+      .toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+export function announced(page: Page): Locator {
+  return player(page).getByRole("status");
+}
