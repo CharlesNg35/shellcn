@@ -22,9 +22,15 @@ const (
 
 // creditConn bounds the output a stream client has received but not yet
 // rendered. The client acknowledges with {"type":"ack","bytes":N}, N being the
-// bytes of this socket's text messages it has processed; the count is exact
-// because every message is valid UTF-8 on both ends. Until the first ack the
-// conn is unbounded, so a client that never acks is served as before.
+// bytes of this socket's messages it has processed: UTF-8 bytes on a text
+// socket, where every message is valid UTF-8 on both ends, raw bytes on a
+// binary one. Until the first ack the conn is unbounded, so a client that never
+// acks is served as before.
+//
+// Acks arrive in-band, so credit returns only while the stream reads its client.
+// A stream should keep a Read outstanding, as TerminalBridge does; one that
+// reads only between upstream writes leaves the acks queued, and each write past
+// the window then waits creditReaderGrace before going out unbounded.
 type creditConn struct {
 	net.Conn
 	ctx    context.Context

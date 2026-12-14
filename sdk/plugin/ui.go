@@ -74,6 +74,10 @@ func (LogStreamConfig) panelConfig()     {}
 type StreamKind string
 
 const (
+	// StreamTerminal output is held to what the browser has rendered, credited
+	// by acks it sends in-band, so a terminal stream reads its client
+	// continuously (TerminalBridge does); output waits briefly whenever no read
+	// is outstanding.
 	StreamTerminal StreamKind = "terminal"
 	// StreamLogs carries newline-terminated lines, written with WriteLogLine
 	// so the viewer finds each line's source and timestamp. The core guards the
