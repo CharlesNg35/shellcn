@@ -213,6 +213,10 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},
 		{
+			ID: "tester.commit", Method: plugin.MethodPost, Path: "/prepared/{gid}/commit", Permission: "tester.admin", Risk: plugin.RiskPrivileged, Critical: true, AuditEvent: "tester.commit",
+			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
+		},
+		{
 			ID: "tester.dump", Method: plugin.MethodGet, Path: "/dump/{name}", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.dump",
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]bool{"ok": true}, nil },
 		},

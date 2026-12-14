@@ -146,6 +146,30 @@ func TestTheExpectedPhraseRunsAndIsAudited(t *testing.T) {
 	}
 }
 
+// A privileged route can be critical too: it is held for the typed target
+// like a destructive one, and the phrase is audited.
+func TestAPrivilegedCriticalRouteIsHeldUntilItsTargetIsTyped(t *testing.T) {
+	h := newHarness(t)
+	before := dropCalls.Load()
+	env := held(t, h.critical(t, "tester.commit?p.gid=tx-7", "", ""))
+	if env.Confirmation.Expected != "tx-7" {
+		t.Fatalf("prompt %+v", *env.Confirmation)
+	}
+	held(t, h.critical(t, "tester.commit?p.gid=tx-7", "tx-8", ""))
+	if dropCalls.Load() != before {
+		t.Fatal("the handler ran without its confirmation")
+	}
+	if resp := h.critical(t, "tester.commit?p.gid=tx-7", "tx-7", ""); resp.Status != http.StatusOK || dropCalls.Load() != before+1 {
+		t.Fatalf("status %d body %s", resp.Status, resp.Body)
+	}
+	if rows := confirmedAudit(t, h, "tester.commit", models.AuditAllowed); len(rows) != 1 || rows[0].Params["confirmed"] != "tx-7" || rows[0].Risk != string(plugin.RiskPrivileged) {
+		t.Fatalf("allowed audit %+v", rows)
+	}
+	if rows := confirmedAudit(t, h, "tester.commit", models.AuditDenied); len(rows) != 2 {
+		t.Fatalf("denied audit %+v, want both held attempts", rows)
+	}
+}
+
 func TestHeldListSaysHowManyAndWhich(t *testing.T) {
 	h := newHarness(t)
 	env := held(t, h.critical(t, "tester.prune", "", `{"ids":["a","b","c"]}`))

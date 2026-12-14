@@ -55,15 +55,16 @@ type Route struct {
 	Path       string    `json:"path"`
 	Permission string    `json:"permission"`
 	Risk       RiskLevel `json:"risk"`
-	// Critical marks a destructive operation with a wide blast radius (drop a
-	// database, delete a namespace); the UI asks the user to type the target's
+	// Critical marks a destructive or privileged operation with a wide blast
+	// radius (drop a database, delete a namespace, commit a prepared
+	// transaction); the UI asks the user to type the target's
 	// name before running it, and the gateway refuses the request (428)
 	// unless it carries what was typed in ConfirmHeader, so a direct API call
 	// confirms too. Only HTTP routes can be critical: a stream confirms
 	// in-band, holding the operation and asking over the stream itself, as
 	// QueryStream does with QueryPolicy and its requiresConfirmation frame.
 	Critical bool `json:"critical,omitempty"`
-	// CriticalWhen makes a destructive route critical only for the requests
+	// CriticalWhen makes a destructive or privileged route critical only for the requests
 	// whose input matches, e.g. delete-all or delete-by-filter but not
 	// delete-by-ids, or a real run but not a dry run. It is evaluated over the
 	// request body (the route Input's values), by the renderer and the AI

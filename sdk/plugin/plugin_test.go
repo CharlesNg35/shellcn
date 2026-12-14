@@ -453,6 +453,14 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "all", Label: "All", Type: plugin.FieldToggle}}}}}
 			(*rs)[0].CriticalWhen = &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}
 		}},
+		{"critical on a write route", "is critical but its risk is \"write\"; only destructive or privileged", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskWrite
+			(*rs)[0].Critical = true
+		}},
+		{"critical on a safe route", "is critical but its risk is \"safe\"", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskSafe
+			(*rs)[0].Critical = true
+		}},
 		{"criticalWhen together with critical", "sets both critical and criticalWhen", func(_ *plugin.Manifest, rs *[]plugin.Route) {
 			(*rs)[0].Risk = plugin.RiskDestructive
 			(*rs)[0].Critical = true
