@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: Metric charts label threshold lines by meaning ("Warning, 51.2 MiB (80% of limit)") and keep the labels off the data, a memory series with a limit reads "57.7 MiB of 64.0 MiB (90%)", the paused log's "N new lines" counts only lines that arrived, and two quick actions on a detail can no longer leave the older row showing
+time: 2026-12-14T01:05:37.816926384Z

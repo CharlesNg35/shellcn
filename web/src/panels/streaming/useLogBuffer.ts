@@ -29,6 +29,9 @@ export function useLogBuffer(
   options: LogBufferOptions = {},
 ): {
   lines: Ref<LogLine[]>;
+  // Lines received so far, published with `lines`. Unlike ids it never jumps
+  // when late lines re-issue the tail, so it counts arrivals.
+  received: Ref<number>;
   parse: (frame: string) => LogLine[];
   push: (parsed: LogLine[]) => void;
   append: (frame: string) => void;
@@ -39,6 +42,8 @@ export function useLogBuffer(
 } {
   const maxBytes = options.maxBytes ?? LOG_BUFFER_BYTES;
   const lines = shallowRef<LogLine[]>([]);
+  const received = shallowRef(0);
+  let arrived = 0;
   // Trimming in slack-sized steps keeps the per-line cost O(1) amortized.
   const slack = Math.max(64, Math.floor(max / 4));
   const byteSlack = Math.floor(maxBytes / 8);
@@ -63,6 +68,7 @@ export function useLogBuffer(
     trim(max, maxBytes);
     // A fresh array each time, so consumers see a new reference.
     lines.value = store.slice();
+    received.value = arrived;
     options.onFlush?.();
   });
 
@@ -75,6 +81,7 @@ export function useLogBuffer(
 
   function push(parsed: LogLine[]): void {
     if (!parsed.length) return;
+    arrived += parsed.length;
     let reissueFrom = Infinity;
     for (const line of parsed) {
       bytes += lineBytes(line);
@@ -126,10 +133,12 @@ export function useLogBuffer(
     bytes = 0;
     newestTs = -Infinity;
     lines.value = [];
+    received.value = arrived;
   }
 
   return {
     lines,
+    received,
     parse,
     push,
     append,

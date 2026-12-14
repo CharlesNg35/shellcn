@@ -20,13 +20,17 @@ const UNIT_TITLES: Record<string, string> = {
 function thresholdsOf(
   s: MetricSeries,
   base: (key: string) => number | undefined,
-): Pick<ChartLine, "warnAt" | "criticalAt"> {
+): Pick<ChartLine, "warnAt" | "criticalAt" | "limit"> {
   if (!s.thresholdOf) return { warnAt: s.warnAt, criticalAt: s.criticalAt };
   const of = base(s.thresholdOf);
   if (of === undefined || !Number.isFinite(of) || of <= 0) return {};
   const scale = (pct?: number) =>
     hasThreshold(pct) ? (of * pct) / 100 : undefined;
-  return { warnAt: scale(s.warnAt), criticalAt: scale(s.criticalAt) };
+  return {
+    warnAt: scale(s.warnAt),
+    criticalAt: scale(s.criticalAt),
+    limit: { value: of, warnPct: s.warnAt, criticalPct: s.criticalAt },
+  };
 }
 
 // One chart per declared group, or per unit for series without a group, so a

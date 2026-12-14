@@ -780,6 +780,71 @@ describe("TreeWorkspace", () => {
     }
   });
 
+  it("keeps the newest row when two quick actions' lookups answer out of order", async () => {
+    const ref = { kind: "vm", name: "web", uid: "101" };
+    const answers: Array<(state: string) => void> = [];
+    const fetchPage = vi
+      .spyOn(dataSource, "fetchPage")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            answers.push((state) =>
+              resolve({ items: [{ [ROW_REF]: ref, state }] } as never),
+            ),
+          ),
+      );
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "vm",
+            title: "VMs",
+            list: { routeId: "x.vms.list" },
+            columns: [],
+            detail: { header: { statusField: "state" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          Button: { template: "<button><slot /></button>" },
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: {
+            props: ["row"],
+            emits: ["actionDone"],
+            template:
+              "<button data-test='done' @click=\"$emit('actionDone', { id: 'x.vm.op', label: 'Op' })\">{{ row.state }}</button>",
+          },
+        },
+      },
+    });
+    useWorkspaceStore().openView("c1", {
+      id: "detail:101",
+      title: "web",
+      kind: "detail",
+      ref,
+      row: { [ROW_REF]: ref, state: "running" },
+    });
+    await flushPromises();
+    answers.length = 0;
+    await wrapper.get("[data-test='done']").trigger("click");
+    await wrapper.get("[data-test='done']").trigger("click");
+    await flushPromises();
+    expect(answers).toHaveLength(2);
+    answers[1]("paused");
+    await flushPromises();
+    answers[0]("stopped");
+    await flushPromises();
+    expect(wrapper.get("[data-test='done']").text()).toBe("paused");
+    wrapper.unmount();
+    fetchPage.mockRestore();
+  });
+
   it("refreshes the resource tree after a list action completes", async () => {
     let treeRefreshKey = "";
     const wrapper = mount(TreeWorkspace, {
