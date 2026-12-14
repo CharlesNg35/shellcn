@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { megabytes } from "../heap";
+import { report } from "../result-grid-perf-helpers";
 import { probeServer } from "../server";
 import { uniqueName } from "../fixtures";
 import { expect, main, test } from "../smoke";
@@ -148,10 +149,12 @@ test("a 20,000-entry folder opens on its first page", async ({
   await recordServerMemory("before 20k listing");
   await connectLive("sftp");
   await openFolder(page, "data");
+  const firstPaint = Date.now();
   await openFolder(page, "many");
   await expect(
     main(page).getByRole("row", { name: "file-00001.txt", exact: true }),
   ).toBeVisible({ timeout: 30_000 });
+  const firstMs = Date.now() - firstPaint;
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
   await recordServerMemory("after 20k listing");
 
@@ -168,10 +171,7 @@ test("a 20,000-entry folder opens on its first page", async ({
     timings.push(Date.now() - started);
     await expect(page.getByRole("button", { name: "Load more" })).toBeEnabled();
   }
-  test.info().annotations.push({
-    type: "load-more-ms",
-    description: timings.join(", "),
-  });
+  report("20k first page, then Load more (ms)", [firstMs, ...timings]);
   await expect(
     main(page).getByText("Showing 3000 items (+more)"),
   ).toBeVisible();
