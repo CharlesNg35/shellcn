@@ -224,6 +224,7 @@ const mockCodeMirror = vi.hoisted(() => ({
   languageSets: [] as string[],
   marks: [] as unknown[],
   selection: { from: 0, to: 0 },
+  echoSetValue: false,
 }));
 const mockNoVnc = vi.hoisted(() => ({
   instances: [] as Array<{ disconnectCalls: number }>,
@@ -249,7 +250,9 @@ vi.mock("../../codemirror", () => ({
     return { destroy() {}, syncTheme() {} };
   },
   editorValue: () => mockCodeMirror.value,
-  setEditorValue: () => {},
+  setEditorValue: (_editor: unknown, value: string) => {
+    if (mockCodeMirror.echoSetValue) mockCodeMirror.onChange?.(value);
+  },
   setEditorCompletions: (
     _editor: unknown,
     catalog: { items: Array<{ label: string }> },
@@ -3210,6 +3213,44 @@ describe("streaming stub panels", () => {
         },
       },
     ]);
+    w.unmount();
+  });
+
+  it("keeps the saved state when the save answers with the server's canonical text", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch((_url, init) => {
+      if (init?.method === "PUT")
+        return { body: { ok: true, content: "SELECT id\n  FROM t;" } };
+      return { body: "select id from t" };
+    });
+    mockCodeMirror.value = "select id from t";
+    mockCodeMirror.echoSetValue = true;
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.view.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.view.replace",
+          saveMethod: "PUT",
+          refreshField: "content",
+          originalKey: "original",
+          saveToast: { summary: "Definition saved" },
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("select id from t where 1 = 1");
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((b) => b.text().includes("Save"))!
+      .trigger("click");
+    await flushPromises();
+
+    expect(w.text()).toContain("Definition saved");
+    mockCodeMirror.echoSetValue = false;
     w.unmount();
   });
 

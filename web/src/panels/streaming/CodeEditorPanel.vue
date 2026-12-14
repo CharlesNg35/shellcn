@@ -254,6 +254,8 @@ async function mountEditor(request = loadRequest): Promise<void> {
       readOnly: !editable.value,
       ariaLabel: "Code editor",
       onChange(value) {
+        // Loading the server's canonical text after a save echoes back here.
+        if (value === text.value) return;
         text.value = value;
         saved.value = false;
       },
