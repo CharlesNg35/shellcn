@@ -8,7 +8,7 @@ import {
   openTreeItem,
   test,
 } from "../smoke";
-import { snap, snapOverlay } from "../snap";
+import { snap, snapCurrent, snapOverlay } from "../snap";
 
 async function openCustomers(page: Page): Promise<void> {
   await expandTree(page, ["Databases", "shop", "public"]);
@@ -134,7 +134,8 @@ test("data grid: redacted columns never match, sort or filter", async ({
   const rowsURL = new URL((await first).url());
 
   // The api_token column is masked, and offers no sort or filter control.
-  await expect(cell(page, "api_token", 0)).toHaveText("***");
+  await expect(cell(page, "api_token", 0)).toHaveText("********");
+  await snapCurrent(page, "redacted-column");
   await header(page, "api_token").hover();
   await expect(
     header(page, "api_token").locator('[data-test="column-filter-button"]'),
@@ -277,6 +278,90 @@ test("data grid: keyboard only", async ({ page, connectLive }) => {
   await expect(editor).toHaveValue("user2@example.test");
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
+});
+
+test("data grid: the header is one tab stop that arrows walk", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  const active = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      return {
+        head: el.matches("thead th") ? (el.dataset.colHead ?? "select") : "",
+        cell: el.matches("td[data-col]") ? el.dataset.col : "",
+        label: el.getAttribute("aria-label") ?? "",
+      };
+    });
+
+  await main(page).getByRole("searchbox", { name: "Filter rows" }).focus();
+  let tabs = 0;
+  while (!(await active()).head && tabs < 15) {
+    await page.keyboard.press("Tab");
+    tabs++;
+  }
+  expect((await active()).head).not.toBe("");
+  await snapOverlay(page, "header-tab-stop");
+  await page.keyboard.press("Tab");
+  expect((await active()).cell).not.toBe("");
+  test
+    .info()
+    .annotations.push({ type: "tabs to the header", description: `${tabs}` });
+
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  const second = (await active()).head;
+  expect(second).not.toBe("");
+  await page.keyboard.press("ArrowDown");
+  expect((await active()).cell).toBe(second);
+  await page.keyboard.press("ArrowUp");
+  expect((await active()).head).toBe(second);
+
+  await header(page, "email").focus();
+  await page.keyboard.press("F2");
+  for (let i = 0; i < 4 && !(await active()).label.startsWith("Resize"); i++)
+    await page.keyboard.press("ArrowRight");
+  expect((await active()).label).toBe("Resize email");
+  const width = (await header(page, "email").boundingBox())!.width;
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect
+    .poll(async () => (await header(page, "email").boundingBox())!.width)
+    .toBeGreaterThan(width + 40);
+  await page.keyboard.press("Escape");
+  expect((await active()).head).toBe("email");
+
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await expect(
+    menu.getByRole("menuitem", { name: "Pin column" }),
+  ).toBeVisible();
+  await snapOverlay(page, "header-menu-keyboard");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect.poll(async () => (await active()).head).toBe("email");
+
+  // A menu opened from the keyboard starts on its first item.
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(header(page, "email")).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(async () => (await active()).head).toBe("email");
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press(" ");
+  const row = grid(page).locator("tbody tr[data-rid]").first();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(main(page).locator('[data-test="grid-announcer"]')).toHaveText(
+    "Row selected, 1 row selected",
+  );
+  await expect(grid(page)).toHaveAttribute(
+    "aria-description",
+    /Space selects a row/,
+  );
 });
 
 test("data grid: export all rows streams from the server, masked", async ({

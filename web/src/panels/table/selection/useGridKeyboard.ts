@@ -23,6 +23,7 @@ export interface GridKeyboardOptions {
   onCopied?: (range: CellRange) => void;
   scrollToRow?: (index: number) => void;
   onRangeChange?: (rows: number, cols: number) => void;
+  onLeaveTop?: (col: number) => void;
 }
 
 const PAGE_STEP = 10;
@@ -54,7 +55,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
   const focused = shallowRef<CellPos | null>(null);
   const anchor = shallowRef<CellPos | null>(null);
   let marked: HTMLElement[] = [];
-  let selected: HTMLElement[] = [];
   let announced = "";
   let tabStop: HTMLElement | null = null;
 
@@ -87,16 +87,11 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     if (cell) cell.tabIndex = 0;
   }
 
+  // The copy range is marked on a data attribute only: aria-selected on this
+  // grid means row selection.
   function clearMarks(): void {
     for (const el of marked) el.removeAttribute("data-in-range");
-    for (const el of selected) el.removeAttribute("aria-selected");
     marked = [];
-    selected = [];
-  }
-
-  function select(el: HTMLElement): void {
-    el.setAttribute("aria-selected", "true");
-    selected.push(el);
   }
 
   function announceRange(rows: number, cols: number): void {
@@ -122,9 +117,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     clearMarks();
     const b = bounds();
     if (!b || (b.r0 === b.r1 && b.c0 === b.c1)) {
-      const f = focused.value;
-      const cell = f ? cellAt(f) : null;
-      if (cell) select(cell);
       announceRange(1, 1);
       return;
     }
@@ -134,7 +126,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
         if (!el) continue;
         el.setAttribute("data-in-range", "true");
         marked.push(el);
-        select(el);
       }
     }
     announceRange(b.r1 - b.r0 + 1, b.c1 - b.c0 + 1);
@@ -237,6 +228,11 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     const lastCol = opts.columns.value.length - 1;
     switch (e.key) {
       case "ArrowUp":
+        if (!mod && !e.shiftKey && f.row === 0 && opts.onLeaveTop) {
+          e.preventDefault();
+          opts.onLeaveTop(f.col);
+          return;
+        }
         return mod ? move(e, -f.row, 0) : move(e, -1, 0);
       case "ArrowDown":
         return mod ? move(e, lastRow - f.row, 0) : move(e, 1, 0);
@@ -353,7 +349,7 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     const f = focused.value ?? { row: 0, col: 0 };
     const cell = cellAt(clamp(f));
     if (cell) setTabStop(cell);
-    if (selected.length && !selected[0].isConnected) paintRange();
+    if (marked.length && !marked[0].isConnected) paintRange();
   }
 
   watch(

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { live } from "./env";
-import { pickTheme } from "./snap";
+import { pickTheme, screenshotQuietly } from "./snap";
 
 // Screenshots for visual review land in LIVE_SCREENS_DIR (default
 // tmp/screens/live); set LIVE_SCREENS=0 to skip them.
@@ -42,9 +42,11 @@ export async function liveShot(
   const first = dark ? "dark" : "light";
   const second = dark ? "light" : "dark";
   await prepare?.();
-  await page.screenshot({ path: resolve(dir, `${name}-${first}.png`) });
+  await screenshotQuietly(page, { path: resolve(dir, `${name}-${first}.png`) });
   await toggleTheme(page);
   await prepare?.();
-  await page.screenshot({ path: resolve(dir, `${name}-${second}.png`) });
+  await screenshotQuietly(page, {
+    path: resolve(dir, `${name}-${second}.png`),
+  });
   await toggleTheme(page);
 }

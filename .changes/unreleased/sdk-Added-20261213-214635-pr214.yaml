@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Column masks.** `plugin.ColumnMask`, `DefaultColumnMask` and `ParseColumnMask` mask query and grid results by column name (`MaskRows`, `MaskSourcedRows`, `MaskRecords`, `Masks`, `MasksAny`); `MaskSourcedRows` also masks by the source table column a driver reports, so an alias is covered. An invalid pattern is an `ErrInvalidInput` at parse time and masks every column if used anyway. This is display masking, not access control: an expression, an alias without a reported source, or an error message in an ad-hoc query still shows the value; deny access with database grants.'
+time: 2026-12-13T21:46:35.000000000Z
