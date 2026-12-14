@@ -31,12 +31,12 @@ func (g *grpcPlugin) stream(rc *plugin.RequestContext, browser plugin.ClientStre
 	// the watcher exits when the bridge completes so it can't leak.
 	stop := make(chan struct{})
 	defer close(stop)
-	go func() {
+	plugin.Go("plugin stream watcher", func() {
 		select {
 		case <-browser.Context().Done():
 			_ = conn.Close()
 		case <-stop:
 		}
-	}()
+	})
 	return grpcplugin.Relay(plugin.UnguardLogStream(browser), conn)
 }

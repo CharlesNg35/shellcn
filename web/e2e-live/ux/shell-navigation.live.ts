@@ -1,10 +1,12 @@
 import type { Page } from "@playwright/test";
+import { a11yViolations } from "../a11y";
 import { connectionSpecs } from "../connections";
 import { live } from "../env";
 import {
   createConnection,
   fieldControl,
   openConnection,
+  pageApi as api,
   selectConnection,
   uniqueName,
 } from "../fixtures";
@@ -16,31 +18,6 @@ import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 test.use({ video: "on" });
 
 const pg = live.targets.postgres;
-
-async function api<T>(
-  page: Page,
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const me = await fetch("/api/auth/me").then((r) => r.json());
-      const res = await fetch(`/api${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": me.csrfToken,
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-      return text ? JSON.parse(text) : undefined;
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 // Seeds PostgreSQL connections through the API, a few at a time.
 async function seed(page: Page, prefix: string, from: number, to: number) {
@@ -187,6 +164,13 @@ test("relational and cluster plugins land on their overview", async ({
     main(page).getByRole("treeitem", { name: "Overview", exact: true }),
   ).toBeVisible();
   await snap(page, "kubernetes-landing");
+
+  await connectLive("docker");
+  await expect(tabs.locator('[aria-current="page"]')).toContainText("Overview");
+  await expect(
+    main(page).getByText("Select an item from the tree."),
+  ).toHaveCount(0);
+  await snap(page, "docker-landing");
 });
 
 test("a refused connection explains itself, tests and recovers", async ({
@@ -364,6 +348,41 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   await expect(sheet).toContainText("⌘ K");
   await expect(sheet).toContainText("Ctrl W");
   await snapCurrent(page, "mac-shortcuts");
+});
+
+test("the shortcut sheet scrolls from the keyboard and passes axe", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
+  await page.keyboard.press("Shift+?");
+  const region = page.getByRole("region", { name: "Shortcut list" });
+  await expect(region).toBeVisible();
+  const overflows = await region.evaluate(
+    (el) => el.scrollHeight > el.clientHeight,
+  );
+  if (overflows) {
+    await region.focus();
+    await page.keyboard.press("End");
+    await expect
+      .poll(() => region.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+    await expect(region.locator("dt").last()).toBeInViewport();
+    await page.keyboard.press("Home");
+    await expect(region.getByText("Open a column header's menu")).toBeVisible();
+  }
+  for (const dark of [false, true]) {
+    await page.evaluate(
+      (d) => document.documentElement.classList.toggle("dark", d),
+      dark,
+    );
+    expect(
+      await a11yViolations(page, { include: '[role="dialog"]' }),
+      `shortcut sheet (${dark ? "dark" : "light"})`,
+    ).toEqual([]);
+  }
+  await snapCurrent(page, "shortcut-sheet-scrolled");
 });
 
 test("dragging in a long list moves the row picked up, and the menu moves it too", async ({
@@ -584,6 +603,82 @@ for (const width of [1920, 1280, 1024, 390]) {
   });
 }
 
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 900],
+  [1024, 768],
+  [720, 450],
+]) {
+  test(`a connection workspace at ${width}x${height} keeps the panel readable`, async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("postgresql");
+    await expandTree(page, ["Databases", "shop", "public"]);
+    await openTreeItem(page, "customers");
+    await page.setViewportSize({ width, height });
+    const title = main(page).getByRole("heading", { level: 2 }).first();
+    await expect(title).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    const rows = await main(page)
+      .getByRole("grid")
+      .last()
+      .evaluate((grid) => {
+        const box = (
+          grid.closest('[data-pc-section="tablecontainer"]') ?? grid
+        ).getBoundingClientRect();
+        const bottom = Math.min(
+          box.bottom,
+          document.documentElement.clientHeight,
+        );
+        return [...grid.querySelectorAll("tbody tr")].filter((tr) => {
+          const r = tr.getBoundingClientRect();
+          return r.height > 0 && r.top >= box.top && r.bottom <= bottom;
+        }).length;
+      });
+    if (height <= 450) expect(rows).toBeGreaterThanOrEqual(6);
+    test
+      .info()
+      .annotations.push({ type: "visible-rows", description: String(rows) });
+    console.log(`visible rows at ${width}x${height}: ${rows}`);
+    await snap(page, `workspace-${width}x${height}`);
+
+    const tree = main(page).getByRole("tree").first();
+    const hide = page.getByRole("button", { name: "Hide resource tree" });
+    if (await hide.isVisible()) {
+      await hide.click();
+      await expect(tree).toBeHidden();
+      await page.keyboard.press("Alt+Backslash");
+      await expect(tree).toBeVisible();
+    }
+  });
+}
+
+test("the sidebar stays open below 1280px once pinned, across reloads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: "Pin sidebar open" }).click();
+  await page.reload();
+  const sidebar = page.locator('[data-test="app-sidebar"]');
+  await expect(
+    page.getByRole("button", { name: "Unpin sidebar" }),
+  ).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "ShellCN" })).toBeVisible();
+  await expect(sidebar.getByText("ShellCN", { exact: true })).toBeHidden();
+  expect((await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
+  await snap(page, "sidebar-pinned-1100");
+  await page.getByRole("button", { name: "Unpin sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Expand sidebar" }),
+  ).toBeVisible();
+});
+
 test("Settings density and page size change an open table", async ({
   page,
 }) => {
@@ -705,7 +800,14 @@ test("home keeps connections that need attention across reloads", async ({
   await page.goto("/");
   await page.reload();
   const health = page.locator('[data-test="home-health"]');
-  await expect(health).toContainText(name);
+  await expect(health.locator("[data-home-connection]").first()).toBeVisible();
+  const showAll = health.getByRole("button", { name: /^Show all \d+$/ });
+  if (await showAll.count()) await showAll.click();
+  const card = health
+    .locator("[data-home-connection]")
+    .filter({ hasText: name });
+  await expect(card).toContainText("Connection refused");
+  await expect(health.getByText("Idle", { exact: true })).toHaveCount(0);
   const stat = page
     .locator("dl > div")
     .filter({ has: page.getByText("Need attention", { exact: true }) });
@@ -750,4 +852,46 @@ test("a palette action runs once and never replays when the workspace comes back
   await page.waitForTimeout(1500);
   await expect(shellDialog).toHaveCount(0);
   await snapCurrent(page, "palette-action-not-replayed");
+});
+
+test("a tree node opens its own menu from the mouse and the keyboard", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await expandTree(page, ["Databases", "shop", "public"]);
+  const node = main(page)
+    .getByRole("treeitem", { name: "customers", exact: true })
+    .first();
+  await node.getByText("customers", { exact: true }).first().click({
+    button: "right",
+  });
+  const menu = page.locator('[data-test="grid-context-menu"]');
+  await expect(
+    menu.getByRole("menuitem", { name: "Open", exact: true }),
+  ).toBeVisible();
+  await snapCurrent(page, "tree-node-menu");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(node).toBeFocused();
+
+  await node.getByText("customers", { exact: true }).first().click({
+    button: "right",
+  });
+  await menu.getByRole("menuitem", { name: "Open in a new tab" }).click();
+  const tabs = main(page).getByRole("group", { name: "Open views" });
+  const opened = tabs.locator('[data-active-tab="true"]');
+  await expect(opened).toContainText("customers");
+  await expect(opened).not.toHaveAttribute("data-preview-tab", "true");
+
+  const shop = main(page)
+    .getByRole("treeitem", { name: "shop", exact: true })
+    .first();
+  await shop.focus();
+  await page.keyboard.press("Shift+F10");
+  const popup = page.locator('[data-test="grid-row-menu"]');
+  await expect(popup.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(shop).toBeFocused();
 });

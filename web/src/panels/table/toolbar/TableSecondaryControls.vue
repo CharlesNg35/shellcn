@@ -17,6 +17,8 @@ const props = defineProps<{
   layout: ColumnLayout;
   showColumns: boolean;
   density: "comfortable" | "compact";
+  // A short viewport always uses compact rows, so there is nothing to toggle.
+  densityLocked?: boolean;
   loading: boolean;
   exportable: boolean;
   exportName: string;
@@ -25,7 +27,8 @@ const props = defineProps<{
   first: number;
   total?: number;
   hasMore: boolean;
-  fetchPage: ExportAllOptions["fetch"];
+  connectionId: string;
+  startExport: ExportAllOptions["start"];
   autoRefresh?: { everyMs: number; choices: number[]; paused: boolean };
 }>();
 
@@ -58,11 +61,15 @@ const moreItems = computed<MenuItem[]>(() => [
         },
       ]
     : []),
-  {
-    label: densityLabel.value,
-    icon: props.density === "compact" ? "rows-3" : "rows-4",
-    command: () => emit("toggleDensity"),
-  },
+  ...(props.densityLocked
+    ? []
+    : [
+        {
+          label: densityLabel.value,
+          icon: props.density === "compact" ? "rows-3" : "rows-4",
+          command: () => emit("toggleDensity"),
+        },
+      ]),
   ...(props.exportable
     ? [
         {
@@ -111,6 +118,7 @@ const moreItems = computed<MenuItem[]>(() => [
         :icon-only="iconOnly"
       />
       <Button
+        v-if="!densityLocked"
         v-tooltip.bottom="densityLabel"
         type="button"
         size="small"
@@ -145,7 +153,8 @@ const moreItems = computed<MenuItem[]>(() => [
       :first="first"
       :total="total"
       :has-more="hasMore"
-      :fetch-page="fetchPage"
+      :connection-id="connectionId"
+      :start-export="startExport"
     />
     <TableAutoRefresh
       v-if="autoRefresh && !folded"

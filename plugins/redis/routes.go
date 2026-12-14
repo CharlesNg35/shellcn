@@ -538,7 +538,7 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	queue := newMonitorQueue(monitorQueueLimit)
 	stopDrain := make(chan struct{})
 	drained := make(chan struct{})
-	go drainMonitorFeed(feed, queue, stopDrain, drained)
+	plugin.Go("redis monitor drain", func() { drainMonitorFeed(feed, queue, stopDrain, drained) })
 	monitor.Start()
 	// Closing the dedicated connection is what unblocks the monitor reader, which
 	// otherwise parks in a blocking read holding Stop()'s mutex on an idle server.

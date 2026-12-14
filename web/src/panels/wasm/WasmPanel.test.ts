@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { installFetch } from "@/test/fetchMock";
 import WasmPanel from "./WasmPanel.vue";
 import WasmStage from "./WasmStage.vue";
+import { stagesWanted } from "@/panels/shared/stageDemand";
 import {
   deactivateWasmPanel,
   disposeWasmConnection,
@@ -22,6 +23,7 @@ describe("WasmPanel", () => {
   });
 
   it("renders the iframe in the persistent root stage with sandboxing intact", async () => {
+    stagesWanted.wasm = false;
     mount(WasmStage);
     mount(WasmPanel, {
       attachTo: document.body,
@@ -31,7 +33,7 @@ describe("WasmPanel", () => {
         config: {
           entry: "app.wasm",
           scaleMode: "scroll",
-          capabilities: { fullscreen: true, gamepad: true },
+          capabilities: { audio: true, fullscreen: true, gamepad: true },
           assets: [
             {
               path: "app.wasm",
@@ -44,6 +46,8 @@ describe("WasmPanel", () => {
     await flushPromises();
     await nextTick();
 
+    // Opening the panel asks the app to mount its stage.
+    expect(stagesWanted.wasm).toBe(true);
     const iframe = document.body.querySelector("iframe");
     expect(iframe).toBeTruthy();
     expect(iframe?.getAttribute("sandbox")).toBe(
@@ -51,7 +55,7 @@ describe("WasmPanel", () => {
     );
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-fullscreen");
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
-    expect(iframe?.getAttribute("allow")).toBe("fullscreen; gamepad");
+    expect(iframe?.getAttribute("allow")).toBe("autoplay; fullscreen; gamepad");
     expect(iframe?.getAttribute("srcdoc")).toContain("overflow:auto");
     expect(iframe?.getAttribute("srcdoc")).toContain("script-src");
     expect(iframe?.getAttribute("srcdoc")).toContain("blob:");

@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Table controls.** `TableConfig.Controls []TableControl` declares filters above a table''s rows, such as an "Active only" toggle or a kind select. The control''s value is merged into the source params and the page reloads; the user''s choice is remembered per table. A toggle (`Type` empty or `"toggle"`) sends `Param=On` while on and omits `Param` while off. A select (`"select"`) sends the chosen `Options` value, and an empty value omits `Param`. `Default` is the starting value. `Validate` reports an empty or repeated param, a missing label, a toggle without `On`, a select without options and a default that is not offered.'
+time: 2026-12-13T22:00:07.000000000Z

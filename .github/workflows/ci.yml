@@ -16,12 +16,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # A pull_request checkout is the merge commit; its first parent is the base.
+          fetch-depth: 2
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.29.0
+          package_json_file: web/package.json
       - uses: actions/setup-node@v5
         with:
-          node-version: "26"
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - uses: actions/setup-go@v6
@@ -29,6 +32,10 @@ jobs:
           go-version: "1.27.5"
           cache: true
       - run: pnpm -C web install --frozen-lockfile
+      - name: SDK changelog fragments
+        run: |
+          make changelog-preview > /dev/null
+          if [ "${{ github.event_name }}" = pull_request ]; then scripts/check-sdk-fragment.sh HEAD^1 HEAD; fi
       - name: Check formatting
         run: |
           make install-gofumpt
@@ -85,10 +92,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.29.0
+          package_json_file: web/package.json
       - uses: actions/setup-node@v5
         with:
-          node-version: "26"
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile

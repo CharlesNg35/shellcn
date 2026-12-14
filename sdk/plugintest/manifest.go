@@ -7,12 +7,18 @@ import (
 	"github.com/charlesng35/shellcn/sdk/pluginux"
 )
 
-// ValidatePlugin validates the plugin manifest, route contract, UX contract, and
-// projected panel config shapes.
+// ValidatePlugin validates the plugin manifest, route contract, UX contract,
+// projected panel config shapes, and the plugin's own Validate method when it
+// has one (StaticApp checks its files).
 func ValidatePlugin(t testing.TB, p plugin.Plugin) {
 	t.Helper()
 	if err := plugin.Validate(p.Manifest(), p.Routes()); err != nil {
 		t.Fatalf("validate plugin manifest: %v", err)
+	}
+	if self, ok := p.(interface{ Validate() error }); ok {
+		if err := self.Validate(); err != nil {
+			t.Fatalf("validate plugin: %v", err)
+		}
 	}
 	ValidatePluginUX(t, p)
 	ValidateProjectionPanelConfigs(t, plugin.BuildProjection(p.Manifest(), RouteMap(p.Routes())))

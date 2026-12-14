@@ -116,7 +116,7 @@ func dialPodPort(dialer httpstream.Dialer, port int) (net.Conn, error) {
 		return nil, err
 	}
 	c := &tunnelConn{conn: conn, data: dataStream, errStream: errStream}
-	go c.watch()
+	plugin.Go("kubernetes port-forward watch", func() { c.watch() })
 	return c, nil
 }
 

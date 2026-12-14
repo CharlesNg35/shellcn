@@ -1,0 +1,4 @@
+project: sdk
+kind: Fixed
+body: '**Terminal output stops with the client.** A `TerminalBridge` output write fails with the client context''s error once the client is gone, also when input ending has just lifted a pause. Before, such a write could still be handed to the departed client.'
+time: 2026-12-13T21:06:24.372067695Z

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -27,6 +26,7 @@ func allModels() []any {
 		&models.Recording{}, &models.ProtocolSetting{}, &models.AIProviderConfig{},
 		&models.AIConversation{}, &models.AIMessage{}, &models.LiveStateLease{},
 		&models.QueryHistoryEntry{}, &models.SavedQuery{}, &models.CatalogVersion{},
+		&models.RevokedSession{},
 	}
 }
 
@@ -74,7 +74,15 @@ func Open(cfg Config) (*Store, error) {
 		}
 	}
 
-	if err := db.AutoMigrate(allModels()...); err != nil {
+	if err := registerKeyLengthCheck(db); err != nil {
+		return nil, fmt.Errorf("register key length check: %w", err)
+	}
+
+	migrate := db
+	if cfg.Driver == DriverMySQL {
+		migrate = db.Set("gorm:table_options", mysqlTableOptions(db))
+	}
+	if err := migrate.AutoMigrate(allModels()...); err != nil {
 		return nil, fmt.Errorf("auto-migrate: %w", err)
 	}
 
@@ -112,7 +120,7 @@ func dialector(cfg Config) (gorm.Dialector, error) {
 	case DriverPostgres:
 		return postgres.Open(cfg.DSN), nil
 	case DriverMySQL:
-		return mysql.Open(cfg.DSN), nil
+		return newMySQLDialector(cfg.DSN)
 	default:
 		return nil, fmt.Errorf("unsupported driver %q", cfg.Driver)
 	}
@@ -140,6 +148,7 @@ func newGormStore(db *gorm.DB) *Store {
 		AIConversations:      &gormAIConversationStore{db: db},
 		AIMessages:           &gormAIMessageStore{db: db},
 		LiveStateLeases:      &gormLiveStateLeaseStore{db: db},
+		RevokedSessions:      &gormRevokedSessionStore{db: db},
 		QueryHistory:         &gormQueryHistoryStore{db: db},
 		SavedQueries:         &gormSavedQueryStore{db: db},
 		CatalogVersions:      &gormCatalogVersionStore{db: db},

@@ -171,7 +171,7 @@ func (e *Engine) Prepare(ctx context.Context, info StreamInfo) (*Pending, error)
 	}
 	if sess.forced && capability.Class != plugin.RecordingTerminal && capability.DefaultFormat() != plugin.FormatWebMCanvas {
 		if err := e.startSession(ctx, sess); err != nil {
-			return nil, fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err) //nolint:errorlint // the recorder's own cause must not reclassify a refused session start
 		}
 	}
 	return &Pending{engine: e, sess: sess}, nil
@@ -195,7 +195,8 @@ func (p *Pending) Attach(client plugin.ClientStream) plugin.ClientStream {
 	p.engine.mu.Unlock()
 	if p.sess.needsClientCapture() {
 		p.sess.stopEnforce = make(chan struct{})
-		go p.engine.enforceClientCapture(p.sess, client, p.sess.stopEnforce)
+		stop := p.sess.stopEnforce
+		plugin.Go("recording capture enforcement", func() { p.engine.enforceClientCapture(p.sess, client, stop) })
 	}
 	return t
 }
@@ -330,7 +331,7 @@ func (e *Engine) startSessionLocked(ctx context.Context, sess *recSession) error
 	sess.live.Store(true)
 
 	e.metrics.RecordingStarted()
-	go sess.drain(e.metrics)
+	plugin.Go("recording drain", func() { sess.drain(e.metrics) })
 	// On manual Start the tap already exists; for forced Prepare it is linked later
 	// by Attach once the live client stream is available.
 	if sess.tap != nil {

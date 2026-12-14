@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**File details and share links.** `FileBrowserRoutes.Details` names a `GET` route answering `{sections: [{title, rows: [{label, value, mono}]}]}` for the path param; the file browser shows it under an entry''s properties. `FileBrowserRoutes.Link` names a `GET` route answering `{url, expiresIn}` for the path param and an `expiry` param in seconds; the file browser offers "Share link…" on files. Both must be `GET` routes.'
+time: 2026-12-13T20:19:54.017347059Z

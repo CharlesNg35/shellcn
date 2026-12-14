@@ -20,6 +20,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -199,6 +200,51 @@ func TestExternalPluginBoundary(t *testing.T) {
 		}
 		if !plugin.NeedsTypedConfirm(purge, map[string]any{"all": true}) {
 			t.Error("purging everything must ask for the typed phrase")
+		}
+	})
+
+	t.Run("the gateway holds a critical external route for its typed confirmation", func(t *testing.T) {
+		purge := func(body, confirmation string) apiResp {
+			req, err := http.NewRequest(http.MethodPost, h.ts.URL+"/api/connections/c-bnd/x/boundary.purge", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			if confirmation != "" {
+				req.Header.Set(plugin.ConfirmHeader, confirmation)
+			}
+			return h.doReq(t, req, "op")
+		}
+		if resp := purge(`{"ids":"user:1"}`, ""); resp.Status != http.StatusOK {
+			t.Fatalf("a non-critical purge: %d %s", resp.Status, resp.Body)
+		}
+		if resp := purge(`{"all":true}`, ""); resp.Status != http.StatusPreconditionRequired {
+			t.Fatalf("an unconfirmed purge of every key: %d %s", resp.Status, resp.Body)
+		}
+		if resp := purge(`{"all":true}`, "bnd"); resp.Status != http.StatusPreconditionRequired {
+			t.Fatalf("a purge confirmed with the wrong name: %d %s", resp.Status, resp.Body)
+		}
+		if resp := purge(`{"all":true}`, "boundary-c-bnd"); resp.Status != http.StatusOK {
+			t.Fatalf("a confirmed purge of every key: %d %s", resp.Status, resp.Body)
+		}
+		rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{ConnectionID: "c-bnd"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var denied, confirmed int
+		for _, r := range rows {
+			if r.RouteID != "boundary.purge" {
+				continue
+			}
+			if r.Result == models.AuditDenied {
+				denied++
+			}
+			if r.Result == models.AuditAllowed && r.Params["confirmed"] == "boundary-c-bnd" {
+				confirmed++
+			}
+		}
+		if denied != 2 || confirmed != 1 {
+			t.Fatalf("audit: %d denied, %d confirmed; want 2 and 1", denied, confirmed)
 		}
 	})
 

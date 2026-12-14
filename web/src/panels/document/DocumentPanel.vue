@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { fetchPanelDoc, panelSourceKey } from "@/panels/shared/panelSource";
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import Button from "primevue/button";
-import { fetchDoc } from "@/api/dataSource";
 import type { DocumentPanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
@@ -37,10 +37,7 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function loadDocument(): Promise<unknown> {
   if (!props.source) return null;
-  return fetchDoc(props.connectionId, props.source, {
-    resource: props.resource,
-    record: props.record,
-  });
+  return fetchPanelDoc(props, props.source);
 }
 
 const {
@@ -132,13 +129,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 watch(
-  () => [
-    props.connectionId,
-    props.resource?.uid,
-    props.source?.routeId,
-    JSON.stringify(props.source?.params ?? {}),
-    JSON.stringify(props.record ?? {}),
-  ],
+  () => panelSourceKey(props),
   () => {
     reset();
     void load();

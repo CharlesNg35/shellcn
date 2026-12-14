@@ -11,6 +11,16 @@ export interface CellRange {
   cols: ColumnSpec[];
 }
 
+// The tree a treegrid's rows form, by visible row index.
+export interface GridTreeKeys {
+  item: (
+    index: number,
+  ) => { expandable: boolean; expanded: boolean; moreOf?: string } | undefined;
+  toggle: (index: number) => void;
+  expandSiblings: (index: number) => void;
+  parentIndex: (index: number) => number;
+}
+
 export interface GridKeyboardOptions {
   root: () => HTMLElement | null | undefined;
   rows: Ref<Row[]>;
@@ -23,6 +33,8 @@ export interface GridKeyboardOptions {
   onCopied?: (range: CellRange) => void;
   scrollToRow?: (index: number) => void;
   onRangeChange?: (rows: number, cols: number) => void;
+  onLeaveTop?: (col: number) => void;
+  tree?: () => GridTreeKeys | null;
 }
 
 const PAGE_STEP = 10;
@@ -54,7 +66,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
   const focused = shallowRef<CellPos | null>(null);
   const anchor = shallowRef<CellPos | null>(null);
   let marked: HTMLElement[] = [];
-  let selected: HTMLElement[] = [];
   let announced = "";
   let tabStop: HTMLElement | null = null;
 
@@ -87,16 +98,11 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     if (cell) cell.tabIndex = 0;
   }
 
+  // The copy range is marked on a data attribute only: aria-selected on this
+  // grid means row selection.
   function clearMarks(): void {
     for (const el of marked) el.removeAttribute("data-in-range");
-    for (const el of selected) el.removeAttribute("aria-selected");
     marked = [];
-    selected = [];
-  }
-
-  function select(el: HTMLElement): void {
-    el.setAttribute("aria-selected", "true");
-    selected.push(el);
   }
 
   function announceRange(rows: number, cols: number): void {
@@ -122,9 +128,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     clearMarks();
     const b = bounds();
     if (!b || (b.r0 === b.r1 && b.c0 === b.c1)) {
-      const f = focused.value;
-      const cell = f ? cellAt(f) : null;
-      if (cell) select(cell);
       announceRange(1, 1);
       return;
     }
@@ -134,7 +137,6 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
         if (!el) continue;
         el.setAttribute("data-in-range", "true");
         marked.push(el);
-        select(el);
       }
     }
     announceRange(b.r1 - b.r0 + 1, b.c1 - b.c0 + 1);
@@ -229,14 +231,58 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     if (e.defaultPrevented) e.stopPropagation();
   }
 
+  // The treegrid keys on a row's first cell (cells-only focus): Right opens a
+  // closed row, Left closes an open one or goes to the parent row, Enter
+  // toggles, and * opens every sibling. Elsewhere the arrows move by cell.
+  function handleTreeKey(e: KeyboardEvent, f: CellPos): boolean {
+    const tree = opts.tree?.();
+    const item = tree?.item(f.row);
+    if (!tree || !item || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === "*") {
+      e.preventDefault();
+      tree.expandSiblings(f.row);
+      return true;
+    }
+    if (f.col !== 0 || e.shiftKey) return false;
+    switch (e.key) {
+      case "ArrowRight":
+        if (!item.expandable || item.expanded) return false;
+        e.preventDefault();
+        tree.toggle(f.row);
+        return true;
+      case "ArrowLeft": {
+        e.preventDefault();
+        if (item.expanded) {
+          tree.toggle(f.row);
+          return true;
+        }
+        const parent = tree.parentIndex(f.row);
+        if (parent >= 0) focusCell({ row: parent, col: 0 });
+        return true;
+      }
+      case "Enter":
+        if (!item.expandable) return false;
+        e.preventDefault();
+        tree.toggle(f.row);
+        return true;
+    }
+    return false;
+  }
+
   function handleKey(e: KeyboardEvent, cell: HTMLElement): void {
     const f = focused.value;
     if (!f) return;
+    if (handleTreeKey(e, f)) return;
     const mod = e.ctrlKey || e.metaKey;
     const lastRow = opts.rows.value.length - 1;
     const lastCol = opts.columns.value.length - 1;
     switch (e.key) {
       case "ArrowUp":
+        if (!mod && !e.shiftKey && f.row === 0 && opts.onLeaveTop) {
+          e.preventDefault();
+          opts.onLeaveTop(f.col);
+          return;
+        }
         return mod ? move(e, -f.row, 0) : move(e, -1, 0);
       case "ArrowDown":
         return mod ? move(e, lastRow - f.row, 0) : move(e, 1, 0);
@@ -353,7 +399,7 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     const f = focused.value ?? { row: 0, col: 0 };
     const cell = cellAt(clamp(f));
     if (cell) setTabStop(cell);
-    if (selected.length && !selected[0].isConnected) paintRange();
+    if (marked.length && !marked[0].isConnected) paintRange();
   }
 
   watch(

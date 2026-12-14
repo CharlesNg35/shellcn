@@ -309,7 +309,8 @@ func TestSessionSignalsFollowServerRules(t *testing.T) {
 	}
 
 	_, err = call(terminateSession, map[string]string{"pid": fmt.Sprint(superPID)})
-	if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(err.Error(), "permission denied") {
+	// PG 14+ says "permission denied", PG 13 "must be a superuser".
+	if !errors.Is(err, plugin.ErrForbidden) || (!strings.Contains(err.Error(), "permission denied") && !strings.Contains(err.Error(), "must be a superuser")) {
 		t.Fatalf("terminating a superuser session = %v, want forbidden with the server's reason", err)
 	}
 	var alive bool

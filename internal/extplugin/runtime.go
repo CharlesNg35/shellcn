@@ -63,7 +63,7 @@ func (m *Manager) Update(ctx context.Context, reg *pluginregistry.Registry, name
 		}
 	}
 	m.mu.Unlock()
-	go m.supervise(mp)
+	plugin.Go("plugin supervisor", func() { m.supervise(mp) })
 
 	close(old.stop)
 	old.mu.Lock()

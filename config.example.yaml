@@ -75,6 +75,7 @@ email:
 # Audit event storage and optional retention cleanup.
 audit:
   enabled: true
+  # 0 keeps every audit event; deleting old events is an explicit admin choice.
   retention_days: 0
   cleanup_interval: 1h
 

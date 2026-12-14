@@ -1,6 +1,6 @@
 /* eslint-disable vue/one-component-per-file -- local stubs keep this integration spec readable. */
 import { ROW_REF } from "@/types/projection";
-import { defineComponent, nextTick } from "vue";
+import { defineComponent, h, nextTick, onMounted, onUnmounted } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
@@ -17,6 +17,7 @@ import { installFetch } from "../test/fetchMock";
 import { channelKey } from "../api/dataSource";
 import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
 import { useWorkspaceStore } from "../stores/workspace";
+import { useDesktopViewport } from "../test/viewport";
 import { useDockStore } from "../stores/dock";
 import { useConnectionsStore } from "../stores/connections";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
@@ -194,6 +195,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -235,6 +237,7 @@ describe("ConnectionWorkspace", () => {
       return { status: 404, body: { error: "not found" } };
     });
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -257,6 +260,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -288,6 +292,7 @@ describe("ConnectionWorkspace", () => {
     );
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -365,6 +370,7 @@ describe("ConnectionWorkspace", () => {
     ws.setConnected("c1", true);
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -408,6 +414,7 @@ describe("ConnectionWorkspace", () => {
       template: "<div />",
     });
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -478,6 +485,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -554,6 +562,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -670,6 +679,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -770,6 +780,7 @@ describe("ConnectionWorkspace", () => {
     });
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -793,6 +804,7 @@ describe("ConnectionWorkspace", () => {
     const ws = useWorkspaceStore();
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -858,6 +870,7 @@ describe("ConnectionWorkspace", () => {
     const ws = useWorkspaceStore();
     const live = useConnectionStatusStore();
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -943,6 +956,7 @@ describe("ConnectionWorkspace", () => {
     ws.setConnected("c1", true);
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -1001,6 +1015,7 @@ describe("ConnectionWorkspace", () => {
     await r.push("/?v=keys&vc=c1");
 
     const w = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: { plugins: [r], stubs: { AppIcon: true, PanelHost: true } },
     });
@@ -1061,6 +1076,7 @@ describe("ConnectionWorkspace", () => {
     ws.setConnected("c1", true);
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],
@@ -1080,6 +1096,90 @@ describe("ConnectionWorkspace", () => {
     ).toMatchObject({
       "data-scrollable": "true",
     });
+  });
+
+  it("moves a workspace tab to the side pane and back without a second instance", async () => {
+    useDesktopViewport();
+    const twoTabs: PluginProjection = {
+      ...projection,
+      layout: Layout.Tabs,
+      tree: [],
+      resources: [],
+      tabs: [
+        {
+          key: "terminal",
+          label: "Terminal",
+          panel: "terminal",
+          source: { routeId: "x.shell", method: "WS" },
+        },
+        {
+          key: "files",
+          label: "Files",
+          panel: "document",
+          source: { routeId: "x.files" },
+        },
+      ],
+    };
+    vi.unstubAllGlobals();
+    installFetch((url) => {
+      if (url.endsWith("/api/connections"))
+        return {
+          body: [
+            { id: "c1", name: "box", protocol: "docker", transport: "direct" },
+          ],
+        };
+      if (url.endsWith("/api/connections/c1/session"))
+        return { body: { state: "connected", channels: 0, streams: 0 } };
+      if (url.endsWith("/api/connection-folders")) return { body: [] };
+      if (url.endsWith("/api/plugins/docker")) return { body: twoTabs };
+      if (url.endsWith("/api/plugins")) return { body: [] };
+      return { status: 404, body: { error: "not found" } };
+    });
+    useWorkspaceStore().setConnected("c1", true);
+    const log: string[] = [];
+    const PanelHostStub = defineComponent({
+      props: { title: { type: String, default: "" } },
+      setup(props) {
+        onMounted(() => log.push(`mount:${props.title}`));
+        onUnmounted(() => log.push(`unmount:${props.title}`));
+        return () => h("div", { "data-panel": props.title }, props.title);
+      },
+    });
+    const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
+      props: { id: "c1" },
+      global: {
+        plugins: [router()],
+        stubs: { AppIcon: true, PanelHost: PanelHostStub },
+      },
+    });
+    await flushPromises();
+    const pane = (title: string) =>
+      document
+        .querySelector(`[data-panel="box · ${title}"]`)
+        ?.closest("[data-dock-pane], [role=tabpanel]")
+        ?.getAttribute("role") ?? "side";
+
+    expect(pane("Terminal")).toBe("tabpanel");
+    await wrapper.get('[data-test="tab-to-side"]').trigger("click");
+    await flushPromises();
+    expect(pane("Terminal")).toBe("side");
+    expect(pane("Files")).toBe("tabpanel");
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual([
+      "Files",
+    ]);
+    expect(
+      wrapper
+        .get('[data-test="side-tab-link-terminal"]')
+        .attributes("aria-label"),
+    ).toBe("Terminal, open in the side pane");
+
+    await wrapper.get('[data-test="dock-to-bottom"]').trigger("click");
+    await flushPromises();
+    expect(pane("Terminal")).toBe("tabpanel");
+    expect(useDockStore().state("c1").items).toHaveLength(0);
+    expect(log.filter((e) => e === "mount:box · Terminal")).toHaveLength(1);
+    expect(log).not.toContain("unmount:box · Terminal");
   });
 
   it("pushes ?v= per opened view and reconstructs it on Back (sidebar_tree)", async () => {
@@ -1112,6 +1212,7 @@ describe("ConnectionWorkspace", () => {
     const r = router();
 
     mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: { plugins: [r], stubs: { AppIcon: true, TreeWorkspace: true } },
     });
@@ -1169,6 +1270,7 @@ describe("ConnectionWorkspace", () => {
     ws.setConnected("c1", true);
     const r = router();
     mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: { plugins: [r], stubs: { AppIcon: true, TreeWorkspace: true } },
     });
@@ -1237,6 +1339,7 @@ describe("ConnectionWorkspace", () => {
     ws.setConnected("c1", true);
 
     const wrapper = mount(ConnectionWorkspace, {
+      attachTo: document.body,
       props: { id: "c1" },
       global: {
         plugins: [router()],

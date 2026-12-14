@@ -80,8 +80,11 @@ func TestRedialPanicFailsEveryWaiterInsteadOfCrashing(t *testing.T) {
 		}
 	}
 	logged := logs.String()
-	if !strings.Contains(logged, "ssh: redial panicked") || !strings.Contains(logged, "dialer bug") || !strings.Contains(logged, "dialPrimary") {
-		t.Fatalf("the panic was not logged with its value and stack:\n%s", logged)
+	if !strings.Contains(logged, `where="ssh redial"`) || !strings.Contains(logged, "dialPrimary") {
+		t.Fatalf("the panic was not logged with its place and stack:\n%s", logged)
+	}
+	if strings.Contains(logged, "dialer bug") {
+		t.Fatalf("a panic value that is not a runtime error must be logged by its type only:\n%s", logged)
 	}
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()

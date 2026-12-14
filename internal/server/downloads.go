@@ -41,6 +41,10 @@ func (s *Server) handleMintDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s is a stream, not a download", plugin.ErrInvalidInput, req.RouteID))
 		return
 	}
+	if res.route.Critical || res.route.CriticalWhen != nil {
+		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s is critical, and a download cannot carry its typed confirmation", plugin.ErrInvalidInput, req.RouteID))
+		return
+	}
 	token, expires := s.deps.Tickets.MintDownload(auth.DownloadTicket{
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Params: req.Params, Body: req.Body,
 	})
@@ -93,7 +97,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	result, err := s.invoke(ctx, res, rc)
+	result, err := s.invoke(ctx, res, rc, "")
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return

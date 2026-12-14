@@ -177,3 +177,47 @@ func TestWriteMetricsBackfillSendsOneFrame(t *testing.T) {
 		t.Fatalf("backfill = %v", env)
 	}
 }
+
+func TestServeMetricsSendsAPartialSampleWithItsValues(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &frameClient{ctx: ctx}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
+	var calls int
+	sample := func(context.Context, time.Time) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return map[string]any{"cpu": 1.0}, plugin.PartialSample(errors.New("node b did not answer"))
+		}
+		if calls == 2 {
+			return nil, plugin.PartialSample(errors.New("no node answered"))
+		}
+		return map[string]any{"cpu": 3.0}, nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeMetrics(rc, client, 5*time.Millisecond, sample) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(client.snapshot()) < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("ServeMetrics = %v", err)
+	}
+	frames := client.snapshot()
+	if len(frames) < 3 {
+		t.Fatalf("got %d frames", len(frames))
+	}
+	if frames[0]["cpu"] != 1.0 || frames[0]["metricsPartial"] != true || frames[0]["message"] != "node b did not answer" || frames[0]["metricsAvailable"] != nil {
+		t.Fatalf("partial frame = %v", frames[0])
+	}
+	if frames[1]["metricsAvailable"] != false || frames[1]["metricsPartial"] != nil {
+		t.Fatalf("a partial sample with no values is unavailable: %v", frames[1])
+	}
+	if frames[2]["metricsPartial"] != nil || frames[2]["cpu"] != 3.0 {
+		t.Fatalf("full frame = %v", frames[2])
+	}
+	if plugin.PartialSample(nil) != nil {
+		t.Fatal("PartialSample(nil) must be nil")
+	}
+}

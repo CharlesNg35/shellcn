@@ -21,7 +21,7 @@ import (
 
 type internalNopInvoker struct{}
 
-func (internalNopInvoker) InvokeRoute(context.Context, models.User, string, string, map[string]string, []byte) (any, error) {
+func (internalNopInvoker) InvokeRoute(context.Context, models.User, string, string, map[string]string, []byte, string) (any, error) {
 	return nil, nil
 }
 
@@ -175,5 +175,19 @@ func TestAutoTitleUsesConversationContextAndRetriesUntilResolved(t *testing.T) {
 	}
 	if provider.gotContext == "" || !strings.Contains(provider.gotContext, "user: why did the database backup fail") || !strings.Contains(provider.gotContext, "assistant: done") {
 		t.Fatalf("title request should use conversation context, got %q", provider.gotContext)
+	}
+}
+
+type panickingProvider struct{}
+
+func (panickingProvider) Stream(context.Context, engine.ChatRequest, engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
+	panic("unexpected shape")
+}
+
+// A provider that panics while titling leaves the conversation untitled
+// instead of taking the server down.
+func TestATitleProviderPanicLeavesNoTitle(t *testing.T) {
+	if got := generateTitle(context.Background(), panickingProvider{}, "m", "user: hi"); got != "" {
+		t.Fatalf("title = %q, want none", got)
 	}
 }

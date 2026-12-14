@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -454,21 +455,19 @@ func serviceLogsStream(rc *plugin.RequestContext, stream plugin.ClientStream) er
 		return dockerengine.DockerErr(err)
 	}
 	defer func() { _ = logs.Close() }()
-	done := make(chan error, 1)
-	go func() {
-		var copyErr error
+	done := plugin.GoErr("swarm service logs", func() error {
 		if tty {
-			_, copyErr = io.Copy(stream, logs)
-		} else {
-			_, copyErr = stdcopy.StdCopy(stream, stream, logs)
+			_, err := io.Copy(stream, logs)
+			return err
 		}
-		done <- copyErr
-	}()
+		_, err := stdcopy.StdCopy(stream, stream, logs)
+		return err
+	})
 	select {
 	case <-stream.Context().Done():
 		return nil
 	case err := <-done:
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		return err
@@ -504,7 +503,7 @@ func watchSwarmEvents(rc *plugin.RequestContext, stream plugin.ClientStream) err
 		case <-stream.Context().Done():
 			return nil
 		case err, ok := <-result.Err:
-			if !ok || err == nil || err == io.EOF || err == context.Canceled {
+			if !ok || err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return dockerengine.DockerErr(err)

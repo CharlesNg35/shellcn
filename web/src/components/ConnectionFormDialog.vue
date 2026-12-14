@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -38,6 +38,8 @@ import type {
   RecordingClass,
   Transport,
 } from "../types/projection";
+
+const transportLabelId = useId();
 
 const props = defineProps<{
   visible: boolean;
@@ -476,11 +478,16 @@ async function onConfig(
         </div>
 
         <div class="flex min-w-0 flex-col gap-1.5">
-          <label for="conn-environment" :class="fieldLabel">
+          <label
+            id="conn-environment-label"
+            for="conn-environment"
+            :class="fieldLabel"
+          >
             Environment
           </label>
           <Select
             input-id="conn-environment"
+            aria-labelledby="conn-environment-label"
             :model-value="environment"
             :options="environmentChoices"
             option-label="label"
@@ -500,11 +507,13 @@ async function onConfig(
           class="flex min-w-0 flex-col gap-1.5"
         >
           <label
+            :id="transportLabelId"
             class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >
             Transport
           </label>
           <Select
+            :aria-labelledby="transportLabelId"
             :model-value="transport"
             :options="transportChoices"
             option-label="label"
@@ -551,7 +560,7 @@ async function onConfig(
                   cap.formats.includes(RecordingFormat.WebmCanvas) &&
                   !cap.authoritative
                 "
-                class="text-xs text-amber-600 dark:text-amber-400"
+                class="text-xs text-amber-700 dark:text-amber-400"
               >
                 Browser capture. Not compliance-grade.
               </span>

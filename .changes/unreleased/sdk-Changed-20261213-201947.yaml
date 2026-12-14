@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**`webproxy.Serve` uses `ReverseProxy.Rewrite`** in place of the `Director` that Go 1.26 deprecated. The gateway''s own request headers (`X-Forwarded-*`, `Forwarded`, `Accept-Encoding: identity`) are set after hop-by-hop removal, so a client can no longer strip them by naming them in `Connection`. `X-Forwarded-For` is the same as before (the inbound chain plus the peer). Query parameters Go cannot parse (a bare `;`, a bad `%` escape) are dropped before forwarding, as `Rewrite` always does.'
+time: 2026-12-13T20:19:47.38650184Z

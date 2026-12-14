@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import Checkbox from "primevue/checkbox";
+import RadioButton from "primevue/radiobutton";
 import ToggleSwitch from "primevue/toggleswitch";
 import PrimeVue from "primevue/config";
 import Tabs from "primevue/tabs";
@@ -10,7 +11,15 @@ import Tree from "primevue/tree";
 import Select from "primevue/select";
 import Password from "primevue/password";
 import InputText from "primevue/inputtext";
-import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
+import ContextMenu from "primevue/contextmenu";
+import TieredMenu from "primevue/tieredmenu";
+import { nextTick } from "vue";
+import {
+  dialogScrollRegion,
+  opsUsageCaption,
+  opsUsageRow,
+  primeVuePassthrough,
+} from "./preset";
 
 const treeToggle = () =>
   String(
@@ -53,6 +62,21 @@ describe("primeVuePassthrough", () => {
     expect(wrapper.find('[data-pc-section="box"]').classes()).toContain(
       "data-[p~=checked]:bg-primary-500",
     );
+  });
+
+  it("rings the drawn box of a checkbox, radio or switch on keyboard focus", () => {
+    for (const [component, drawn] of [
+      [Checkbox, "box"],
+      [RadioButton, "box"],
+      [ToggleSwitch, "slider"],
+    ] as const) {
+      const wrapper = mount(component, { props: { modelValue: false } });
+      expect(wrapper.find("input").classes()).toContain("peer");
+      expect(wrapper.find(`[data-pc-section="${drawn}"]`).classes()).toContain(
+        "peer-focus-visible:ring-2",
+      );
+      wrapper.unmount();
+    }
   });
 
   it("fills a partly checked checkbox like a checked one", () => {
@@ -229,6 +253,14 @@ describe("primeVuePassthrough", () => {
     expect(
       primeVuePassthrough.dialog.content["data-shell-dialog-content"],
     ).toBe("");
+    const region = dialogScrollRegion("Shortcut list");
+    expect(region).toMatchObject({
+      class: primeVuePassthrough.dialog.content.class,
+      tabindex: "0",
+      role: "region",
+      "aria-label": "Shortcut list",
+      "data-shell-dialog-content": "",
+    });
     expect(primeVuePassthrough.dialog.pcMaximizeButton.root).toContain(
       "rounded-md",
     );
@@ -294,6 +326,25 @@ describe("primeVuePassthrough", () => {
 
     primeVuePassthrough.dialog.transition.onAfterEnter(root);
     expect(document.activeElement).toBe(content);
+
+    root.remove();
+  });
+
+  it("opens a form dialog on its first field instead of the content region", () => {
+    const root = document.createElement("div");
+    const close = document.createElement("button");
+    const content = document.createElement("div");
+    close.setAttribute("data-pc-group-section", "headericon");
+    content.setAttribute("data-shell-dialog-content", "");
+    content.setAttribute("tabindex", "-1");
+    content.innerHTML =
+      '<button>Help</button><input type="hidden"><input id="name">';
+    root.append(close, content);
+    document.body.append(root);
+
+    close.focus();
+    primeVuePassthrough.dialog.transition.onAfterEnter(root);
+    expect(document.activeElement?.id).toBe("name");
 
     root.remove();
   });
@@ -504,5 +555,42 @@ describe("primeVuePassthrough", () => {
     expect(hide.attributes("aria-label")).toBe("Hide password");
     expect(document.activeElement).toBe(hide.element);
     wrapper.unmount();
+  });
+
+  it("keeps aria-level off menu items and names them by their content", async () => {
+    const model = [{ label: "Open" }, { label: "Rename" }];
+    const tiered = mount(TieredMenu, { props: { model } });
+    const tieredItems = tiered.findAll('[role="menuitem"]');
+    expect(tieredItems).toHaveLength(2);
+    for (const item of tieredItems) {
+      expect(item.attributes("aria-level")).toBeUndefined();
+      // A shown shortcut is then part of the name, as WCAG 2.5.3 needs.
+      expect(item.attributes("aria-label")).toBeUndefined();
+    }
+    tiered.unmount();
+
+    const context = mount(ContextMenu, {
+      props: { model },
+      attachTo: document.body,
+    });
+    (context.vm as unknown as { show: (e: MouseEvent) => void }).show(
+      new MouseEvent("contextmenu", { clientX: 10, clientY: 10 }),
+    );
+    await nextTick();
+    const items = document.querySelectorAll('[role="menuitem"]');
+    expect(items).toHaveLength(2);
+    for (const item of items)
+      expect(item.hasAttribute("aria-level")).toBe(false);
+    context.unmount();
+  });
+
+  it("draws unchecked checkbox and radio borders that clear 3:1 on the dark surface", () => {
+    for (const box of [
+      String(primeVuePassthrough.checkbox.box),
+      String(primeVuePassthrough.radiobutton.box),
+    ]) {
+      expect(box).toContain("dark:border-surface-500");
+      expect(box).not.toContain("dark:border-surface-600");
+    }
   });
 });

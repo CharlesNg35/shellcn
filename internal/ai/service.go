@@ -107,6 +107,7 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 	if err != nil {
 		return err
 	}
+	toolset.WithConnectionName(in.ConnectionTitle)
 	if in.AutoApprove {
 		toolset.WithAutoApprove()
 	} else if in.Confirm != nil {
@@ -272,9 +273,11 @@ func generateTitle(ctx context.Context, provider engine.Provider, model, convers
 	defer cancel()
 
 	done := make(chan string, 1)
-	go func() {
-		done <- agent.GenerateTitle(titleCtx, provider, model, conversation)
-	}()
+	plugin.Go("ai title", func() {
+		title := ""
+		defer func() { done <- title }()
+		title = agent.GenerateTitle(titleCtx, provider, model, conversation)
+	})
 
 	select {
 	case title := <-done:

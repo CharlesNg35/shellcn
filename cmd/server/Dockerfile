@@ -1,11 +1,14 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-bookworm-slim AS web-build
+FROM node:26-bookworm-slim AS web-build
 WORKDIR /src/web
-RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+# Node 25+ no longer ships corepack; install the pnpm that packageManager pins.
+RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
+# The type check covers a web test that reads the Go SDK's shared cell-order fixture.
+COPY sdk/plugin/testdata/ /src/sdk/plugin/testdata/
 RUN pnpm build
 
 FROM golang:1.27.5-bookworm AS go-build

@@ -23,6 +23,8 @@ const upstreamMessageLimit = 160
 
 var statusInText = regexp.MustCompile(`status code: (\d{3})`)
 
+var errEmptyResponse = errors.New("the provider ended its answer without any content")
+
 // errorEvent turns a provider failure into an error event whose text tells the
 // user what to do; the SDK's own wording, which can echo request URLs and
 // bodies, travels only in Detail for the server log.
@@ -36,6 +38,8 @@ func describeProviderError(err error) string {
 		return "The answer was stopped."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The provider did not respond in time. Try again."
+	case errors.Is(err, errEmptyResponse):
+		return "The provider returned an empty answer. Try again."
 	}
 	if status, upstream := providerStatus(err); status != 0 {
 		return describeStatus(status, upstream)

@@ -1,0 +1,4 @@
+project: sdk
+kind: Fixed
+body: '**Concurrent audit detail.** `rc.AuditDetail` is safe to call from several goroutines of one handler, and `AuditDetails()` returns a copy. Call it before the handler returns: the gateway reads the detail then, and a later call (from a goroutine left running) is dropped and logged at debug level.'
+time: 2026-12-13T20:19:51.807096847Z

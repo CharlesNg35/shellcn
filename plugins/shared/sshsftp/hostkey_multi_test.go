@@ -165,11 +165,22 @@ func TestFingerprintPinRemembersTheMatchedKey(t *testing.T) {
 
 func TestCheckHostKeyConfig(t *testing.T) {
 	_, keys := multiKeyServer(t)
-	ok := []string{"", string(ssh.MarshalAuthorizedKey(keys["ed25519"])), ssh.FingerprintSHA256(keys["rsa"])}
+	ok := []string{string(ssh.MarshalAuthorizedKey(keys["ed25519"])), ssh.FingerprintSHA256(keys["rsa"])}
 	for _, pin := range ok {
 		if errs := CheckHostKeyConfig(map[string]any{hostKeyField: pin}); len(errs) != 0 {
 			t.Fatalf("%q: errors = %#v", pin, errs)
 		}
+	}
+	if errs := CheckHostKeyConfig(map[string]any{hostKeyField: ""}); len(errs) != 1 || errs[0].Field != hostKeyField {
+		t.Fatalf("empty pin without a jump host: errors = %#v", errs)
+	}
+	behindJump := map[string]any{hostKeyField: "", jumpEnabledField: true, jumpHostKeyField: ssh.FingerprintSHA256(keys["rsa"])}
+	if errs := CheckHostKeyConfig(behindJump); len(errs) != 0 {
+		t.Fatalf("empty server pin behind a pinned jump host: errors = %#v", errs)
+	}
+	behindJump[jumpHostKeyField] = ""
+	if errs := CheckHostKeyConfig(behindJump); len(errs) != 1 || errs[0].Field != jumpHostKeyField {
+		t.Fatalf("unpinned jump host: errors = %#v", errs)
 	}
 	for _, pin := range []string{"garbage", "SHA256:AAAA", "@cert-authority * " + string(ssh.MarshalAuthorizedKey(keys["ed25519"]))} {
 		errs := CheckHostKeyConfig(map[string]any{hostKeyField: pin})

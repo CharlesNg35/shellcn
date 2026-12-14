@@ -23,12 +23,14 @@ const draft = editor.draft;
       option-label="label"
       option-value="value"
       class="w-full"
+      :aria-label="col.label"
     />
     <div
       v-else-if="col.editor === ColumnEditor.Toggle"
       class="flex w-full items-center"
     >
       <ToggleSwitch
+        :aria-label="col.label"
         :model-value="draft === true || draft === 'true'"
         @update:model-value="draft = $event"
       />
@@ -37,6 +39,7 @@ const draft = editor.draft;
       v-else-if="col.editor === ColumnEditor.Number"
       :model-value="draft == null ? '' : String(draft)"
       inputmode="decimal"
+      :aria-label="col.label"
       :class="inputClass"
       :placeholder="draft === null ? 'NULL' : undefined"
       @update:model-value="draft = $event"
@@ -45,11 +48,13 @@ const draft = editor.draft;
       v-else-if="col.editor === ColumnEditor.Textarea"
       :model-value="draft == null ? '' : String(draft)"
       rows="3"
+      :aria-label="col.label"
       class="w-full"
       @update:model-value="draft = $event"
     />
     <InputText
       v-else
+      :aria-label="col.label"
       :model-value="draft == null ? '' : String(draft)"
       :class="inputClass"
       :placeholder="draft === null ? 'NULL' : undefined"

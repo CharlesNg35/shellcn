@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PanelEmits } from "../core/types";
 import { rowRef } from "@/types/projection";
 import { computed, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
@@ -20,6 +21,8 @@ import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
 import StatusBadge from "../shared/StatusBadge.vue";
 import { isEmptyValue } from "../shared/severity";
+import { actionsByIds } from "../shared/actionRules";
+import { useShortViewport } from "@/composables/useShortViewport";
 import { isVisible } from "../form/condition";
 import { provideCloseScope } from "../core/closeGuard";
 import { reportHeldState } from "../core/heldState";
@@ -38,10 +41,7 @@ const props = defineProps<{
   gone?: boolean;
 }>();
 provideCloseScope(() => props.closeScope);
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const resource = computed(() => rowRef(props.row) ?? null);
 const visibleTabs = computed(() =>
@@ -149,10 +149,13 @@ const currentConfig = computed(() =>
   current.value ? resolvedPanelConfig(current.value, props.row) : {},
 );
 
+const short = useShortViewport();
+const mergedHeader = computed(
+  () => short.value && visibleTabs.value.length > 1,
+);
+
 const headerActions = computed(() =>
-  (props.detailActionIds ?? [])
-    .map((id) => props.actions.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a)),
+  actionsByIds(props.actions, props.detailActionIds ?? []),
 );
 
 const actionSuccess = useActionSuccess({
@@ -177,6 +180,7 @@ async function onActionDone(
 <template>
   <div class="flex h-full flex-col">
     <header
+      v-if="!mergedHeader"
       class="border-b border-surface-200 px-5 py-3 dark:border-surface-800"
     >
       <div class="flex items-center justify-between gap-3">
@@ -215,26 +219,52 @@ async function onActionDone(
       >This resource no longer exists on the server.</Message
     >
 
-    <!-- A lone tab needs no tab bar — render just its panel below. -->
-    <Tabs
-      v-if="visibleTabs.length > 1"
-      :value="activeTab"
-      scrollable
-      @update:value="activeTab = String($event)"
-    >
-      <TabList>
-        <Tab
-          v-for="tab in visibleTabs"
-          :key="tab.key"
-          :value="tab.key"
-          :pt="{ root: { 'aria-controls': tabPanelId } }"
-          :pt-options="{ mergeProps: true }"
-        >
-          <AppIcon :icon="tab.icon" :size="14" />
-          {{ tab.label }}
-        </Tab>
-      </TabList>
-    </Tabs>
+    <!-- A lone tab needs no tab bar — render just its panel below. On a
+         short screen the title and actions join the tab row. -->
+    <div v-if="visibleTabs.length > 1" class="flex min-w-0 items-center">
+      <h2
+        v-if="mergedHeader"
+        class="max-w-[35%] shrink-0 truncate pr-2 pl-4 text-sm font-semibold text-surface-900 dark:text-surface-0"
+        :title="title"
+      >
+        {{ title }}
+      </h2>
+      <StatusBadge
+        v-if="mergedHeader && !isEmptyValue(status)"
+        class="mr-2 shrink-0"
+        :value="status"
+        :severities="detail.header.severities"
+      />
+      <Tabs
+        class="min-w-0 flex-1"
+        :value="activeTab"
+        scrollable
+        @update:value="activeTab = String($event)"
+      >
+        <TabList>
+          <Tab
+            v-for="tab in visibleTabs"
+            :key="tab.key"
+            :value="tab.key"
+            :pt="{ root: { 'aria-controls': tabPanelId } }"
+            :pt-options="{ mergeProps: true }"
+          >
+            <AppIcon :icon="tab.icon" :size="14" />
+            {{ tab.label }}
+          </Tab>
+        </TabList>
+      </Tabs>
+      <ActionBar
+        v-if="mergedHeader && headerActions.length"
+        class="shrink-0 px-2"
+        folded
+        :connection-id="connectionId"
+        :actions="headerActions"
+        :resource="resource"
+        :record="row"
+        @done="onActionDone"
+      />
+    </div>
 
     <!-- KeepAlive (not lazy TabPanels) so a resource's console/logs stay alive
          when switching between its detail tabs. -->

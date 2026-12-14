@@ -142,7 +142,7 @@ watch(recording, (next) => emit("recordingChange", next), { immediate: true });
       Stop
     </Button>
 
-    <span v-if="failed" class="text-amber-500" role="alert"
+    <span v-if="failed" class="text-amber-700 dark:text-amber-400" role="alert"
       >Recording error</span
     >
   </div>

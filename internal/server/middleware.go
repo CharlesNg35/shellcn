@@ -44,7 +44,9 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 		return nil, false
 	}
 	if user.Disabled || sess.SessionVersion != user.SessionVersion {
-		s.deps.SessionMgr.Destroy(sess.ID)
+		if err := s.deps.SessionMgr.Destroy(sess.ID); err != nil {
+			s.deps.Logger.Warn("revoke stale session", "err", err)
+		}
 		auth.ClearSessionCookie(w, s.secureRequest(r))
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false

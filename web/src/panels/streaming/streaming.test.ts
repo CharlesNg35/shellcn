@@ -2996,6 +2996,18 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("offers keyboard users a skip past the editor to the results", async () => {
+    const w = mount(QueryEditorPanel, { props, attachTo: document.body });
+    await flushPromises();
+
+    const skip = w.get('[data-test="skip-to-results"]');
+    expect(skip.text()).toBe("Skip to results");
+    await skip.trigger("click");
+    const results = w.get('[role="region"][aria-label$="results"]');
+    expect(document.activeElement).toBe(results.element);
+    w.unmount();
+  });
+
   it("shows a skeleton while the query editor engine is loading", async () => {
     const w = mount(QueryEditorPanel, { props });
     expect(w.find('[data-test="skeleton-list"]').exists()).toBe(true);
@@ -3679,7 +3691,10 @@ describe("streaming stub panels", () => {
     const ws = FakeWS.instances[0];
     ws.emit("open");
     await flushPromises();
-    await w.get('[data-test="query-explain-button"]').trigger("click");
+    const explain = w.get('[data-test="query-explain-button"]');
+    // Its text label is hidden on narrow toolbars, so the name must not depend on it.
+    expect(explain.attributes("aria-label")).toBe("Explain");
+    await explain.trigger("click");
     const sent = JSON.parse(ws.sent.at(-1)!);
     expect(sent.explain).toBe("plan");
     ws.emit("message", {

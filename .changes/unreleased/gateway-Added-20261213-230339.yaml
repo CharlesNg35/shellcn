@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: Preferences are saved on the server, for the user and per connection, so layouts follow a user between browsers. Per-connection values are deleted with the connection.
+time: 2026-12-13T23:03:39.29844542Z

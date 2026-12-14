@@ -21,8 +21,8 @@ const emit = defineEmits<{
 }>();
 
 const resultClass: Record<string, string> = {
-  allowed: "text-emerald-600 dark:text-emerald-400",
-  denied: "text-amber-600 dark:text-amber-400",
+  allowed: "text-emerald-700 dark:text-emerald-400",
+  denied: "text-amber-700 dark:text-amber-400",
   error: "text-rose-600 dark:text-rose-300",
 };
 
@@ -40,7 +40,7 @@ function formatTime(iso: string): string {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-3">
+  <div class="@container flex min-h-0 flex-1 flex-col gap-3">
     <AuditFilterBar :filters="filters" @apply="onFilter" />
 
     <DataTable
@@ -59,13 +59,17 @@ function formatTime(iso: string): string {
       <Column header="Time">
         <template #body="{ data }">
           <span
-            class="text-sm whitespace-nowrap text-surface-600 dark:text-surface-300"
+            class="text-sm text-surface-600 @3xl:whitespace-nowrap dark:text-surface-300"
           >
             {{ formatTime((data as AuditEntry).time) }}
           </span>
         </template>
       </Column>
-      <Column field="event" header="Event" />
+      <Column header="Event">
+        <template #body="{ data }">
+          <span class="wrap-anywhere">{{ (data as AuditEntry).event }}</span>
+        </template>
+      </Column>
       <Column header="Result">
         <template #body="{ data }">
           <span

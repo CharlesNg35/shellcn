@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from "vue";
+import { computed, onMounted, ref, useId } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import InputText from "primevue/inputtext";
@@ -7,10 +7,17 @@ import AppIcon from "@/components/AppIcon.vue";
 import { btnGhost, fieldLabel } from "@/primevue/preset";
 import type { PendingConfirm } from "@/stores/aiChat";
 import { RiskLevel } from "@/types/projection";
+import { phraseMatches as matchesPhrase } from "@/panels/shared/typedPhrase";
 
 const props = defineProps<{ pending: PendingConfirm }>();
-const emit = defineEmits<{ approve: [remember: boolean]; reject: [] }>();
+const emit = defineEmits<{
+  approve: [remember: boolean, phrase: string];
+  reject: [];
+}>();
 
+const root = ref<HTMLElement | null>(null);
+const titleId = useId();
+const routeId = useId();
 const remember = ref(false);
 const showDetails = ref(false);
 const canRemember = computed(
@@ -21,11 +28,15 @@ const canRemember = computed(
 );
 const typed = ref("");
 const typedId = useId();
+// The server runs a critical call only when what is typed here matches the
+// call's own phrase, so the typed text is sent with the approval.
 const phrase = computed(() =>
-  props.pending.critical ? props.pending.target || props.pending.toolName : "",
+  props.pending.critical ? (props.pending.target ?? "") : "",
 );
 const phraseMatches = computed(
-  () => !phrase.value || typed.value.trim() === phrase.value,
+  () =>
+    !props.pending.critical ||
+    (Boolean(phrase.value) && matchesPhrase(typed.value, phrase.value)),
 );
 
 const rows = computed(() => {
@@ -50,17 +61,40 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+// The prompt takes focus so it is announced and Tab reaches its buttons, but
+// not from someone mid-sentence in a text field: their keys would be lost.
+function typingElsewhere(): boolean {
+  const active = document.activeElement;
+  const editable =
+    active instanceof HTMLTextAreaElement ||
+    (active instanceof HTMLInputElement && active.type === "text");
+  return editable && active.value !== "" && !root.value?.contains(active);
+}
+
+onMounted(() => {
+  if (!typingElsewhere()) root.value?.focus({ preventScroll: true });
+});
+
+function reject(): void {
+  emit("reject");
+}
+
 function approve(): void {
   if (!phraseMatches.value) return;
-  emit("approve", canRemember.value && remember.value);
+  emit("approve", canRemember.value && remember.value, typed.value);
 }
 </script>
 
 <template>
   <div
-    class="shrink-0 px-3 pt-2"
+    ref="root"
+    class="shrink-0 rounded-lg px-3 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
     role="alertdialog"
     aria-label="Confirm assistant action"
+    :aria-describedby="`${titleId} ${routeId}`"
+    tabindex="-1"
+    data-ai-confirm
+    @keydown.esc.stop.prevent="reject"
   >
     <div
       class="overflow-hidden rounded-lg border"
@@ -85,6 +119,7 @@ function approve(): void {
           "
         />
         <span
+          :id="titleId"
           class="shrink-0 text-sm font-medium text-surface-800 dark:text-surface-100"
         >
           {{
@@ -92,6 +127,7 @@ function approve(): void {
           }}
         </span>
         <code
+          :id="routeId"
           class="min-w-0 truncate rounded bg-surface-0 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
           :title="pending.routeId"
         >
@@ -174,13 +210,12 @@ function approve(): void {
           Always allow in this conversation
         </label>
         <div class="ml-auto flex items-center gap-2">
-          <Button :pt="{ root: btnGhost }" size="small" @click="emit('reject')">
+          <Button :pt="{ root: btnGhost }" size="small" @click="reject">
             Reject
           </Button>
           <Button
             size="small"
             :severity="pending.destructive ? 'danger' : 'primary'"
-            :autofocus="!phrase"
             :disabled="!phraseMatches"
             @click="approve"
           >

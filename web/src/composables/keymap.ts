@@ -14,6 +14,9 @@ export const KeyCommand = {
   NthTab: "nthTab",
   ToggleSidebar: "toggleSidebar",
   Location: "location",
+  ToggleTree: "toggleTree",
+  MoveTab: "moveTab",
+  NextPane: "nextPane",
 } as const;
 export type KeyCommand = (typeof KeyCommand)[keyof typeof KeyCommand];
 
@@ -42,11 +45,14 @@ export function shortcutKeys(mac = isMac) {
     paletteAnywhere: `${mod} Shift P`,
     sidebar: `${mod} B`,
     location: `${mod} L`,
+    tree: `${tab} \\`,
     closeTab: `${tab} W`,
     nextTab: mac ? [`${tab} ]`] : [`${tab} ]`, "Ctrl Tab"],
     prevTab: mac ? [`${tab} [`] : [`${tab} [`, "Ctrl Shift Tab"],
     nthTab: `${tab} 1…8`,
     lastTab: `${tab} 9`,
+    moveTab: `${tab} .`,
+    nextPane: `${tab} ,`,
   };
 }
 
@@ -65,6 +71,11 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
     },
     { keys: ["?"], label: "Show keyboard shortcuts", section: "General" },
     { keys: [k.sidebar], label: "Toggle the sidebar", section: "General" },
+    {
+      keys: [k.tree],
+      label: "Show or hide the resource tree",
+      section: "General",
+    },
     { keys: [k.closeTab], label: "Close the current tab", section: "Tabs" },
     { keys: k.nextTab, label: "Next tab", section: "Tabs" },
     { keys: k.prevTab, label: "Previous tab", section: "Tabs" },
@@ -76,6 +87,16 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
     },
     { keys: [k.lastTab], label: "Go to the last tab", section: "Tabs" },
     {
+      keys: [k.moveTab],
+      label: "Move the tab to the other pane",
+      section: "Tabs",
+    },
+    {
+      keys: [k.nextPane],
+      label: "Focus the other pane",
+      section: "Tabs",
+    },
+    {
       keys: ["↑", "↓", "Enter"],
       label: "Move and run in the palette",
       section: "Command palette",
@@ -85,7 +106,39 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
       label: "Close the palette or a dialog",
       section: "Command palette",
     },
+    ...tableShortcutHelp(mac),
     ...terminalShortcutHelp(mac),
+  ];
+}
+
+function tableShortcutHelp(mac: boolean): ShortcutHelp[] {
+  const mod = mac ? "⌘" : "Ctrl";
+  const section = "Tables";
+  return [
+    {
+      keys: ["↑ ↓ ← →", "Home", "End"],
+      label: "Move between cells, or between column headers",
+      section,
+    },
+    { keys: ["Shift ↑ ↓ ← →"], label: "Extend the cell range", section },
+    { keys: [`${mod} C`], label: "Copy the cell or range", section },
+    {
+      keys: ["Enter", "F2"],
+      label: "Edit or open a cell; reach a column header's controls",
+      section,
+    },
+    { keys: ["Esc"], label: "Leave a header's controls", section },
+    {
+      keys: ["Space"],
+      label: "Select the row; sort from a column header",
+      section,
+    },
+    {
+      keys: ["Shift F10"],
+      label: "Open the row menu, or a column header's menu",
+      section,
+    },
+    { keys: ["Alt ↓"], label: "Open a column header's menu", section },
   ];
 }
 
@@ -114,6 +167,9 @@ function tabKey(e: KeyboardEvent, mac: boolean): KeyMatch | null {
     return null;
   }
   if (e.code === "KeyW") return { command: KeyCommand.CloseTab };
+  if (e.code === "Backslash") return { command: KeyCommand.ToggleTree };
+  if (e.code === "Period") return { command: KeyCommand.MoveTab };
+  if (e.code === "Comma") return { command: KeyCommand.NextPane };
   if (e.code === "BracketRight") return { command: KeyCommand.NextTab };
   if (e.code === "BracketLeft") return { command: KeyCommand.PrevTab };
   const digit = /^Digit([1-9])$/.exec(e.code);

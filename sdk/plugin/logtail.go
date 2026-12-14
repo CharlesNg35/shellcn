@@ -14,11 +14,13 @@ const MaxLogTail = 10000
 // LogWindow is the part of a source's log a logs stream asks for: the lines
 // at or after Since (zero: from the start), and of those the last Tail (0:
 // all of them). Ago is set when since was a duration, for a source that takes
-// a relative window on its own clock.
+// a relative window on its own clock. Cursor is the last resume cursor the
+// source sent (WriteLogCursor), which the viewer sends back on a reconnect.
 type LogWindow struct {
-	Since time.Time
-	Ago   time.Duration
-	Tail  int
+	Since  time.Time
+	Ago    time.Duration
+	Tail   int
+	Cursor string
 }
 
 // ParseLogWindow reads the since and tail params of a logs stream
@@ -26,7 +28,7 @@ type LogWindow struct {
 // RFC 3339 time, or blank/"all" for the start; after a reconnect the viewer
 // sends the time of the last line it shows, so a source must include lines
 // at exactly Since. tail is a line count up to MaxLogTail, "all", or blank
-// for defTail.
+// for defTail. cursor is the source's own resume cursor, passed through.
 func ParseLogWindow(rc *RequestContext, now time.Time, defTail int) (LogWindow, error) {
 	var w LogWindow
 	switch since := strings.TrimSpace(rc.ParamOrQuery("since")); since {
@@ -39,6 +41,10 @@ func ParseLogWindow(rc *RequestContext, now time.Time, defTail int) (LogWindow, 
 		} else {
 			return LogWindow{}, fmt.Errorf("%w: since must be a duration such as 15m or an RFC 3339 time", ErrInvalidInput)
 		}
+	}
+	w.Cursor = strings.TrimSpace(rc.ParamOrQuery("cursor"))
+	if err := checkLogCursor(w.Cursor); err != nil {
+		return LogWindow{}, err
 	}
 	switch tail := strings.TrimSpace(rc.ParamOrQuery("tail")); tail {
 	case "":
@@ -97,10 +103,7 @@ func FollowLogs(rc *RequestContext, client ClientStream, window LogWindow, inter
 		first = false
 		for _, line := range lines {
 			if err := WriteLogLine(client, line); err != nil {
-				if client.Context().Err() != nil || rc.Ctx.Err() != nil {
-					return nil
-				}
-				return err
+				return quietOnLeave(rc, client, err)
 			}
 		}
 		timer.Reset(interval)

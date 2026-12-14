@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/policy"
 	"github.com/charlesng35/shellcn/internal/session"
@@ -27,6 +29,10 @@ const defaultLiveRecheck = time.Minute
 // store before a stream is ended anyway: one blip (a database failover) must not
 // cut every terminal, but an outage must not keep streams unchecked for ever.
 const maxLookupFailures = 5
+
+// defaultLiveRecheckTimeout bounds one recheck (a sweep or a triggered check)
+// so a store read that never returns cannot stall enforcement for everyone.
+const defaultLiveRecheckTimeout = 10 * time.Second
 
 const accessEndedReason = "Your access to this connection has ended."
 
@@ -47,7 +53,10 @@ const (
 // liveStream is an open stream the core re-authorises when access changes:
 // authorisation is otherwise checked only when a stream opens.
 type liveStream struct {
-	res            resolved
+	res resolved
+	// credentials are the reusable credentials the connection signed in with
+	// when the stream opened; their owner must still be allowed to use them.
+	credentials    []string
 	authSession    string
 	sessionVersion int
 	close          func()
@@ -67,9 +76,19 @@ func (s *Server) finish(ctx context.Context, ls *liveStream, err error) {
 type liveStreams struct {
 	mu      sync.Mutex
 	streams map[*liveStream]struct{}
-	// idle is closed when the last stream leaves, which stops the sweeper; it
-	// is nil while no sweeper runs.
+	// sessions are the plugin sessions signed in with a reusable credential.
+	// Every route reuses such a session without signing in again, so the
+	// sweep must recheck them as it does streams.
+	sessions   map[session.Key]*sweptSession
+	generation uint64
+	// idle is closed when the last stream and session leave, which stops the
+	// sweeper; it is nil while no sweeper runs.
 	idle chan struct{}
+}
+
+type sweptSession struct {
+	added          uint64
+	lookupFailures int
 }
 
 // add registers a stream. A non-nil idle means the caller must start a sweeper
@@ -81,19 +100,99 @@ func (l *liveStreams) add(ls *liveStream) (untrack func(), idle chan struct{}) {
 		l.streams = map[*liveStream]struct{}{}
 	}
 	l.streams[ls] = struct{}{}
-	if l.idle == nil {
-		l.idle = make(chan struct{})
-		idle = l.idle
-	}
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		delete(l.streams, ls)
-		if len(l.streams) == 0 && l.idle != nil {
-			close(l.idle)
-			l.idle = nil
+		l.idleIfEmptyLocked()
+	}, l.startSweeperLocked()
+}
+
+func (l *liveStreams) startSweeperLocked() chan struct{} {
+	if l.idle != nil {
+		return nil
+	}
+	l.idle = make(chan struct{})
+	return l.idle
+}
+
+func (l *liveStreams) idleIfEmptyLocked() {
+	if len(l.streams) == 0 && len(l.sessions) == 0 && l.idle != nil {
+		close(l.idle)
+		l.idle = nil
+	}
+}
+
+func (l *liveStreams) tracksSession(key session.Key) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.sessions[key]
+	return ok
+}
+
+// addSession registers a credentialed plugin session; a non-nil idle means
+// the caller must start a sweeper.
+func (l *liveStreams) addSession(key session.Key) (idle chan struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sessions == nil {
+		l.sessions = map[session.Key]*sweptSession{}
+	}
+	if _, ok := l.sessions[key]; !ok {
+		l.generation++
+		l.sessions[key] = &sweptSession{added: l.generation}
+	}
+	return l.startSweeperLocked()
+}
+
+// sweptSessions returns the tracked sessions still open, dropping those that
+// closed. open is read after the generation is taken, so a session added
+// since is kept even though open does not list it.
+func (l *liveStreams) sweptSessions(open func() []session.Key) []session.Key {
+	l.mu.Lock()
+	since := l.generation
+	l.mu.Unlock()
+	live := map[session.Key]bool{}
+	for _, k := range open() {
+		live[k] = true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var keys []session.Key
+	for k, ss := range l.sessions {
+		switch {
+		case live[k]:
+			keys = append(keys, k)
+		case ss.added <= since:
+			delete(l.sessions, k)
 		}
-	}, idle
+	}
+	l.idleIfEmptyLocked()
+	return keys
+}
+
+// sessionLookupFailed counts a failed periodic check of a session and reports
+// whether it has failed too often to stay open.
+func (l *liveStreams) sessionLookupFailed(key session.Key, failed bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ss, ok := l.sessions[key]
+	if !ok {
+		return false
+	}
+	if !failed {
+		ss.lookupFailures = 0
+		return false
+	}
+	ss.lookupFailures++
+	return ss.lookupFailures >= maxLookupFailures
+}
+
+func (l *liveStreams) forgetSession(key session.Key) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.sessions, key)
+	l.idleIfEmptyLocked()
 }
 
 func (l *liveStreams) matching(match func(*liveStream) bool) []*liveStream {
@@ -116,7 +215,7 @@ func (l *liveStreams) all() []*liveStream {
 // access may have changed between authorisation and the stream going live.
 // closeStream must close the stream.
 func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream func()) func() {
-	ls := &liveStream{res: res, close: closeStream}
+	ls := &liveStream{res: res, close: closeStream, credentials: s.credentialRefs(res.conn)}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
@@ -149,17 +248,30 @@ func (s *Server) sweepLiveStreams(idle <-chan struct{}) {
 			return
 		case <-tick.C:
 			s.recheckStreams(context.Background(), s.live.all(), periodicCheck)
+			s.recheckSweptSessions(context.Background())
 		}
 	}
 }
 
+func (s *Server) liveRecheckTimeout() time.Duration {
+	if s.deps.LiveRecheckTimeout > 0 {
+		return s.deps.LiveRecheckTimeout
+	}
+	return defaultLiveRecheckTimeout
+}
+
 // accessLookup caches the store reads of one recheck, so a batch costs one
 // user, connection and grant read per distinct key rather than per stream.
+// Every read is bounded by the per-read timeout and by the recheck's deadline,
+// and one that runs out counts as a failed read.
 type accessLookup struct {
-	s      *Server
-	users  map[string]lookupResult[models.User]
-	conns  map[string]lookupResult[models.Connection]
-	grants map[[2]string]lookupResult[*models.Grant]
+	s           *Server
+	read        time.Duration
+	users       map[string]lookupResult[models.User]
+	conns       map[string]lookupResult[models.Connection]
+	grants      map[[2]string]lookupResult[*models.Grant]
+	credentials map[[2]string]lookupResult[bool]
+	signOuts    map[string]lookupResult[bool]
 }
 
 type lookupResult[T any] struct {
@@ -170,32 +282,115 @@ type lookupResult[T any] struct {
 func newAccessLookup(s *Server) *accessLookup {
 	return &accessLookup{
 		s:      s,
+		read:   s.liveRecheckTimeout() / 3,
 		users:  map[string]lookupResult[models.User]{},
 		conns:  map[string]lookupResult[models.Connection]{},
 		grants: map[[2]string]lookupResult[*models.Grant]{},
+
+		credentials: map[[2]string]lookupResult[bool]{},
+		signOuts:    map[string]lookupResult[bool]{},
 	}
 }
 
-func cached[K comparable, T any](m map[K]lookupResult[T], key K, load func() (T, error)) (T, error) {
+func (s *Server) credentialRefs(conn models.Connection) []string {
+	if s.deps.Connections == nil {
+		return nil
+	}
+	return s.deps.Connections.CredentialRefs(conn)
+}
+
+// credentialUsable reports whether owner may still use the credential; an
+// error means the store did not answer.
+func (a *accessLookup) credentialUsable(ctx context.Context, owner, credentialID string) (bool, error) {
+	return cached(ctx, a.read, a.credentials, [2]string{owner, credentialID}, func(ctx context.Context) (bool, error) {
+		err := a.s.deps.Credentials.EnsureUsable(ctx, owner, credentialID)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, models.ErrForbidden), errors.Is(err, store.ErrNotFound):
+			return false, nil
+		default:
+			return false, err
+		}
+	})
+}
+
+// lostCredential names the first of credentials the connection's owner may no
+// longer use, or "" when every one is still theirs.
+func (a *accessLookup) lostCredential(ctx context.Context, owner string, credentials []string) (string, error) {
+	if a.s.deps.Credentials == nil {
+		return "", nil
+	}
+	for _, id := range credentials {
+		ok, err := a.credentialUsable(ctx, owner, id)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+var errCredentialLost = fmt.Errorf("%w: the credential this connection signs in with is no longer available to its owner", plugin.ErrForbidden)
+
+func cached[K comparable, T any](ctx context.Context, read time.Duration, m map[K]lookupResult[T], key K, load func(context.Context) (T, error)) (T, error) {
 	if r, ok := m[key]; ok {
 		return r.value, r.err
 	}
-	v, err := load()
+	v, err := bounded(ctx, read, load)
 	m[key] = lookupResult[T]{v, err}
 	return v, err
 }
 
+// bounded returns when load does or when the deadline passes, whichever is
+// first: a read that ignores its context is left to finish on its own. No read
+// starts once the check's deadline has passed, so a stuck store holds at most
+// about three reads per check rather than one per key.
+func bounded[T any](ctx context.Context, d time.Duration, load func(context.Context) (T, error)) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, fmt.Errorf("store read: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	done := make(chan lookupResult[T], 1)
+	go func() {
+		v, err := load(ctx)
+		done <- lookupResult[T]{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		var zero T
+		return zero, fmt.Errorf("store read: %w", ctx.Err())
+	}
+}
+
+func (a *accessLookup) signedOut(ctx context.Context, authSession string) (bool, error) {
+	digest := auth.SessionDigest(authSession)
+	return cached(ctx, a.read, a.signOuts, digest, func(ctx context.Context) (bool, error) {
+		return a.s.deps.SessionMgr.RevokedDigest(ctx, digest)
+	})
+}
+
 func (a *accessLookup) user(ctx context.Context, id string) (models.User, error) {
-	return cached(a.users, id, func() (models.User, error) { return a.s.deps.Store.Users.GetByID(ctx, id) })
+	return cached(ctx, a.read, a.users, id, func(ctx context.Context) (models.User, error) {
+		return a.s.deps.Store.Users.GetByID(ctx, id)
+	})
 }
 
 func (a *accessLookup) conn(ctx context.Context, id string) (models.Connection, error) {
-	return cached(a.conns, id, func() (models.Connection, error) { return a.s.deps.Store.Connections.Get(ctx, id) })
+	return cached(ctx, a.read, a.conns, id, func(ctx context.Context) (models.Connection, error) {
+		return a.s.deps.Store.Connections.Get(ctx, id)
+	})
 }
 
 // grant is nil when the user holds none; an error means the store did not answer.
 func (a *accessLookup) grant(ctx context.Context, connID, userID string) (*models.Grant, error) {
-	return cached(a.grants, [2]string{connID, userID}, func() (*models.Grant, error) {
+	return cached(ctx, a.read, a.grants, [2]string{connID, userID}, func(ctx context.Context) (*models.Grant, error) {
 		g, err := a.s.deps.Store.Grants.Get(ctx, connID, userID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, nil
@@ -216,6 +411,19 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 		return fmt.Errorf("%w: user gone", plugin.ErrForbidden), nil
 	} else if err != nil {
 		return nil, err
+	}
+	// A stream can register just after its browser session signed out, too late
+	// for the sign-out to find it, so the check itself looks at the session.
+	if ls.authSession != "" && a.s.deps.SessionMgr != nil {
+		// A store that cannot answer is a failed lookup, which a periodic
+		// check tolerates a few times, not a sign-out.
+		revoked, err := a.signedOut(ctx, ls.authSession)
+		if err != nil {
+			return nil, err
+		}
+		if revoked {
+			return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
+		}
 	}
 	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
 		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil
@@ -239,16 +447,39 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 			in.HasGrant, in.GrantAccess = true, g.Access
 		}
 	}
-	return a.s.deps.Policy.Authorize(in), nil
+	if err := a.s.deps.Policy.Authorize(in); err != nil {
+		return err, nil
+	}
+	lost, err := a.lostCredential(ctx, conn.OwnerID, ls.credentials)
+	if err != nil {
+		return nil, err
+	}
+	if lost != "" {
+		return errCredentialLost, nil
+	}
+	return nil, nil
 }
 
+// recheckStreams ends the streams that lost access, then closes the plugin
+// sessions those users can no longer use. A stream's socket is accepted before
+// its plugin session is acquired, so a revoke's own session scan can run before
+// that session exists; only the stream's check, once it registers, sees it.
 func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode checkMode) {
 	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
+	lost := map[session.Key]bool{}
+	defer func() {
+		if len(lost) > 0 {
+			s.closeLostSessions(ctx, func(u, c string) bool { return lost[session.Key{ConnectionID: c, ActorScope: u}] })
+		}
+	}()
 	for _, ls := range streams {
-		denied, err := lookup.verdict(ctx, ls)
+		denied, err := lookup.verdict(checkCtx, ls)
 		switch {
 		case denied != nil:
 			s.finish(ctx, ls, denied)
+			lost[session.Key{ConnectionID: ls.res.conn.ID, ActorScope: ls.res.user.ID}] = true
 		case err == nil:
 			ls.lookupFailures.Store(0)
 		case mode == triggeredCheck || ls.lookupFailures.Add(1) >= maxLookupFailures:
@@ -264,34 +495,99 @@ func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode
 // admin action triggers it, so it fails closed when the store cannot answer.
 func (s *Server) recheckLiveAccess(ctx context.Context, match func(userID, connectionID string) bool) {
 	s.recheckStreams(ctx, s.live.matching(func(ls *liveStream) bool { return match(ls.res.user.ID, ls.res.conn.ID) }), triggeredCheck)
+	s.closeLostSessions(ctx, match)
+}
+
+// closeLostSessions closes the matching plugin sessions whose user may no
+// longer use their connection.
+func (s *Server) closeLostSessions(ctx context.Context, match func(userID, connectionID string) bool) {
 	if s.deps.Sessions == nil {
 		return
 	}
 	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
 	for _, key := range s.deps.Sessions.Keys() {
-		if match(key.ActorScope, key.ConnectionID) && !lookup.mayUseConnection(ctx, key) {
+		if match(key.ActorScope, key.ConnectionID) && !lookup.mayUseConnection(checkCtx, key) {
 			s.deps.Sessions.Close(key)
 		}
 	}
 }
 
+// trackCredentialedSession puts a plugin session that signed in with a
+// reusable credential under the periodic sweep.
+func (s *Server) trackCredentialedSession(res resolved) {
+	key := session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID}
+	if s.live.tracksSession(key) || len(s.credentialRefs(res.conn)) == 0 {
+		return
+	}
+	if idle := s.live.addSession(key); idle != nil {
+		go s.sweepLiveStreams(idle)
+	}
+}
+
+// recheckSweptSessions closes the credentialed plugin sessions whose
+// connection may no longer be used. Like a stream, a session survives a few
+// failed lookups.
+func (s *Server) recheckSweptSessions(ctx context.Context) {
+	if s.deps.Sessions == nil {
+		return
+	}
+	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
+	for _, key := range s.live.sweptSessions(s.deps.Sessions.Keys) {
+		denied, err := lookup.sessionVerdict(checkCtx, key)
+		if err != nil {
+			s.deps.Logger.Warn("plugin session access recheck failed", "connection", key.ConnectionID, "err", err)
+		}
+		if denied || s.live.sessionLookupFailed(key, err != nil) {
+			s.deps.Sessions.Close(key)
+			s.live.forgetSession(key)
+		}
+	}
+}
+
 // mayUseConnection is the connection-level part of authorisation: an enabled
-// user who owns the connection or holds a grant on it. Any store error counts
+// user who owns the connection or holds a grant on it, and whose connection's
+// owner may still use the credentials it signs in with. Any store error counts
 // as no.
 func (a *accessLookup) mayUseConnection(ctx context.Context, key session.Key) bool {
+	denied, err := a.sessionVerdict(ctx, key)
+	return !denied && err == nil
+}
+
+// sessionVerdict tells a denial apart from a store that could not answer.
+func (a *accessLookup) sessionVerdict(ctx context.Context, key session.Key) (denied bool, lookup error) {
 	user, err := a.user(ctx, key.ActorScope)
-	if err != nil || user.Disabled || len(user.Roles) == 0 {
-		return false
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	if user.Disabled || len(user.Roles) == 0 {
+		return true, nil
 	}
 	conn, err := a.conn(ctx, key.ConnectionID)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	if conn.OwnerID != user.ID {
+		g, err := a.grant(ctx, conn.ID, user.ID)
+		if err != nil {
+			return false, err
+		}
+		if g == nil {
+			return true, nil
+		}
+	}
+	lost, err := a.lostCredential(ctx, conn.OwnerID, a.s.credentialRefs(conn))
 	if err != nil {
-		return false
+		return false, err
 	}
-	if conn.OwnerID == user.ID {
-		return true
-	}
-	g, err := a.grant(ctx, conn.ID, user.ID)
-	return err == nil && g != nil
+	return lost != "", nil
 }
 
 // The triggers below run after the change is saved and off the request, so a
@@ -320,4 +616,37 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 	for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.authSession == authSession }) {
 		s.finish(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
 	}
+}
+
+// endCredentialUse runs after a credential stops being shared with a user. A
+// connection resolves its credentials through its owner, so the connections
+// that user owns and that sign in with it have lost it. Each open stream
+// recorded the credentials its connection signed in with, so those streams are
+// rechecked (failing closed) without listing connections; the plugin sessions
+// to recheck come from the listing, or are all of them when it fails. The same
+// check runs right after a stream registers and in the periodic sweep, which
+// covers a revoke mid-dial and one made on another instance.
+func (s *Server) endCredentialUse(ctx context.Context, credentialID, formerHolder string) {
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		s.recheckStreams(ctx, s.live.matching(func(ls *liveStream) bool {
+			return slices.Contains(ls.credentials, credentialID)
+		}), triggeredCheck)
+		match := func(string, string) bool { return true }
+		if s.deps.Connections != nil {
+			conns, err := s.deps.Connections.ReferencingCredential(ctx, credentialID)
+			if err != nil {
+				s.deps.Logger.Warn("credential revoke: listing connections failed; rechecking every session", "credential", credentialID, "err", err)
+			} else {
+				affected := map[string]bool{}
+				for _, c := range conns {
+					if c.OwnerID == formerHolder {
+						affected[c.ID] = true
+					}
+				}
+				match = func(_, connectionID string) bool { return affected[connectionID] }
+			}
+		}
+		s.closeLostSessions(ctx, match)
+	}()
 }

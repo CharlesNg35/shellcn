@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**Minimum Go is 1.26.0.** The SDK module''s `go` directive drops from 1.26.12 to 1.26.0, the lowest version that builds: its dependencies (grpc 1.86, `golang.org/x/crypto`, `x/net`, `x/sys`, `x/text`, go-playground/validator) declare `go 1.26.0`, so `go mod tidy` raises anything lower to 1.26.0, and the SDK builds and vets with the Go 1.26.0 toolchain. The gateway itself now builds with Go 1.27.5, but a plugin module does not have to follow it: the directive is a floor, and keeping it low lets an external plugin stay on any supported Go 1.26 or 1.27 toolchain. Build releases with a patched toolchain (Go 1.26.12 or 1.27.5 or later); the directive does not pick your toolchain''s patch level.'
+time: 2026-12-13T20:19:45.175932819Z

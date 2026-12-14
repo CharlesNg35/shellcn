@@ -15,6 +15,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	db       *sql.DB
 	opts     options
 	net      plugin.NetTransport
@@ -35,7 +36,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	}
 	connector, err := mysqldriver.NewConnector(driverCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid MySQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid MySQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(opts.MaxConns)
@@ -66,8 +67,4 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 func (s *Session) Close() error {
 	s.requests.Close()
 	return s.db.Close()
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }

@@ -36,7 +36,7 @@ func TestValidateRejectsNonDestructiveCriticalRoute(t *testing.T) {
 	var got []string
 	add := func(format string, _ ...any) { got = append(got, format) }
 	validateRoutes("p", []Route{{
-		ID: "p.x", Method: MethodPost, Permission: "p.x", Risk: RiskWrite, Critical: true,
+		ID: "p.x", Method: MethodPost, Path: "/x/{id}", Permission: "p.x", Risk: RiskWrite, Critical: true,
 		Handle: func(*RequestContext) (any, error) { return nil, nil },
 	}}, add)
 	if len(got) != 1 || !strings.Contains(got[0], "critical") {

@@ -89,7 +89,7 @@ test("create a credential and select it from a connection credential_ref", async
 
   await page.goto("/credentials");
   await page.getByRole("button", { name: /New credential/ }).click();
-  await page.getByRole("combobox", { name: "Database password" }).click();
+  await page.getByRole("combobox", { name: "Kind" }).click();
   await page.getByRole("option", { name: "SSH private key" }).click();
   await page.locator("#cred-name").fill(credName);
   await page.getByLabel("Username").fill("ubuntu");

@@ -398,3 +398,28 @@ func TestBridgeDesktopReportsAnUpstreamThatHangsUpBeforeAPicture(t *testing.T) {
 		t.Fatal("bridge did not end")
 	}
 }
+
+type panickingUpstream struct{ io.Writer }
+
+func (panickingUpstream) Read([]byte) (int, error) { panic("upstream decoder broke") }
+
+func TestBridgeDesktopEndsWithAnErrorWhenTheUpstreamPanics(t *testing.T) {
+	browserSide, browser := pipe(t)
+	si := buildServerInit(10, 10, "vm")
+	done := make(chan error, 1)
+	go func() {
+		done <- BridgeDesktop(context.Background(), browserSide, panickingUpstream{io.Discard}, si, false)
+	}()
+	clientHandshake(t, browser)
+	if _, err := io.ReadFull(browser, make([]byte, len(si))); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, plugin.ErrPanicked) {
+			t.Fatalf("err = %v, want ErrPanicked", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge did not end")
+	}
+}

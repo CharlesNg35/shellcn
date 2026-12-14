@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -137,21 +139,21 @@ func (r *Registry) ensureRegistries(ctx context.Context) {
 	var wg sync.WaitGroup
 	if r.orURL != "" {
 		wg.Add(1)
-		go func() {
+		plugin.Go("model registry openrouter", func() {
 			defer wg.Done()
 			if _, err := r.or.getOrFetch(func() ([]openRouterModel, error) { return r.fetchOpenRouter(ctx) }); err != nil {
 				r.logger.Warn("model registry fetch failed", "source", "openrouter", "err", err)
 			}
-		}()
+		})
 	}
 	if r.mdURL != "" {
 		wg.Add(1)
-		go func() {
+		plugin.Go("model registry models.dev", func() {
 			defer wg.Done()
 			if _, err := r.md.getOrFetch(func() (map[string]Limits, error) { return r.fetchModelsDev(ctx) }); err != nil {
 				r.logger.Warn("model registry fetch failed", "source", "models.dev", "err", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

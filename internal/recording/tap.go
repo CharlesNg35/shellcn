@@ -120,7 +120,7 @@ func (t *tap) startFromInteraction() error {
 		return nil
 	}
 	if err := t.sess.startOnInteraction(t.inner.Context()); err != nil {
-		return fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err) //nolint:errorlint // the recorder's own cause must not reclassify a refused session start
 	}
 	return nil
 }

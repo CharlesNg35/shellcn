@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**A TLS mode default for each plugin.** `fields.TLSGroupDefault(clientCertKey, protocol, mode)`, `fields.TLSModeSelectDefault(mode)` and `fields.TLSSettingsDefault(cfg, host, clientCertificate, mode)` default the TLS mode to `mode` (verify-full for a hosted API); a connection saved without a mode reads the same default.'
+time: 2026-12-13T22:00:01.000000000Z

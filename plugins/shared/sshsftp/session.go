@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"sync"
 
 	"github.com/pkg/sftp"
@@ -26,6 +27,14 @@ type Session struct {
 
 	// redial opens another authenticated connection to the same host.
 	redial func(context.Context) (*ssh.Client, error)
+	// storage is the connection's plugin storage, for the saved web tunnels.
+	storage plugin.Storage
+	// tunnels pools one HTTP transport per web tunnel target. Guarded by mu.
+	tunnels map[string]*http.Transport
+	// jump is the hop every connection is dialed through, if any.
+	jump *jumpHop
+	// alive is the keepalive every pooled connection runs.
+	alive keepalive
 	// ctx ends when the session closes, aborting the dials it owns.
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -88,10 +97,10 @@ func (s *Session) Filesystem() (*sftp.Client, error) {
 		return current, nil
 	}
 	gone := make(chan struct{})
-	go func() {
+	plugin.Go("sftp client wait", func() {
+		defer close(gone)
 		_ = client.Wait()
-		close(gone)
-	}()
+	})
 	s.sftp, s.sftpSession, s.sftpRelease, s.sftpGone = client, sshSess, release, gone
 	return client, nil
 }
@@ -127,7 +136,7 @@ func startSFTP(sshSess *ssh.Session) (*sftp.Client, error) {
 		return nil, err
 	}
 	if err := sshSess.RequestSubsystem("sftp"); err != nil {
-		return nil, fmt.Errorf("the server has no SFTP subsystem: %v", err)
+		return nil, fmt.Errorf("the server has no SFTP subsystem: %w", err)
 	}
 	return sftp.NewClientPipe(stdout, stdin)
 }
@@ -153,7 +162,7 @@ func (s *Session) HealthCheck(context.Context) error {
 	for _, pc := range live {
 		if _, _, err = pc.client.SendRequest("keepalive@openssh.com", true, nil); err == nil {
 			if pc != primary {
-				go func() { _ = s.replacePrimary(s.ctx, primary) }()
+				plugin.Go("ssh primary replace", func() { _ = s.replacePrimary(s.ctx, primary) })
 			}
 			return nil
 		}
@@ -176,9 +185,15 @@ func (s *Session) Close() error {
 	s.cancel()
 	s.mu.Lock()
 	err := s.dropSFTP()
+	for _, tr := range s.tunnels {
+		tr.CloseIdleConnections()
+	}
 	s.mu.Unlock()
 	if cerr := s.closePool(); cerr != nil && err == nil {
 		err = cerr
+	}
+	if s.jump != nil {
+		_ = s.jump.Close()
 	}
 	return err
 }
@@ -232,7 +247,7 @@ func startShell(ctx context.Context, sshSess *ssh.Session, params map[string]str
 		outW:    outW,
 		done:    make(chan struct{}),
 	}
-	go ch.copyOutput(stdout, stderr)
+	plugin.Go("ssh shell output", func() { ch.copyOutput(stdout, stderr) })
 	return ch, nil
 }
 
@@ -297,13 +312,12 @@ func (c *terminalChannel) copyOutput(readers ...io.Reader) {
 	var wg sync.WaitGroup
 	for _, r := range readers {
 		wg.Add(1)
-		go func() {
+		plugin.Go("ssh output copy", func() {
 			defer wg.Done()
 			_, _ = io.Copy(c.outW, r)
-		}()
+		})
 	}
-	wait := make(chan error, 1)
-	go func() { wait <- c.session.Wait() }()
+	wait := plugin.GoErr("ssh session wait", c.session.Wait)
 	select {
 	case <-c.ctx.Done():
 	case err := <-wait:

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // RFB client→server message types.
@@ -178,7 +181,7 @@ func (s *FramebufferServer) Serve(sink InputSink) error {
 		return err
 	}
 	done := make(chan struct{})
-	go s.writePump(done)
+	plugin.Go("rfb write pump", func() { s.writePump(done) })
 	err := s.readLoop()
 	s.close()
 	<-done
@@ -817,7 +820,7 @@ func (s *FramebufferServer) close() {
 }
 
 func ignoreEOF(err error) error {
-	if err == io.EOF || err == io.ErrUnexpectedEOF {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil
 	}
 	return err

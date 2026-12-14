@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import Dialog from "primevue/dialog";
-import { dialogRoot } from "@/primevue/preset";
+import { dialogRoot, dialogScrollRegion } from "@/primevue/preset";
 import { SHORTCUTS, shortcutKeys } from "@/composables/keymap";
 
 const paletteEscape = shortcutKeys().paletteAnywhere;
@@ -23,7 +23,10 @@ const sections = computed(() => {
     modal
     header="Keyboard shortcuts"
     dismissable-mask
-    :pt="{ root: dialogRoot('max-w-lg') }"
+    :pt="{
+      root: dialogRoot('max-w-lg'),
+      content: dialogScrollRegion('Shortcut list'),
+    }"
   >
     <div class="flex flex-col gap-5" data-test="shortcuts-dialog">
       <section v-for="[title, list] in sections" :key="title">

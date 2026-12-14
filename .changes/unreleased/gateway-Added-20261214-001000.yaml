@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: 'Split view: a dock item or workspace tab opens in a side pane beside the workspace (button, drag or Alt+.), moves back without reconnecting, takes focus with Alt+, and is restored after a reload. Below 1024px the split folds into the bottom dock.'
+time: 2026-12-14T00:10:00.000000000Z

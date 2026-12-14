@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toCSV, toJSON } from "./exportData";
+import vec from "../../../../internal/export/testdata/formula.json";
+import { looksLikeFormula, toCSV, toJSON } from "./exportData";
 
 describe("exportData", () => {
   it("escapes CSV fields with commas, quotes, and newlines", () => {
@@ -66,5 +67,12 @@ describe("exportData", () => {
   it("maps matrix rows to keyed JSON objects", () => {
     const json = JSON.parse(toJSON(["id", "name"], [[1, "alice"]]));
     expect(json).toEqual([{ id: 1, name: "alice" }]);
+  });
+
+  it("guards formulas exactly as the server does (shared vectors)", () => {
+    for (const s of vec.formula)
+      expect(looksLikeFormula(s), JSON.stringify(s)).toBe(true);
+    for (const s of vec.plain)
+      expect(looksLikeFormula(s), JSON.stringify(s)).toBe(false);
   });
 });

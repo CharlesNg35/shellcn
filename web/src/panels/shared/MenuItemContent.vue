@@ -21,6 +21,9 @@ defineProps<{
     <span class="min-w-0 flex-1 truncate" :class="item.class">{{
       item.label
     }}</span>
+    <!-- The item is named by its content; without a gap a screen reader
+         reads the label and the shortcut as one word. -->
+    <span v-if="item.shortcut" class="sr-only">, </span>
     <kbd
       v-if="item.shortcut"
       class="ml-4 shrink-0 font-sans text-[11px] text-muted-color"

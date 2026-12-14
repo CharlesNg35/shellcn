@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Conditional confirm notes.** `Action.ConfirmNotes` (`[]ConfirmNote{When, Text}`) adds sentences after `ConfirmText` in the confirm dialog only while the action''s input matches `When`, e.g. "${option.vmid} and its current disks are replaced." only with overwrite on. Notes take the same `${...}` tokens as `ConfirmText`. When the dialog asks for a typed phrase they lead its warning ("VM 100 (web) and its current disks are replaced. This cannot be undone."); otherwise they follow the message. Each condition may reference only fields of the route''s `Input`; validation reports anything else.'
+time: 2026-12-13T23:45:00.000000000Z
