@@ -160,6 +160,8 @@ func TestExportStreamsEveryKindOfListWithItsColumnsMasked(t *testing.T) {
 	}
 }
 
+// A link tried from another session is spent, so a leaked link gets one failed
+// try and no second chance.
 func TestAnExportLinkIsSpentOnceAndOnlyInItsOwnSession(t *testing.T) {
 	h := newExportHarness(t)
 	_, m := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv"}`)
@@ -175,6 +177,11 @@ func TestAnExportLinkIsSpentOnceAndOnlyInItsOwnSession(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("another session: %d", resp.StatusCode)
 	}
+	if got := fetchExport(t, h, "op", m.Ticket); got.Status != http.StatusUnauthorized {
+		t.Fatalf("a link tried from another session must be spent: %d", got.Status)
+	}
+
+	_, m = mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv"}`)
 	if got := fetchExport(t, h, "op", m.Ticket); got.Status != http.StatusOK {
 		t.Fatalf("own session: %d %s", got.Status, got.Body)
 	}
@@ -288,13 +295,12 @@ func TestAccessLostDuringAnExportAbortsIt(t *testing.T) {
 func TestTheExportLinkCarriesNoFilter(t *testing.T) {
 	h := newExportHarness(t)
 	_, m := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv","query":"filter=zq-needle"}`)
-	parts := strings.Split(m.Ticket, ".")
-	if len(parts) != 3 {
-		t.Fatalf("ticket %q", m.Ticket)
+	raw, err := base64.RawURLEncoding.DecodeString(m.Ticket)
+	if err != nil || len(raw) != 32 || strings.Contains(m.Ticket, ".") {
+		t.Fatalf("the link must be an opaque random id: %q", m.Ticket)
 	}
-	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	if strings.Contains(string(payload), "zq-needle") || strings.Contains(string(payload), "filter") {
-		t.Fatalf("the link carries the filter: %s", payload)
+	if strings.Contains(string(raw), "zq-needle") || strings.Contains(string(raw), "filter") {
+		t.Fatalf("the link carries the filter: %q", raw)
 	}
 }
 
