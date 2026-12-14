@@ -321,6 +321,21 @@ function nounQuestion(
   return `${actionVerb(action)} ${name ? `${noun.one} ${name}` : `this ${noun.one}`}?`;
 }
 
+// confirmConsequence is what the action's matching confirm notes say it
+// destroys or changes, e.g. "VM 100 (web) and its current disks are replaced."
+export function confirmConsequence(
+  action: Action,
+  targets: ActionTarget[],
+  ctx: ConfirmContext = {},
+): string {
+  const values = requestValues(action.input, ctx.input);
+  return (action.confirmNotes ?? [])
+    .filter((n) => isVisible(n.when, values))
+    .map((n) => fill(n.text, targets[0] ?? NO_TARGET, ctx))
+    .filter(Boolean)
+    .join(" ");
+}
+
 export function confirmMessage(
   action: Action,
   targets: ActionTarget[],

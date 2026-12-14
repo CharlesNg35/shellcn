@@ -15,6 +15,8 @@ export const KeyCommand = {
   ToggleSidebar: "toggleSidebar",
   Location: "location",
   ToggleTree: "toggleTree",
+  MoveTab: "moveTab",
+  NextPane: "nextPane",
 } as const;
 export type KeyCommand = (typeof KeyCommand)[keyof typeof KeyCommand];
 
@@ -49,6 +51,8 @@ export function shortcutKeys(mac = isMac) {
     prevTab: mac ? [`${tab} [`] : [`${tab} [`, "Ctrl Shift Tab"],
     nthTab: `${tab} 1…8`,
     lastTab: `${tab} 9`,
+    moveTab: `${tab} .`,
+    nextPane: `${tab} ,`,
   };
 }
 
@@ -82,6 +86,16 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
       section: "Tabs",
     },
     { keys: [k.lastTab], label: "Go to the last tab", section: "Tabs" },
+    {
+      keys: [k.moveTab],
+      label: "Move the tab to the other pane",
+      section: "Tabs",
+    },
+    {
+      keys: [k.nextPane],
+      label: "Focus the other pane",
+      section: "Tabs",
+    },
     {
       keys: ["↑", "↓", "Enter"],
       label: "Move and run in the palette",
@@ -154,6 +168,8 @@ function tabKey(e: KeyboardEvent, mac: boolean): KeyMatch | null {
   }
   if (e.code === "KeyW") return { command: KeyCommand.CloseTab };
   if (e.code === "Backslash") return { command: KeyCommand.ToggleTree };
+  if (e.code === "Period") return { command: KeyCommand.MoveTab };
+  if (e.code === "Comma") return { command: KeyCommand.NextPane };
   if (e.code === "BracketRight") return { command: KeyCommand.NextTab };
   if (e.code === "BracketLeft") return { command: KeyCommand.PrevTab };
   const digit = /^Digit([1-9])$/.exec(e.code);

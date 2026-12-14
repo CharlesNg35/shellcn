@@ -2,7 +2,7 @@
 
 FROM node:26-bookworm-slim AS web-build
 WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 # Node 25+ no longer ships corepack; install the pnpm that packageManager pins.
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN pnpm install --frozen-lockfile

@@ -7,9 +7,13 @@ import AppIcon from "@/components/AppIcon.vue";
 import { btnGhost, fieldLabel } from "@/primevue/preset";
 import type { PendingConfirm } from "@/stores/aiChat";
 import { RiskLevel } from "@/types/projection";
+import { phraseMatches as matchesPhrase } from "@/panels/shared/typedPhrase";
 
 const props = defineProps<{ pending: PendingConfirm }>();
-const emit = defineEmits<{ approve: [remember: boolean]; reject: [] }>();
+const emit = defineEmits<{
+  approve: [remember: boolean, phrase: string];
+  reject: [];
+}>();
 
 const root = ref<HTMLElement | null>(null);
 const titleId = useId();
@@ -24,11 +28,15 @@ const canRemember = computed(
 );
 const typed = ref("");
 const typedId = useId();
+// The server runs a critical call only when what is typed here matches the
+// call's own phrase, so the typed text is sent with the approval.
 const phrase = computed(() =>
-  props.pending.critical ? props.pending.target || props.pending.toolName : "",
+  props.pending.critical ? (props.pending.target ?? "") : "",
 );
 const phraseMatches = computed(
-  () => !phrase.value || typed.value.trim() === phrase.value,
+  () =>
+    !props.pending.critical ||
+    (Boolean(phrase.value) && matchesPhrase(typed.value, phrase.value)),
 );
 
 const rows = computed(() => {
@@ -73,7 +81,7 @@ function reject(): void {
 
 function approve(): void {
   if (!phraseMatches.value) return;
-  emit("approve", canRemember.value && remember.value);
+  emit("approve", canRemember.value && remember.value, typed.value);
 }
 </script>
 

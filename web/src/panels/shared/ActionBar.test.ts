@@ -6,6 +6,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
+import { CONFIRM_HEADER } from "@/api/dataSource";
 import { useDockStore } from "@/stores/dock";
 import ActionBar from "./ActionBar.vue";
 import BulkResultDialog from "./BulkResultDialog.vue";
@@ -39,7 +40,12 @@ const snapshot: Action = {
   },
 };
 
-let posted: { url: string; body?: unknown; method?: string }[] = [];
+let posted: {
+  url: string;
+  body?: unknown;
+  method?: string;
+  confirm?: string | null;
+}[] = [];
 let opened: string[] = [];
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -50,11 +56,27 @@ beforeEach(() => {
     return null;
   });
   installFetch((url, init) => {
+    const confirm = new Headers(init?.headers).get(CONFIRM_HEADER);
     posted.push({
       url,
       method: init?.method,
       body: init?.body ? JSON.parse(init.body as string) : undefined,
+      confirm,
     });
+    // The gateway holds the critical database routes until they carry the
+    // phrase it derives from the call: here, the database name.
+    if (url.includes("pg.database.") && confirm !== "sales")
+      return {
+        status: 428,
+        body: {
+          error: "confirmation required",
+          confirmation: {
+            expected: "sales",
+            action: "Drop database",
+            targets: ["sales"],
+          },
+        },
+      };
     return { body: { ok: true, url: "/proxy/opened/" } };
   });
 });
@@ -935,6 +957,7 @@ describe("ActionBar", () => {
     });
     await w.find("button").trigger("click");
     await flushPromises();
+    expect(posted.map((p) => p.confirm)).toEqual([null]);
     const confirm = dialogButton("Drop database")!;
     expect(confirm.disabled).toBe(true);
     const typed = document.body.querySelector(
@@ -949,7 +972,7 @@ describe("ActionBar", () => {
     await flushPromises();
     dialogButton("Drop database")!.click();
     await flushPromises();
-    expect(posted).toHaveLength(1);
+    expect(posted.map((p) => p.confirm)).toEqual([null, "sales"]);
     w.unmount();
   });
 
@@ -980,6 +1003,9 @@ describe("ActionBar", () => {
       },
     });
     await w.find("button").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).not.toContain("to confirm");
+    dialogButton("Restore database")!.click();
     await flushPromises();
     await vi.waitFor(() => {
       const label = [
@@ -1029,7 +1055,57 @@ describe("ActionBar", () => {
     expect(
       w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
     ).toBeNull();
-    expect(posted).toHaveLength(0);
+    expect(posted.map((p) => p.confirm)).toEqual([null]);
+    w.unmount();
+  });
+
+  it("cancels a held action with filled input without asking to discard it", async () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore database",
+      routeId: "pg.database.restore",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [{ key: "snapshot", label: "Snapshot", type: "text" }],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [restore],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const field = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    field.value = "nightly";
+    field.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Restore database")!.click();
+    await flushPromises();
+    expect(posted.map((p) => p.confirm)).toEqual([null]);
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
+    dialogButton("Cancel")!.click();
+    await flushPromises();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(asked).toHaveLength(0);
+    expect(
+      w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
+    ).toBeNull();
     w.unmount();
   });
 
@@ -1615,7 +1691,7 @@ describe("ActionBar privileged confirmation", () => {
     expect(dialog.textContent).toContain(
       "Only the first 1000 are listed and removed",
     );
-    expect(dialog.textContent).toContain("Type 1000 to confirm");
+    expect(dialog.textContent).not.toContain("to confirm");
     expect(dialogButton("Remove 1000 containers")).toBeTruthy();
     w.unmount();
   });
@@ -1652,7 +1728,7 @@ describe("ActionBar privileged confirmation", () => {
     await flushPromises();
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("900 containers");
-    expect(dialog.textContent).toContain("Type 900 to confirm");
+    expect(dialog.textContent).not.toContain("to confirm");
     expect(
       dialog.querySelectorAll('[data-test="preview-list"] li'),
     ).toHaveLength(900);

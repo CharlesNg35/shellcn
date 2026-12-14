@@ -54,6 +54,69 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("SchemaForm", () => {
+  it("shows a group heading only when the form has several groups", () => {
+    const one = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [{ key: "a", label: "A", type: "text" }],
+            },
+          ],
+        },
+      },
+    });
+    expect(one.get("legend").classes()).toContain("sr-only");
+    expect(one.get("legend").text()).toBe("Restore");
+    one.unmount();
+    const two = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            { name: "One", fields: [{ key: "a", label: "A", type: "text" }] },
+            { name: "Two", fields: [{ key: "b", label: "B", type: "text" }] },
+          ],
+        },
+      },
+    });
+    for (const legend of two.findAll("legend"))
+      expect(legend.classes()).not.toContain("sr-only");
+    two.unmount();
+  });
+
+  it("keeps the heading of a form whose second group is hidden by a condition", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Basic",
+              fields: [{ key: "more", label: "More", type: "toggle" }],
+            },
+            {
+              name: "Advanced",
+              fields: [
+                {
+                  key: "b",
+                  label: "B",
+                  type: "text",
+                  visibleWhen: {
+                    allOf: [{ field: "more", op: "eq", value: true }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        modelValue: { more: false },
+      },
+    });
+    expect(w.findAll("legend")).toHaveLength(1);
+    expect(w.get("legend").classes()).not.toContain("sr-only");
+    w.unmount();
+  });
+
   it("shows/hides fields by structured condition", async () => {
     const pw = mount(SchemaForm, {
       props: { schema, modelValue: { auth: "password" } },
@@ -113,6 +176,31 @@ describe("SchemaForm", () => {
     await toggle.trigger("click");
     expect(toggle.attributes("aria-expanded")).toBe("false");
     w.unmount();
+  });
+
+  it("keeps the open state of two folded groups with the same name apart", async () => {
+    const twin: Schema = {
+      groups: [
+        {
+          name: "Advanced",
+          collapsed: true,
+          fields: [{ key: "a", label: "A", type: "text" }],
+        },
+        {
+          name: "Advanced",
+          collapsed: true,
+          fields: [{ key: "b", label: "B", type: "text" }],
+        },
+      ],
+    };
+    const w = mount(SchemaForm, { props: { schema: twin } });
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const toggles = w.findAll('button[aria-label="Advanced"]');
+    expect(toggles).toHaveLength(2);
+    await toggles[0].trigger("click");
+    expect(toggles[0].attributes("aria-expanded")).toBe("true");
+    expect(toggles[1].attributes("aria-expanded")).toBe("false");
   });
 
   it("emits validated values on submit", async () => {
@@ -281,6 +369,33 @@ describe("SchemaForm", () => {
     }
     const emitted = w.emitted("update:modelValue") ?? [];
     expect(emitted.at(-1)?.[0]).toMatchObject({ vmid: 101 });
+  });
+
+  it("commits a typed number once, not again on blur", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [{ key: "vmid", label: "VMID", type: "number" }],
+            },
+          ],
+        },
+        modelValue: {},
+      },
+    });
+    await flushPromises();
+    const input = w.find("input");
+    for (const key of ["1", "0", "5"]) {
+      await input.trigger("keypress", { key, code: `Digit${key}` });
+    }
+    await input.trigger("blur");
+    await flushPromises();
+    const values = (w.emitted("update:modelValue") ?? [])
+      .map((e) => (e[0] as { vmid?: unknown }).vmid)
+      .filter((v) => v !== undefined);
+    expect(values).toEqual([1, 10, 105]);
   });
 
   it("reports the label of the option each value matches", async () => {

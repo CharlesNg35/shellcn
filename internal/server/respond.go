@@ -24,6 +24,9 @@ type errorEnvelope struct {
 	Error  string              `json:"error"`
 	Fields []plugin.FieldError `json:"fields,omitempty"`
 	Cause  connerr.Cause       `json:"cause,omitempty"`
+	// Confirmation describes a held critical request: the phrase to type and
+	// what will run.
+	Confirmation *confirmPrompt `json:"confirmation,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -41,6 +44,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func statusFor(err error) int {
 	status, classified := plugin.HTTPStatusFor(err)
 	switch {
+	case errors.Is(err, errConfirmationRequired):
+		return http.StatusPreconditionRequired
 	case errors.Is(err, context.Canceled):
 		if classified {
 			return status
@@ -100,6 +105,8 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		env.Fields = plugin.FieldErrorsFrom(err)
 	case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		env.Cause = connerr.Classify(err)
+	case http.StatusPreconditionRequired:
+		env.Confirmation = heldPrompt(err)
 	}
 	writeJSON(w, status, env)
 }

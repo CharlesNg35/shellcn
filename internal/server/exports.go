@@ -259,7 +259,7 @@ func (s *Server) streamExport(ctx context.Context, w http.ResponseWriter, res re
 		}
 		return rows, next, err
 	}
-	return export.Serve(ctx, w, job.spec, progress, export.WithTotal(state.Total))
+	return export.Serve(ctx, w, job.spec, progress)
 }
 
 // stillMayExport repeats the authorization a long export started with,

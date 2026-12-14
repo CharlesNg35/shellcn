@@ -7,6 +7,18 @@ export interface ApiFieldError {
   message: string;
 }
 
+// ConfirmPrompt is what a held critical request needs: the phrase the gateway
+// derived from the request, and what will run.
+export interface ConfirmPrompt {
+  expected: string;
+  action: string;
+  targets?: string[];
+  count?: number;
+  // context is every route parameter of the held request, so the dialog can
+  // show the whole target (schema and table, namespace and name).
+  context?: { name: string; value: string }[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly authRequired: boolean;
@@ -14,6 +26,8 @@ export class ApiError extends Error {
   // Set when the server says the connection itself is gone for this user
   // (deleted, or their access revoked), not just a resource inside it.
   goneConnectionId?: string;
+  // On a 428, the gateway's description of the held critical request.
+  confirmation?: ConfirmPrompt;
 
   constructor(
     status: number,
@@ -73,17 +87,22 @@ export function apiErrorFromResponse(
 ): ApiError {
   let message = statusText;
   let fields: ApiFieldError[] = [];
+  let confirmation: ConfirmPrompt | undefined;
   try {
     const parsed = JSON.parse(body) as {
       error?: string;
       fields?: ApiFieldError[];
+      confirmation?: ConfirmPrompt;
     };
     if (parsed.error) message = parsed.error;
     if (Array.isArray(parsed.fields)) fields = parsed.fields;
+    confirmation = parsed.confirmation;
   } catch {
     if (body) message = body;
   }
-  return new ApiError(status, message, authRequired, fields);
+  const err = new ApiError(status, message, authRequired, fields);
+  if (confirmation?.expected) err.confirmation = confirmation;
+  return err;
 }
 
 async function responseError(res: Response): Promise<ApiError> {

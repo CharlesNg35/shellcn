@@ -1,8 +1,10 @@
 import {
   computed,
   onBeforeUnmount,
+  ref,
   shallowReactive,
   toValue,
+  watch,
   type MaybeRefOrGetter,
   type Ref,
 } from "vue";
@@ -72,8 +74,39 @@ export function useToastLift(width: number): Readonly<Ref<number>> {
   });
 }
 
-// The app header's height plus a gap: a flipped toaster sits below it.
-export const TOASTER_TOP = 80;
+const headers = shallowReactive(new Set<Region>());
+
+// useToastHeadroom marks a header a toaster flipped to the top must sit below.
+export function useToastHeadroom(target: MaybeComputedElementRef): void {
+  const { bottom, right, height } = useElementBounding(target, {
+    windowScroll: false,
+  });
+  const region: Region = { top: bottom, right, height };
+  headers.add(region);
+  onBeforeUnmount(() => headers.delete(region));
+}
+
+// The gap between a flipped toaster and the header above it, or the viewport.
+export const TOASTER_GAP = 16;
+
+function useToasterTop(width: number): Readonly<Ref<number>> {
+  const viewport = useWindowSize();
+  return computed(() => {
+    const columnLeft = viewport.width.value - width;
+    let top = 0;
+    for (const r of headers) {
+      if (!r.height.value || r.right.value <= columnLeft) continue;
+      top = Math.max(top, r.top.value);
+    }
+    return top + TOASTER_GAP;
+  });
+}
+
+export interface ToastPlacementOptions {
+  // While true the toaster keeps its side, so a stack under the pointer or
+  // focus never jumps away; it settles once released.
+  hold?: MaybeRefOrGetter<boolean>;
+}
 
 // useToastPlacement keeps the toaster bottom-right, lifted above docked
 // regions, until a stack of the given height no longer fits above them (a
@@ -82,14 +115,24 @@ export function useToastPlacement(
   width: number,
   stackHeight: MaybeRefOrGetter<number>,
   edge: number,
+  options: ToastPlacementOptions = {},
 ) {
   const viewport = useWindowSize();
   const raw = useToastLift(width);
-  const flipped = computed(
+  const top = useToasterTop(width);
+  const overflows = computed(
     () =>
       edge + raw.value + toValue(stackHeight) >
-      viewport.height.value - TOASTER_TOP,
+      viewport.height.value - top.value,
+  );
+  const flipped = ref(overflows.value);
+  watch(
+    [overflows, () => toValue(options.hold) ?? false],
+    ([over, held]) => {
+      if (!held) flipped.value = over;
+    },
+    { flush: "sync" },
   );
   const lift = computed(() => (flipped.value ? 0 : raw.value));
-  return { lift, flipped };
+  return { lift, flipped: computed(() => flipped.value), top };
 }

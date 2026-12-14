@@ -52,6 +52,8 @@ function context(reveal: CellReveal = noReveal): GridContext {
     openDetail: () => {},
     onRowMenuButton: () => {},
     toggleInSelection: () => {},
+    toggleTree: () => {},
+    loadMoreTree: () => {},
     editor: {
       editing: ref(null),
       draft: ref(null),

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // RFB client→server message types.
@@ -179,7 +181,7 @@ func (s *FramebufferServer) Serve(sink InputSink) error {
 		return err
 	}
 	done := make(chan struct{})
-	go s.writePump(done)
+	plugin.Go("rfb write pump", func() { s.writePump(done) })
 	err := s.readLoop()
 	s.close()
 	<-done

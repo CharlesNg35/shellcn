@@ -130,7 +130,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		reply = strings.ToLower(strings.TrimSpace(reply))
 		return reply == "y" || reply == "yes"
 	}
-	go func() { input.CloseWithError(bridge.CopyInput(input)) }()
+	plugin.Go("redis console input", func() {
+		input.CloseWithError(plugin.Safely("redis console input", func() error { return bridge.CopyInput(input) }))
+	})
 
 	if err := writeConsole(out, banner); err != nil {
 		return err

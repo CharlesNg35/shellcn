@@ -80,13 +80,13 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	}
 	s.checked = true
 	s.spare = c
-	c.timer = time.AfterFunc(spareTTL, func() {
+	c.timer = time.AfterFunc(spareTTL, plugin.Guard("vnc spare expiry", func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.spare == c {
 			s.dropSpareLocked()
 		}
-	})
+	}))
 	return nil
 }
 

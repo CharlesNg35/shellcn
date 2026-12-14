@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PanelEmits } from "../core/types";
 import { rowRef } from "@/types/projection";
 import { computed, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
@@ -40,10 +41,7 @@ const props = defineProps<{
   gone?: boolean;
 }>();
 provideCloseScope(() => props.closeScope);
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 const resource = computed(() => rowRef(props.row) ?? null);
 const visibleTabs = computed(() =>

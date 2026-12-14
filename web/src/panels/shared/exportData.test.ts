@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import vec from "../../../../internal/export/testdata/formula.json";
 import { looksLikeFormula, toCSV, toJSON } from "./exportData";
 
 describe("exportData", () => {
@@ -68,18 +69,10 @@ describe("exportData", () => {
     expect(json).toEqual([{ id: 1, name: "alice" }]);
   });
 
-  it("guards formulas behind whitespace, NBSP or a full-width sign, as the server does", () => {
-    for (const s of [
-      "=1+1",
-      " =1",
-      "\u00a0=1",
-      "\uFF1D1",
-      "\t=1",
-      "@SUM",
-      " -5",
-    ])
+  it("guards formulas exactly as the server does (shared vectors)", () => {
+    for (const s of vec.formula)
       expect(looksLikeFormula(s), JSON.stringify(s)).toBe(true);
-    for (const s of ["-1", "+1", "1e5", "plain", ""])
+    for (const s of vec.plain)
       expect(looksLikeFormula(s), JSON.stringify(s)).toBe(false);
   });
 });

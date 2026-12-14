@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"runtime/debug"
 	"sync"
 
 	"golang.org/x/crypto/ssh"
@@ -28,10 +26,10 @@ type pooledClient struct {
 
 func newPooledClient(client *ssh.Client) *pooledClient {
 	pc := &pooledClient{client: client, dead: make(chan struct{})}
-	go func() {
+	plugin.Go("ssh client wait", func() {
+		defer close(pc.dead)
 		_ = client.Wait()
-		close(pc.dead)
-	}()
+	})
 	return pc
 }
 
@@ -278,7 +276,7 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *s
 // boundToSession ends ctx when the session closes too, so Close aborts dials.
 func (s *Session) boundToSession(ctx context.Context) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(s.ctx, cancel)
+	stop := context.AfterFunc(s.ctx, plugin.Guard("ssh session cancel", cancel))
 	return ctx, func() {
 		stop()
 		cancel()
@@ -314,7 +312,7 @@ func (s *Session) replacePrimary(ctx context.Context, dead *pooledClient) error 
 		}
 		d = &dialCall{done: make(chan struct{})}
 		s.primaryDial = d
-		go s.dialPrimary(d, dead)
+		plugin.Go("ssh redial", func() { s.dialPrimary(d, dead) })
 	}
 	s.poolMu.Unlock()
 	select {
@@ -333,7 +331,7 @@ func (s *Session) dialPrimary(d *dialCall, dead *pooledClient) {
 		// The dial runs on a goroutine the session owns, where no request
 		// handler can recover: a panic becomes every waiter's error instead.
 		if r := recover(); r != nil {
-			slog.Error("ssh: redial panicked", "panic", r, "stack", string(debug.Stack()))
+			plugin.LogPanic(nil, "ssh redial", r)
 			client, panicked = nil, true
 		}
 		s.poolMu.Lock()

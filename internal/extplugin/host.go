@@ -45,12 +45,12 @@ func (h *hostServer) serveConn(srv pluginv1.ConnServer, owned ...io.Closer) uint
 	h.connMu.Lock()
 	h.conns[sv.ID] = sv
 	h.connMu.Unlock()
-	go func() {
+	plugin.Go("plugin conn cleanup", func() {
 		<-sv.Done()
 		h.connMu.Lock()
 		delete(h.conns, sv.ID)
 		h.connMu.Unlock()
-	}()
+	})
 	return sv.ID
 }
 

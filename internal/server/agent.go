@@ -291,7 +291,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		if rotated > 0 {
 			s.deps.Tunnels.CloseSuperseded(connID)
 		}
-		go s.closeWhenRevoked(watchCtx, c, connID, redeemed.EnrollmentID)
+		plugin.Go("agent revocation watch", func() { s.closeWhenRevoked(watchCtx, c, connID, redeemed.EnrollmentID) })
 		s.auditAgentEvent(r.Context(), agentUser, connID, agentConnectEvent, models.AuditAllowed, nil)
 		s.deps.Logger.Info("agent tunnel online", "connection", connID, "mode", proxy.Mode, "agent_version", hello.Version, "rotated", rotated > 0)
 		return nil

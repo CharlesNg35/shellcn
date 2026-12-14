@@ -206,6 +206,15 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.drop", Method: plugin.MethodPost, Path: "/drop/{name}", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.drop",
+			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
+		},
+		{
+			ID: "tester.prune", Method: plugin.MethodPost, Path: "/prune", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.prune",
+			ConfirmTarget: plugin.ConfirmField("ids"),
+			Handle:        func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
+		},
+		{
 			ID: "tester.gated", Method: plugin.MethodPost, Path: "/gated", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.gated",
 			Handle: func(*plugin.RequestContext) (any, error) { gatedCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},
@@ -304,6 +313,13 @@ func (testPlugin) Routes() []plugin.Route {
 				}
 				<-c.Context().Done()
 				return c.Context().Err()
+			},
+		},
+		{
+			ID: "tester.panic", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.panic",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error {
+				var conns map[string]net.Conn
+				return conns["gone"].Close()
 			},
 		},
 		{
@@ -581,6 +597,10 @@ type harness struct {
 	proxy          *httptest.Server
 }
 
+// harnessSessionKey is shared by every harness, as one deployment's instances
+// share their signing key, so a test can stand up a "restarted" server.
+var harnessSessionKey = []byte("harness-session-key-0123456789abcdef")
+
 func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	t.Helper()
 	st := store.NewMemory()
@@ -613,7 +633,8 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	recEngine := recording.NewEngine(recording.Options{Store: st.Recordings, Blobs: recBlobs})
 	recEngine.Register(plugin.FormatAsciicastV2, recording.NewAsciicastRecorder)
 	recordings := service.NewRecordingService(st.Recordings, recBlobs)
-	authMgr := auth.NewSessionManager(time.Hour)
+	authMgr := auth.NewSessionManagerWithKey(time.Hour, harnessSessionKey)
+	authMgr.UseRevocationStore(st.RevokedSessions)
 	ticketKey := []byte("0123456789abcdef0123456789abcdef")
 	enrollments := service.NewEnrollmentService(st.Enrollments, st.Connections, reg)
 	users := service.NewUserService(st.Users)

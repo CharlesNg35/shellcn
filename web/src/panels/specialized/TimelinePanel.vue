@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { panelSourceKey } from "@/panels/shared/panelSource";
 import { rowRef } from "@/types/projection";
 import {
   computed,
@@ -152,14 +153,7 @@ onDeactivated(() => {
 });
 
 vueWatch(
-  () => [
-    props.connectionId,
-    props.resource?.uid,
-    props.source?.routeId,
-    JSON.stringify(props.source?.params ?? {}),
-    JSON.stringify(cfg.value.watch ?? null),
-    JSON.stringify(props.record ?? {}),
-  ],
+  () => [...panelSourceKey(props), JSON.stringify(cfg.value.watch ?? null)],
   () => {
     reset();
     void load();

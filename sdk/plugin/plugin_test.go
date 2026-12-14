@@ -220,6 +220,12 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"name with dot", "Name \"bad.plugin\" is invalid", func(m *plugin.Manifest, _ *[]plugin.Route) { m.Name = "bad.plugin" }},
 		{"name with slash", "Name \"bad/plugin\" is invalid", func(m *plugin.Manifest, _ *[]plugin.Route) { m.Name = "bad/plugin" }},
 		{"name with leading digit", "Name \"1bad\" is invalid", func(m *plugin.Manifest, _ *[]plugin.Route) { m.Name = "1bad" }},
+		{"critical stream", "cannot be critical: a stream cannot carry", func(_ *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{
+				ID: "x.wipe", Method: plugin.MethodWS, Path: "/wipe", Permission: "x.delete", Risk: plugin.RiskDestructive, Critical: true,
+				Stream: func(*plugin.RequestContext, plugin.ClientStream) error { return nil },
+			})
+		}},
 		{"missing category", "Category is required", func(m *plugin.Manifest, _ *[]plugin.Route) { m.Category = "" }},
 		{"unknown category", "not a built-in category", func(m *plugin.Manifest, _ *[]plugin.Route) { m.Category = "weird" }},
 		{"missing transport", "must declare at least one transport", func(m *plugin.Manifest, _ *[]plugin.Route) { m.SupportedTransports = nil }},
@@ -299,6 +305,10 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		}},
 		{"file browser config references unknown route", "upload.routeId references unknown route", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Upload: plugin.FileUploadConfig{RouteID: "ghost"}}}}
+		}},
+		{"critical download route", "a download cannot carry the typed confirmation", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.export", Method: plugin.MethodGet, Permission: "x.delete", Risk: plugin.RiskDestructive, Critical: true, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Routes: plugin.FileBrowserRoutes{Download: "x.export"}}}}
 		}},
 		{"table reveal needs a RevealsSecret route", "reveal must reference a route marked RevealsSecret", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{

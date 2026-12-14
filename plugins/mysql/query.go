@@ -168,13 +168,13 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 			close(killed)
 		})
 	}
-	go func() {
+	plugin.Go("mysql query cancel", func() {
 		select {
 		case <-ctx.Done():
 			stop()
 		case <-done:
 		}
-	}()
+	})
 	c.setRunning(true)
 	defer close(done)
 	defer c.setRunning(false)

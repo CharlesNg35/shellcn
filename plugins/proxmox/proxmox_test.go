@@ -199,8 +199,8 @@ func TestTermFraming(t *testing.T) {
 	if got := string(inputFrame([]byte("ls\n"))); got != "0:3:ls\n" {
 		t.Fatalf("inputFrame = %q", got)
 	}
-	if got := string(resizeFrame(80, 24)); got != "1:24:80:" {
-		t.Fatalf("resizeFrame = %q (want rows:cols)", got)
+	if got := string(resizeFrame(80, 24)); got != "1:80:24:" {
+		t.Fatalf("resizeFrame = %q (want cols:rows)", got)
 	}
 }
 
@@ -1050,8 +1050,8 @@ func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
 		routes[r.ID] = r
 	}
 	want := map[string][]string{
-		"qemu": {"100=VM 100 (web)", "9000=VM 9000 (debian-template)"},
-		"lxc":  {"200=CT 200 (ct1)"},
+		"qemu": {"100=VM 100 (web)", "101=101 (next free VMID)", "9000=VM 9000 (debian-template)"},
+		"lxc":  {"101=101 (next free VMID)", "200=CT 200 (ct1)"},
 	}
 	for kind, options := range want {
 		for _, a := range New().Manifest().Actions {
@@ -1074,5 +1074,52 @@ func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
 		if fmt.Sprint(got) != fmt.Sprint(options) {
 			t.Errorf("%s guest options = %v, want %v", kind, got, options)
 		}
+	}
+}
+
+func TestARefusedNextIDCostsOneReloginPerSession(t *testing.T) {
+	var mu sync.Mutex
+	logins, nextids := 0, 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api2/json/access/ticket", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		logins++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"ticket":"t","CSRFPreventionToken":"csrf"}}`))
+	})
+	mux.HandleFunc("/api2/json/version", pvefake.JSON(`{"data":{"version":"8.1.0","release":"8"}}`))
+	mux.HandleFunc("/api2/json/cluster/nextid", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		nextids++
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	host, port := splitHostPort(t, srv.URL)
+	sp, err := connect(context.Background(), plugin.ConnectConfig{
+		Net: directNet{},
+		Config: map[string]any{
+			"host": host, "port": atoi(port), "verify_tls": false,
+			"auth": "password", "username": "audit@pve", "password": "secret",
+		},
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	sess := sp.(*Session)
+	mu.Lock()
+	before := logins
+	mu.Unlock()
+	for range 5 {
+		if id := sess.nextVMID(context.Background()); id != "" {
+			t.Fatalf("nextVMID = %q, want no suggestion when refused", id)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if logins-before != 1 || nextids != 2 {
+		t.Fatalf("5 suggestions cost %d re-logins and %d nextid calls, want 1 and 2 (the refusal and its retry)", logins-before, nextids)
 	}
 }

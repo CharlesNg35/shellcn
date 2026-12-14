@@ -12,6 +12,8 @@ import (
 
 var gatedCalls atomic.Int64
 
+var dropCalls atomic.Int64
+
 func TestBlockedRouteIsRefusedBeforeTheHandler(t *testing.T) {
 	h := newHarness(t)
 	before := gatedCalls.Load()
