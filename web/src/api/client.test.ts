@@ -87,6 +87,30 @@ describe("api client", () => {
     expect(seen).toEqual([401, 500]);
   });
 
+  it("takes one options object on every verb", async () => {
+    const fetchFn = installFetch(() => ({ status: 500, body: { error: "x" } }));
+    const seen: number[] = [];
+    setApiErrorHandler((err) => seen.push(err.status));
+    const opts = { keepalive: true, inlineErrors: true };
+    await expect(api.get("/a", opts)).rejects.toBeInstanceOf(ApiError);
+    await expect(api.post("/a", {}, opts)).rejects.toBeInstanceOf(ApiError);
+    await expect(api.put("/a", {}, opts)).rejects.toBeInstanceOf(ApiError);
+    await expect(api.patch("/a", {}, opts)).rejects.toBeInstanceOf(ApiError);
+    await expect(api.del("/a", undefined, opts)).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    await expect(apiFetch("/a", {}, opts)).rejects.toBeInstanceOf(ApiError);
+    expect(fetchFn.mock.calls.map(([, init]) => init?.keepalive)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(seen).toEqual([]);
+  });
+
   it("marks only platform-auth 401 responses as auth-required", async () => {
     installFetch(() => ({
       status: 401,

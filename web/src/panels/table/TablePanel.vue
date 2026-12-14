@@ -278,8 +278,16 @@ const tree = useTreeRows({
   source: () => liveSource.value,
   roots: rows,
   sort: () => (sort.value.length ? sort.value : undefined),
+  // A failed child load has its own toast below.
   fetch: (source, page) =>
-    fetchPage<Row>(props.connectionId, source, resolveContext(), page),
+    fetchPage<Row>(
+      props.connectionId,
+      source,
+      resolveContext(),
+      page,
+      undefined,
+      { inlineErrors: true },
+    ),
   prepare: assignRid,
   moreRow,
   rootsPaged: () => hasMore.value || first.value > 0,
@@ -520,6 +528,7 @@ function viewPageFetch(
     resolveContext(),
     { ...pageRequest(0), cursor, limit },
     signal,
+    { inlineErrors: true },
   );
 }
 
@@ -1444,6 +1453,8 @@ async function load(targetFirst = first.value): Promise<void> {
       liveSource.value!,
       resolveContext(),
       pageRequest(targetFirst),
+      undefined,
+      { inlineErrors: true },
     );
     if (seq !== loadSeq) return;
     const { items, pruned } = fetchWindow.prune(
