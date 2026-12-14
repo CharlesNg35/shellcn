@@ -34,7 +34,11 @@ import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
 import { refSubtitle, viewForGroup } from "./treeNavigation";
 import { useTabHost } from "@/composables/useTabHost";
-import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
+import {
+  detailListParams,
+  lookupDetailRow,
+  refetchDetailRow,
+} from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import WatchEndedBar from "../shared/WatchEndedBar.vue";
@@ -265,7 +269,7 @@ function openDetail(
     kind: "detail",
     ref,
     row,
-    listParams: from?.kind === "list" ? from.params : parentParams,
+    listParams: detailListParams(from, ref, parentParams),
   });
   ws.markRefreshed(
     props.connectionId,

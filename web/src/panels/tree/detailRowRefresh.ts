@@ -3,6 +3,34 @@ import { fetchPage } from "@/api/dataSource";
 import type { ResourceIdentity, ResourceType, Row } from "@/types/projection";
 
 export const DETAIL_REFRESH_LIMIT = 200;
+
+interface OpenedFrom {
+  kind: "detail" | "list";
+  ref?: ResourceIdentity;
+  params?: Record<string, string>;
+  listParams?: Record<string, string>;
+}
+
+// The list params a newly opened detail refetches its row with: the list it
+// was opened from, the tree node's, or, for a detail opened from another
+// detail of the same kind in the same place, that detail's own.
+export function detailListParams(
+  from: OpenedFrom | undefined,
+  ref: ResourceIdentity,
+  parentParams?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (from?.kind === "list") return from.params;
+  if (parentParams) return parentParams;
+  const parent = from?.kind === "detail" ? from.ref : undefined;
+  if (
+    parent &&
+    parent.kind === ref.kind &&
+    parent.scope === ref.scope &&
+    parent.namespace === ref.namespace
+  )
+    return from?.listParams;
+  return undefined;
+}
 export const DETAIL_REFRESH_TIMEOUT_MS = 8_000;
 
 function sameResource(row: Row, ref: ResourceIdentity): boolean {
