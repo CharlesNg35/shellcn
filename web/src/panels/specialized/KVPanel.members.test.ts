@@ -246,12 +246,27 @@ describe("KVPanel members", () => {
     const w = mountPanel();
     await flushPromises();
     await type("Filter keys", "user:42");
+    // The button shows as soon as the name is typed and is redrawn once the
+    // debounced scan settles; click the settled one.
+    await vi.waitFor(() =>
+      expect(
+        calls.some(
+          (c) =>
+            c.url.href.includes("kv.list") &&
+            c.url.searchParams.get("filter") === "user:42",
+        ),
+      ).toBe(true),
+    );
+    await flushPromises();
     await vi.waitFor(() => bodyButton("Open key user:42"));
     bodyButton("Open key user:42").click();
-    await flushPromises();
-    const read = calls.filter((c) => c.url.href.includes("kv.read")).at(-1);
-    expect(read?.url.searchParams.get("p.key")).toBe("user:42");
-    expect(w.text()).toContain("user:42");
+    const lastRead = () =>
+      calls
+        .filter((c) => c.url.href.includes("kv.read"))
+        .at(-1)
+        ?.url.searchParams.get("p.key");
+    await vi.waitFor(() => expect(lastRead()).toBe("user:42"));
+    await vi.waitFor(() => expect(w.text()).toContain("user:42"));
   });
 
   it("shows and edits infinite scores", async () => {
