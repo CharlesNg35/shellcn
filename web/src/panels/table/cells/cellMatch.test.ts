@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FilterOp } from "@/types/projection";
-import { highlight } from "@/lib/textMatch";
+import { markRanges, type TextMatcher } from "@/lib/textMatch";
 import { cellMatcher } from "./cellMatch";
 
-function marks(text: string, re: RegExp | null): string[] {
-  return highlight([{ text }], re)
+function marks(text: string, m: TextMatcher | null): string[] {
+  return markRanges([{ text }], m ? m(text) : [])
     .filter((p) => p.match)
     .map((p) => p.text);
 }
@@ -47,5 +47,27 @@ describe("cellMatcher", () => {
     ]);
     expect(marks("alice", m("name"))).toEqual(["ali", "ce"]);
     expect(marks("alice", m("city"))).toEqual(["ali"]);
+  });
+
+  it("folds case as a database does and marks whole original characters", () => {
+    expect(
+      marks("Straße and STRASSE", cellMatcher("strasse", [])("a")),
+    ).toEqual(["Straße", "STRASSE"]);
+    expect(marks("STRAẞE", cellMatcher("straße", [])("a"))).toEqual(["STRAẞE"]);
+    expect(
+      marks("İstanbul, ISTANBUL", cellMatcher("istanbul", [])("a")),
+    ).toEqual(["İstanbul", "ISTANBUL"]);
+    expect(marks("ÉCOLE", cellMatcher("école", [])("a"))).toEqual(["ÉCOLE"]);
+    // A term that ends inside a character's fold marks the whole character.
+    expect(marks("Maß", cellMatcher("mas", [])("a"))).toEqual(["Maß"]);
+    expect(marks("a😀b 😀B", cellMatcher("😀b", [])("a"))).toEqual([
+      "😀b",
+      "😀B",
+    ]);
+    const eq = cellMatcher("", [
+      { field: "c", op: FilterOp.Eq, value: "straße" },
+    ]);
+    expect(marks("STRASSE", eq("c"))).toEqual(["STRASSE"]);
+    expect(marks("STRASSEN", eq("c"))).toEqual([]);
   });
 });

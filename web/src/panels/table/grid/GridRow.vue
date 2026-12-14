@@ -3,8 +3,7 @@ import { ref, watch } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import AppIcon from "@/components/AppIcon.vue";
-import { highlight } from "@/lib/textMatch";
-import { checkbox, gridClasses, matchMark } from "@/primevue/preset";
+import { checkbox, gridClasses } from "@/primevue/preset";
 import {
   ColumnType,
   type Column as ColumnSpec,
@@ -16,6 +15,7 @@ import ListChips from "../../shared/ListChips.vue";
 import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
+import MarkedText from "../cells/MarkedText.vue";
 import RowInlineActions from "../RowInlineActions.vue";
 import TreeToggle from "../tree/TreeToggle.vue";
 import { treeCellPadding } from "../tree/treeIndent";
@@ -56,11 +56,6 @@ watch(
 );
 
 const g = useGrid();
-
-// The cell's text split at what the search or a column filter matched.
-function marked(col: ColumnSpec) {
-  return highlight([{ text: g.fitText(props.row, col) }], g.matchFor(col.key));
-}
 
 const ROW_ICON_BUTTON =
   "inline-flex h-5 w-5 items-center justify-center rounded text-surface-500 outline-none transition-colors hover:bg-surface-200 hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/50 dark:text-surface-400 dark:hover:bg-surface-700 dark:hover:text-surface-50";
@@ -165,15 +160,10 @@ const CELL = gridClasses.bodyCell;
           @click.stop="g.openLink(g.linkRef(row, col)!)"
         >
           <span class="truncate" data-cell-text
-            ><template v-if="g.matchFor(col.key)"
-              ><template v-for="(p, i) in marked(col)" :key="i"
-                ><mark v-if="p.match" :class="matchMark" data-cell-match>{{
-                  p.text
-                }}</mark
-                ><template v-else>{{ p.text }}</template></template
-              ></template
-            ><template v-else>{{ g.fitText(row, col) }}</template></span
-          >
+            ><MarkedText
+              :text="g.fitText(row, col)"
+              :matcher="g.matchFor(col.key)"
+          /></span>
           <AppIcon
             :icon="{ type: 'lucide', value: 'arrow-up-right' }"
             :size="12"
@@ -242,15 +232,10 @@ const CELL = gridClasses.bodyCell;
           </Button>
         </template>
         <span v-else class="min-w-0 truncate" data-cell-text
-          ><template v-if="g.matchFor(col.key)"
-            ><template v-for="(p, i) in marked(col)" :key="i"
-              ><mark v-if="p.match" :class="matchMark" data-cell-match>{{
-                p.text
-              }}</mark
-              ><template v-else>{{ p.text }}</template></template
-            ></template
-          ><template v-else>{{ g.fitText(row, col) }}</template></span
-        >
+          ><MarkedText
+            :text="g.fitText(row, col)"
+            :matcher="g.matchFor(col.key)"
+        /></span>
         <Button
           v-if="!bare && g.canJsonEditCell(col) && !g.linkRef(row, col)"
           type="button"

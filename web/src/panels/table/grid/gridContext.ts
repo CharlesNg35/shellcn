@@ -5,6 +5,7 @@ import {
   type InjectionKey,
   type Ref,
 } from "vue";
+import type { TextMatcher } from "@/lib/textMatch";
 import type {
   Action,
   Column as ColumnSpec,
@@ -43,7 +44,7 @@ export interface GridContext {
   // The text a cell shows at its current width (middle-truncated if asked).
   fitText: (row: Row, col: ColumnSpec) => string;
   // What the search and column filters match in a column's cells, if any.
-  matchFor: (key: string) => RegExp | null;
+  matchFor: (key: string) => TextMatcher | null;
   iconCell: (row: Row, col: ColumnSpec) => Icon | null;
   linkRef: (row: Row, col: ColumnSpec) => ResourceIdentity | null;
   openLink: (ref: ResourceIdentity) => void;
