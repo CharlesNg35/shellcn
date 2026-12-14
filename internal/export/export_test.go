@@ -117,6 +117,14 @@ func TestSpecRejectsAnUnknownFormatAndClampsTheLimit(t *testing.T) {
 	if _, err := (Spec{Format: "xml"}).Normalize(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("xml: %v", err)
 	}
+	for _, docs := range [][]string{{""}, {"\x00ref"}, {"other"}, {strings.Repeat("c", maxColumnName+1)}} {
+		if _, err := (Spec{Format: CSV, Columns: []string{"doc"}, JSONColumns: docs}).Normalize(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("JSON columns %q: %v", docs, err)
+		}
+	}
+	if _, err := (Spec{Format: CSV, Columns: []string{"doc"}, JSONColumns: []string{"doc"}}).Normalize(); err != nil {
+		t.Errorf("a listed JSON column: %v", err)
+	}
 	if _, err := (Spec{Format: CSV, Columns: []string{"\x00ref"}}).Normalize(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("envelope column: %v", err)
 	}

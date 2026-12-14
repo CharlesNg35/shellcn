@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,12 @@ func (s Spec) Normalize() (Spec, error) {
 	for _, c := range s.Columns {
 		if c == "" || len(c) > maxColumnName || isEnvelopeKey(c) {
 			return s, fmt.Errorf("%w: column %q", ErrInvalid, c)
+		}
+	}
+	for _, c := range s.JSONColumns {
+		if c == "" || len(c) > maxColumnName || isEnvelopeKey(c) ||
+			(len(s.Columns) > 0 && !slices.Contains(s.Columns, c)) {
+			return s, fmt.Errorf("%w: JSON column %q", ErrInvalid, c)
 		}
 	}
 	if s.MaxRows <= 0 {

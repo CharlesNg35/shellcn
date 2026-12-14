@@ -130,7 +130,9 @@ func classify(v any) sortCell {
 	case string:
 		return textCell(n)
 	case JSONText:
-		return textCell(string(n))
+		// A document sorts as its lowercased text, scalars included, the
+		// order a database gives its text.
+		return sortCell{rank: rankText, text: strings.ToLower(string(n))}
 	}
 	return textCell(fmt.Sprint(v))
 }

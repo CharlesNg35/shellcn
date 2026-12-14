@@ -41,11 +41,14 @@ func gridIDs(ctx context.Context, t *testing.T, s *Session, params map[string]st
 	return ids
 }
 
-func gridCells(ctx context.Context, t *testing.T, s *Session, params map[string]string, q url.Values, col string) []plugin.JSONText {
-	var out []plugin.JSONText
+func gridCells(ctx context.Context, t *testing.T, s *Session, params map[string]string, q url.Values, col string) []any {
+	var out []any
 	for _, row := range gridPage(ctx, t, s, params, q) {
-		text, _ := plugin.AsJSONText(row[col])
-		out = append(out, plugin.JSONText(text))
+		if text, ok := plugin.AsJSONText(row[col]); ok {
+			out = append(out, plugin.JSONText(text))
+		} else {
+			out = append(out, row[col])
+		}
 	}
 	return out
 }
@@ -286,15 +289,20 @@ INSERT INTO %[1]s VALUES
 			t.Fatalf("invalid JSON text must be refused before the database, got %v", err)
 		}
 
-		mustRun(t, openEditor(ctx, t, s, ""), fmt.Sprintf(`INSERT INTO %s VALUES (4, '{"a": 1}'), (5, '{"a": 0, "b": 1}'), (6, '{"A": 2}')`, docs))
+		mustRun(t, openEditor(ctx, t, s, ""), fmt.Sprintf(`INSERT INTO %s VALUES (4, '{"a": 1}'), (5, '{"a": 0, "b": 1}'), (6, '{"A": 2}'), (7, '9'), (8, '10'), (9, '100'), (10, '"Abc"'), (11, 'true'), (12, 'null'), (13, NULL)`, docs))
 		if ids := gridIDs(ctx, t, s, params, url.Values{"where.j": {`eq:{"a":1}`}}); fmt.Sprint(ids) != "[4]" {
 			t.Errorf(`filter j = {"a":1} matched ids %v, want row 4`, ids)
 		}
 		cells := gridCells(ctx, t, s, params, url.Values{"sort": {"j"}, "where.id": {"gte:4"}}, "j")
 		sorted := slices.Clone(cells)
-		slices.SortStableFunc(sorted, func(a, b plugin.JSONText) int { return plugin.CompareCells(a, b) })
-		if len(cells) != 3 || fmt.Sprint(cells) != fmt.Sprint(sorted) {
+		slices.SortStableFunc(sorted, plugin.CompareCells)
+		if len(cells) != 10 || fmt.Sprint(cells) != fmt.Sprint(sorted) {
 			t.Errorf("server sort = %q, in-memory sort = %q", cells, sorted)
+		}
+		desc := gridCells(ctx, t, s, params, url.Values{"sort": {"-" + "j"}, "where.id": {"gte:4"}}, "j")
+		slices.Reverse(sorted)
+		if fmt.Sprint(desc) != fmt.Sprint(sorted) {
+			t.Errorf("server descending sort = %q, in-memory = %q", desc, sorted)
 		}
 	})
 

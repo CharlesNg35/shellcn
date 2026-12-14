@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -75,5 +77,14 @@ func TestOnlyTypedJSONTextSortsAsItsDocument(t *testing.T) {
 	labels := map[string]any{JSONTextKey: "a"}
 	if CompareCells(labels, "b") <= 0 {
 		t.Fatalf("a label map shaped like a document cell must sort as its own text, not as %q", "a")
+	}
+}
+
+func TestDocumentScalarsSortAsText(t *testing.T) {
+	cells := []any{JSONText("9"), JSONText(`{"a": 1}`), nil, JSONText("100"), JSONText(`"Abc"`), JSONText("true"), JSONText("10"), JSONText("null")}
+	slices.SortStableFunc(cells, CompareCells)
+	got := fmt.Sprint(cells)
+	if want := `[<nil> "Abc" 10 100 9 null true {"a": 1}]`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }

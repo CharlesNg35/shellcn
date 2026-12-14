@@ -34,10 +34,11 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	d := dialect
 	if sqldb.NeedsViewColumns(req) {
 		var docs sqldb.JSONColumns
-		if cols, docs, err = relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table); err != nil {
+		var nullable map[string]bool
+		if cols, docs, nullable, err = relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table); err != nil {
 			return nil, err
 		}
-		d = dialect.WithJSON(docs)
+		d = dialect.WithJSON(docs).WithNullable(nullable)
 	}
 	qualified := sqldb.Qualified(schema, table)
 	where, args, next, err := rowsWhere(d, req, cols, s.opts.MaskedColumns)
@@ -159,9 +160,9 @@ func attachRowKeys(rows []plugin.TableRow, pk []string, mask plugin.ColumnMask) 
 
 // relationColumns returns a table's or view's column names in order: the only
 // fields a grid page may sort, filter or search on.
-func relationColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, sqldb.JSONColumns, error) {
+func relationColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, sqldb.JSONColumns, map[string]bool, error) {
 	rows, err := queryRows(ctx, pool, timeout, `
-SELECT a.attname AS name,
+SELECT a.attname AS name, NOT a.attnotnull AS nullable,
   COALESCE(NULLIF(t.typbasetype, 0), t.oid) IN ('json'::regtype, 'jsonb'::regtype) AS doc
 FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
@@ -170,24 +171,28 @@ JOIN pg_type t ON t.oid = a.atttypid
 WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum`, []any{schema, table})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	out := make([]string, 0, len(rows))
 	docs := sqldb.JSONColumns{}
+	nullable := map[string]bool{}
 	for _, r := range rows {
 		name := fmt.Sprint(r["name"])
 		out = append(out, name)
 		if r["doc"] == true {
 			docs[name] = true
 		}
+		if r["nullable"] == true {
+			nullable[name] = true
+		}
 	}
-	return out, docs, nil
+	return out, docs, nullable, nil
 }
 
 // tableDialect is the dialect for writing rows of one table, knowing its
 // JSON document columns.
 func tableDialect(rc *plugin.RequestContext, pool *pgxpool.Pool, s *Session, schema, table string) (sqldb.Dialect, error) {
-	_, docs, err := relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
+	_, docs, _, err := relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
 	if err != nil {
 		return dialect, err
 	}

@@ -93,15 +93,18 @@ func TestJSONDocumentsAreSentAndBoundAsTheirText(t *testing.T) {
 	}
 	d := pgDialect().WithJSON(JSONColumns{"doc": true})
 	wire := map[string]any{plugin.JSONTextKey: doc}
-	_, args, err := d.Insert(`"t"`, map[string]any{"doc": wire, "label": wire})
+	_, args, err := d.Insert(`"t"`, map[string]any{"doc": wire, "label": "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if args[0] != doc {
 		t.Fatalf("json column bound %#v, want the exact text", args[0])
 	}
-	if !reflect.DeepEqual(args[1], wire) {
-		t.Fatalf("a non-JSON column must keep {\"$json\": …} as data, got %#v", args[1])
+	if _, _, err := d.Insert(`"t"`, map[string]any{"label": wire}); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("an object for a non-JSON column must be invalid input, not a driver error: %v", err)
+	}
+	if _, args, err := d.Insert(`"t"`, map[string]any{"doc": map[string]any{"a": 1}}); err != nil || !reflect.DeepEqual(args[0], map[string]any{"a": 1}) {
+		t.Fatalf("a JSON column still takes a plain object: %#v %v", args, err)
 	}
 	_, _, err = d.Update(`"t"`, map[string]any{"id": 1}, map[string]any{"doc": map[string]any{plugin.JSONTextKey: "{oops"}})
 	if !errors.Is(err, plugin.ErrInvalidInput) {
@@ -132,5 +135,30 @@ func TestJSONColumnsFilterAsDocumentsAndSortAsText(t *testing.T) {
 	}
 	if want := ` ORDER BY LOWER("doc"::text) ASC, "label" DESC`; order != want {
 		t.Fatalf("order = %q, want %q", order, want)
+	}
+}
+
+func TestSortPlacesNullsAsTheGridDoes(t *testing.T) {
+	d := pgDialect()
+	d.NullOrder = func(desc bool) string {
+		if desc {
+			return " NULLS LAST"
+		}
+		return " NULLS FIRST"
+	}
+	keys := []plugin.SortKey{{Field: "note"}, {Field: "id", Desc: true}, {Field: "name", Desc: true}}
+	order, err := d.OrderBy(keys, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ` ORDER BY "note" ASC NULLS FIRST, "id" DESC NULLS LAST, "name" DESC NULLS LAST`; order != want {
+		t.Fatalf("unknown nullability: %q", order)
+	}
+	order, _ = d.WithNullable(map[string]bool{"note": true, "name": true}).OrderBy(keys, []string{"id"})
+	if want := ` ORDER BY "note" ASC NULLS FIRST, "id" DESC, "name" DESC NULLS LAST`; order != want {
+		t.Fatalf("a NOT NULL key keeps its plain order: %q", order)
+	}
+	if order, _ := pgDialect().OrderBy(keys[:1], nil); order != ` ORDER BY "note" ASC` {
+		t.Fatalf("a dialect without NullOrder: %q", order)
 	}
 }

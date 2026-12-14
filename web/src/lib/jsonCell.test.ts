@@ -16,6 +16,7 @@ import {
   compactJsonText,
   decodeJsonCells,
   isJsonCell,
+  JSON_TEXT_KEY,
   isJsonDataType,
   jsonCell,
   jsonTextError,
@@ -102,6 +103,14 @@ describe("jsonCell", () => {
     expect(compareCells(jsonCell('{"a":1}'), jsonCell('{"b":1}'))).toBeLessThan(
       0,
     );
+    // Scalars sort as text too, as the server sorts a document's text.
+    const docs = ["9", '{"a": 1}', "100", '"Abc"', "true", "10", "null"];
+    const cells = [null, ...docs.map(jsonCell)];
+    expect(
+      [...cells]
+        .sort(compareCells)
+        .map((c) => (c === null ? null : c[JSON_TEXT_KEY])),
+    ).toEqual([null, '"Abc"', "10", "100", "9", "null", "true", '{"a": 1}']);
     // As stored, as the server sorts: {"a": 1} before {"a":0}.
     expect(
       compareCells(jsonCell('{"a": 1}'), jsonCell('{"a":0}')),

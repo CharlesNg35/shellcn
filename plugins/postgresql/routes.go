@@ -21,6 +21,13 @@ var (
 		QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent,
 		JSONEqual: func(col, ph string) string { return col + "::jsonb = " + ph + "::jsonb" },
 		JSONText:  func(col string) string { return "LOWER(" + col + "::text) COLLATE \"C\"" },
+		// PostgreSQL puts NULLs last ascending; the grid puts them first.
+		NullOrder: func(desc bool) string {
+			if desc {
+				return " NULLS LAST"
+			}
+			return " NULLS FIRST"
+		},
 	}
 )
 

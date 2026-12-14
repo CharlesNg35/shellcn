@@ -1075,7 +1075,9 @@ should send this shape. The marker is read only in a column whose source type
 so an object of the same shape elsewhere (a label map) stays data. The SQL grid
 binds the marker only to a json/jsonb column, after checking it is valid JSON;
 filters such a column by value as a document; and sorts it by its lowercased
-text in code point order, the order the query console sorts the same cells.
+text in code point order, scalars included, the order the query console sorts
+the same cells. A server sort puts NULLs where the in-memory sort does, first
+ascending (`Dialect.NullOrder` on PostgreSQL).
 
 ### 7.3 Live updates (no blind polling)
 
