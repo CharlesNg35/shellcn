@@ -166,6 +166,12 @@ type Column struct {
 	// Redacted marks a column whose values the backend masks; copies emit no
 	// value for it.
 	Redacted bool `json:"redacted,omitempty"`
+	// Reveal names a RevealsSecret route returning {"value": ...} for one
+	// row, so a redacted cell offers a Reveal button that shows the value
+	// through an audited call. RevealParams are its params, interpolated
+	// against the row ("${record.name}").
+	Reveal       string            `json:"reveal,omitempty"`
+	RevealParams map[string]string `json:"revealParams,omitempty"`
 
 	// MinWidth and MaxWidth ("6rem", "240px") bound the width the grid picks
 	// from the content; Width stays the preferred width.

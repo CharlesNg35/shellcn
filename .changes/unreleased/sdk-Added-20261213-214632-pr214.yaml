@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Partial masking.** `Route.RedactCredentials` lists response paths whose strings keep their text but have embedded credentials masked: `postgres://app:********@db/prod`, `Password=********;`, `?api_key=********`. `plugin.MaskSecretValue(s)` is the same masking for a plugin''s own strings. It covers PEM private key blocks, URL passwords (also holding `@` or `/`), secret keys in DSNs, query strings, env lines and JSON (`password=`, `pass=`, `pw=`, `auth=`, `PGPASSWORD=`, `AWS_SECRET_ACCESS_KEY=`, `X-Amz-Signature=`), secret flags (`--password …`) and authorization headers (`Bearer …`), and keeps a quoted value''s quotes.'
+time: 2026-12-13T21:46:32.000000000Z

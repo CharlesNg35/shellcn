@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugintest"
 )
@@ -52,8 +51,8 @@ func TestParseOptionsUsesTLSCredentialAsClientCertificate(t *testing.T) {
 
 func TestRedactRowsMasksConfiguredColumnsButKeepsRowKey(t *testing.T) {
 	rows := []plugin.TableRow{{"id": int64(1), "password": "plain", "name": "alice", plugin.RowKey: map[string]any{"id": int64(1)}}}
-	redactRows(rows, sqldb.DefaultRedactColumnPatterns())
-	if rows[0]["password"] != sqldb.RedactedValue || rows[0]["name"] != "alice" {
+	plugin.DefaultColumnMask().MaskRecords(rows)
+	if rows[0]["password"] != plugin.RedactedValue || rows[0]["name"] != "alice" {
 		t.Fatalf("unexpected row redaction: %#v", rows)
 	}
 	if _, ok := rows[0][plugin.RowKey].(map[string]any); !ok {
@@ -75,7 +74,7 @@ func TestAttachRowKeysOnlyWithPrimaryKey(t *testing.T) {
 	}
 	// A primary key that is itself sensitive must not be shipped raw via _key.
 	secretPK := []plugin.TableRow{{"api_key": "live_xyz", "name": "a"}}
-	attachRowKeys(secretPK, []string{"api_key"}, sqldb.DefaultRedactColumnPatterns())
+	attachRowKeys(secretPK, []string{"api_key"}, plugin.DefaultColumnMask())
 	if _, ok := secretPK[0][plugin.RowKey]; ok {
 		t.Fatal("tables keyed by a sensitive column must stay read-only (no _key leak)")
 	}

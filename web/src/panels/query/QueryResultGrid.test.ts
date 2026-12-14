@@ -51,6 +51,33 @@ describe("QueryResultGrid", () => {
     expect(w.findAll('[data-test="query-cell-null"]')).toHaveLength(1);
   });
 
+  it("keeps the header one tab stop and resizes a column from F2", async () => {
+    const w = mount(QueryResultGrid, {
+      props: { result: result([["1", "a"]]) },
+      attachTo: document.body,
+    });
+    const [id, name] = w.findAll("thead th[data-head-cell]");
+    expect(id!.attributes("tabindex")).toBe("0");
+    expect(name!.attributes("tabindex")).toBe("-1");
+    expect(
+      w.findAll('[role="separator"]').map((h) => h.attributes("tabindex")),
+    ).toEqual(["-1", "-1"]);
+
+    (id!.element as HTMLElement).focus();
+    await id!.trigger("keydown", { key: "ArrowRight" });
+    expect(document.activeElement).toBe(name!.element);
+    await name!.trigger("keydown", { key: "F2" });
+    const handle = name!.get('[role="separator"]');
+    expect(document.activeElement).toBe(handle.element);
+    const before = Number(handle.attributes("aria-valuenow"));
+    await handle.trigger("keydown", { key: "ArrowRight" });
+    expect(Number(handle.attributes("aria-valuenow"))).toBe(before + 16);
+    expect(document.activeElement).toBe(handle.element);
+    await handle.trigger("keydown", { key: "Escape" });
+    expect(document.activeElement).toBe(name!.element);
+    w.unmount();
+  });
+
   it("renders only a window of rows for a large result", () => {
     const rows = Array.from({ length: 500 }, (_, i) => [String(i), `n${i}`]);
     const w = mount(QueryResultGrid, { props: { result: result(rows) } });
