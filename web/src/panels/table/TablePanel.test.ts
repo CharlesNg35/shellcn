@@ -1292,6 +1292,41 @@ describe("TablePanel staged edits", () => {
     w.unmount();
   });
 
+  it("names a bool column's values with its declared labels", async () => {
+    installFetch(() => ({
+      body: {
+        items: [
+          { name: "hstore", installed: true },
+          { name: "cube", installed: false },
+        ],
+        nextCursor: "",
+        total: 2,
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.extensions.list" },
+        config: {
+          columns: [
+            { key: "name", label: "Name" },
+            {
+              key: "installed",
+              label: "Installed",
+              type: "bool",
+              boolLabels: ["Installed", "Not installed"],
+            },
+          ],
+        },
+      },
+    });
+    await flushPromises();
+    expect(
+      w.findAll("tbody [data-bool]").map((b) => b.find(".sr-only").text()),
+    ).toEqual(["Installed", "Not installed"]);
+    w.unmount();
+  });
+
   it("formats duration columns from seconds", async () => {
     installFetch(() => ({
       body: {

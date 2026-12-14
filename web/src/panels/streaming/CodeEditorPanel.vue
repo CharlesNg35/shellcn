@@ -11,6 +11,8 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorEditor } from "@/codemirror";
 import AppIcon from "@/components/AppIcon.vue";
+import AppAlert from "@/components/AppAlert.vue";
+import { sentence } from "@/lib/format";
 import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
@@ -448,6 +450,7 @@ watch(editable, (next) => {
 });
 watch(text, (value) => {
   codeMirror?.setEditorValue(editor, value);
+  saveError.value = null;
 });
 watch(isDark, () => {
   codeMirror?.syncCodeMirrorTheme(editor);
@@ -470,18 +473,13 @@ onUnmounted(() => {
       v-if="editable"
       class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >
-      <span class="min-w-0 truncate text-xs text-muted-color">{{
-        language
-      }}</span>
+      <span
+        class="min-w-0 truncate text-[11px] font-medium tracking-wide text-muted-color uppercase"
+        >{{ language }}</span
+      >
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
         <span
-          v-if="saveError"
-          class="min-w-0 flex-1 truncate text-xs text-red-500"
-          :title="saveError"
-          >{{ saveError }}</span
-        >
-        <span
-          v-else-if="saved && !changed"
+          v-if="saved && !changed && !saveError"
           class="min-w-0 truncate text-xs text-emerald-500"
           >{{ editorConfig?.saveToast?.summary ?? "Saved" }}</span
         >
@@ -515,6 +513,15 @@ onUnmounted(() => {
           @click="save()"
         />
       </div>
+    </div>
+    <div
+      v-if="saveError"
+      class="border-b border-surface-200 px-3 py-2 dark:border-surface-800"
+      data-test="save-error"
+    >
+      <AppAlert tone="danger" closable @close="saveError = null">{{
+        sentence(saveError)
+      }}</AppAlert>
     </div>
     <div
       v-if="externalChanged"

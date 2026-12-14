@@ -95,6 +95,11 @@ test.describe("PostgreSQL database objects", () => {
 
     await expect(row(page, "hstore")).toBeVisible();
     await liveShot(page, "pg-extensions-tab");
+    const hoverNotInstalled = async () => {
+      await row(page, "cube").locator("[data-bool]").hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Not installed");
+    };
+    await liveShot(page, "pg-extensions-installed-tooltip", hoverNotInstalled);
     await selectRowAction(page, "hstore", "Drop extension");
     const drop = page.getByRole("dialog", { name: /Drop extension/ });
     await expect(drop).toBeVisible();
@@ -137,6 +142,7 @@ test.describe("PostgreSQL database objects", () => {
     await (
       await fieldControl(form, "when")
     ).fill("NEW.price IS DISTINCT FROM OLD.price");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
     await liveShot(page, "pg-trigger-create-form");
     await form
       .getByRole("button", { name: "Create trigger", exact: true })
@@ -191,7 +197,9 @@ test.describe("PostgreSQL database objects", () => {
       `CREATE OR REPLACE VIEW "${schema}"."elsewhere" AS SELECT 1 AS id;`,
     );
     await main(page).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(main(page)).toContainText("keep the first line");
+    await expect(main(page).getByRole("alert")).toContainText(
+      "Keep the first line",
+    );
     await liveShot(page, "pg-view-editor-other-view");
 
     await replaceEditorText(
@@ -228,7 +236,9 @@ test.describe("PostgreSQL database objects", () => {
       `CREATE OR REPLACE FUNCTION ${schema}.double(x bigint) RETURNS bigint LANGUAGE sql AS $$ SELECT x * 4 $$`,
     );
     await main(page).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(main(page)).toContainText("creates a new function");
+    await expect(main(page).getByRole("alert")).toContainText(
+      "creates a new function",
+    );
     await liveShot(page, "pg-function-editor-refused");
     expect(
       psql(

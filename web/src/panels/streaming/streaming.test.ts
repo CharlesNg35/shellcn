@@ -3216,6 +3216,64 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows a refused save in full as a dismissible alert that clears on the next edit", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const reason =
+      "the statement changes another function than the one opened (a new name or argument list creates a new function); edit this function's body or options, or create the new one from the SQL tab";
+    installFetch((_url, init) => {
+      if (init?.method === "PUT")
+        return { status: 400, body: { error: reason } };
+      return { body: "select 1" };
+    });
+    mockCodeMirror.value = "select 1";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.function.source" },
+        config: {
+          language: "sql",
+          saveRouteId: "db.function.replace",
+          saveMethod: "PUT",
+        },
+      },
+    });
+    await flushPromises();
+    const save = () =>
+      w
+        .findAll("button")
+        .find((b) => b.text().includes("Save"))!
+        .trigger("click");
+    mockCodeMirror.onChange?.("select 2");
+    await flushPromises();
+    await save();
+    await flushPromises();
+
+    const alert = w.find('[data-test="save-error"] [role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain(
+      "The statement changes another function than the one opened" +
+        reason.slice(
+          "the statement changes another function than the one opened".length,
+        ),
+    );
+    expect(alert.classes().join(" ")).not.toContain("truncate");
+    expect(alert.find(".truncate").exists()).toBe(false);
+
+    mockCodeMirror.onChange?.("select 3");
+    await flushPromises();
+    expect(w.find('[data-test="save-error"]').exists()).toBe(false);
+
+    await save();
+    await flushPromises();
+    await w
+      .find('[data-test="save-error"] [data-pc-section="closebutton"]')
+      .trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="save-error"]').exists()).toBe(false);
+    w.unmount();
+  });
+
   it("keeps the saved state when the save answers with the server's canonical text", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);

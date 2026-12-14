@@ -79,7 +79,7 @@ func keywordOptions(values []string) []plugin.Option {
 func triggerCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Trigger", Fields: []plugin.Field{
 		{Key: "name", Label: "Trigger name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
-		{Key: "timing", Label: "Timing", Type: plugin.FieldSelect, Required: true, Default: "AFTER", Options: keywordOptions(triggerTimings), Help: "Instead of fires on a view, in place of the write."},
+		{Key: "timing", Label: "Timing", Type: plugin.FieldSelect, Required: true, Default: "AFTER", Options: keywordOptions(triggerTimings), Help: "Before runs ahead of the write and can change or skip the row; After runs once it is done; Instead of replaces the write and works only on a view."},
 		{Key: "events", Label: "Events", Type: plugin.FieldMultiSelect, Required: true, Options: keywordOptions(triggerEvents)},
 		{Key: "level", Label: "For each", Type: plugin.FieldSelect, Required: true, Default: "ROW", Options: keywordOptions(triggerLevels)},
 		{Key: "function", Label: "Function", Type: plugin.FieldSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "postgresql.trigger.functions", Params: map[string]string{"database": "${resource.scope}"}}, OptionValue: "oid", OptionLabel: "name", Help: "A function that returns trigger and takes no arguments."},

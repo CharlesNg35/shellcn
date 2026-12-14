@@ -1327,6 +1327,9 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 		}
 	}
 	validateColumnSizing(ctx, col, add)
+	if col.BoolLabels != nil && (col.Type != ColumnBool || len(col.BoolLabels) != 2 || col.BoolLabels[0] == "" || col.BoolLabels[1] == "") {
+		add("%s column %q boolLabels needs a bool column and two non-empty labels (true, false)", ctx, col.Key)
+	}
 }
 
 var cssLength = regexp.MustCompile(`^\d+(\.\d+)?(rem|px)$`)

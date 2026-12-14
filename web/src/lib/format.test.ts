@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sentence,
   formatBytes,
   formatDurationMs,
   formatDurationSeconds,
@@ -31,5 +32,13 @@ describe("format", () => {
     expect(formatNumber(0.30000000000000004, { grouping: false })).toBe("0.3");
     expect(formatPercent(3.3112582781456954)).toBe("3.3%");
     expect(formatPercent(3.3112, 2)).toBe("3.31%");
+  });
+});
+
+describe("sentence", () => {
+  it("capitalises the first letter of a trimmed fragment", () => {
+    expect(sentence("  keep the first line ")).toBe("Keep the first line");
+    expect(sentence("")).toBe("");
+    expect(sentence(null)).toBe("");
   });
 });

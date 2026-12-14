@@ -47,7 +47,7 @@ func extensionsTab() plugin.Panel {
 func extensionColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "name", Label: "Extension", Sortable: true, Filterable: true},
-		{Key: "installed", Label: "Installed", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "installed", Label: "Installed", Type: plugin.ColumnBool, Sortable: true, Filterable: true, BoolLabels: []string{"Installed", "Not installed"}},
 		{Key: "version", Label: "Version"},
 		{Key: "available", Label: "Available"},
 		{Key: "schema", Label: "Schema", Sortable: true, Filterable: true},

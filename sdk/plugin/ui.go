@@ -188,6 +188,9 @@ type Column struct {
 	// TextKey shows another row field as a badge's text while Key still picks
 	// its colour, e.g. a state-coloured badge reading "Up 2 minutes".
 	TextKey string `json:"textKey,omitempty"`
+	// BoolLabels names a bool column's true and false values, e.g.
+	// {"Installed", "Not installed"}; the grid announces and tooltips them.
+	BoolLabels []string `json:"boolLabels,omitempty"`
 }
 
 // ColumnPriority orders which columns give up width: low ones shrink first,

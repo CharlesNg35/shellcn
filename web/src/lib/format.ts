@@ -84,3 +84,9 @@ export function formatPercent(value: number, precision?: number): string {
   if (!Number.isFinite(value)) return "—";
   return `${formatNumber(value, { precision, maxFraction: 1 })}%`;
 }
+
+// Server errors arrive as Go-style lower-case fragments.
+export function sentence(text: string | null | undefined): string {
+  const trimmed = text?.trim() ?? "";
+  return trimmed ? trimmed[0].toUpperCase() + trimmed.slice(1) : "";
+}

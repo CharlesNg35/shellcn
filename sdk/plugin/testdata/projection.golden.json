@@ -1670,6 +1670,12 @@
           "items": {
             "type": "object",
             "properties": {
+              "boolLabels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "dataType": {
                 "type": "string"
               },
